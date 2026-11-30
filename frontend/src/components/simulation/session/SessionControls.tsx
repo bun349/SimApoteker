@@ -1,9 +1,10 @@
-import { Info, Lock, Mic, Square } from "lucide-react";
+import { Info, Loader2, Lock, Mic, Square } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { CaseMode } from "@/types/simulation";
 
 interface Props {
   recording: boolean;
+  isTranscribing?: boolean;
   recordTime: string;
   canFinish: boolean;
   mode?: CaseMode;
@@ -17,6 +18,7 @@ interface Props {
 
 export function SessionControls({
   recording,
+  isTranscribing = false,
   recordTime,
   canFinish,
   mode = "mandiri",
@@ -45,12 +47,21 @@ export function SessionControls({
               Merekam {recordTime}
             </span>
           )}
+          {!recording && isTranscribing && (
+            <span
+              role="status"
+              className="inline-flex items-center gap-2 whitespace-nowrap rounded-lg border border-sky-200 bg-sky-50 px-3 py-1.5 text-xs font-semibold text-sky-800"
+            >
+              <Loader2 size={13} className="animate-spin" />
+              Mentranskripsi suara...
+            </span>
+          )}
         </div>
 
         <button
           type="button"
           onClick={onToggleRecord}
-          disabled={isSessionFinished || isFinishing}
+          disabled={isSessionFinished || isFinishing || isTranscribing}
           aria-pressed={recording}
           className={cn(
             "inline-flex w-full min-w-64 items-center justify-center gap-3 rounded-full px-5 py-2.5 text-sm font-semibold transition active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-50 lg:w-auto",
@@ -65,12 +76,24 @@ export function SessionControls({
               recording ? "bg-white text-red-600" : "bg-white/15 text-white",
             )}
           >
-            {recording ? <Square size={15} fill="currentColor" /> : <Mic size={17} />}
+            {isTranscribing ? (
+              <Loader2 size={17} className="animate-spin" />
+            ) : recording ? (
+              <Square size={15} fill="currentColor" />
+            ) : (
+              <Mic size={17} />
+            )}
           </span>
           <span className="text-left leading-tight">
-            <span className="block">{recording ? "Tekan untuk Kirim" : "Tekan untuk Bicara"}</span>
+            <span className="block">
+              {isTranscribing
+                ? "Mentranskripsi..."
+                : recording
+                  ? "Selesai & Transkripsi"
+                  : "Tekan untuk Bicara"}
+            </span>
             <span className="block text-[11px] font-normal text-white/75">
-              atau tahan Space
+              {isTranscribing ? "Memproses audio dengan Whisper" : "atau tahan Space"}
             </span>
           </span>
         </button>

@@ -1,0 +1,1515 @@
+"""Repository & utilitas bisnis untuk Portal Admin VIKIE (Manajemen Pengguna, Kelas, & Audit)."""
+
+from __future__ import annotations
+
+import asyncio
+import csv
+from collections import deque
+from datetime import date, datetime, timedelta, timezone
+import io
+import logging
+import re
+from typing import Any
+import xml.etree.ElementTree as ET
+import zipfile
+
+from app.core.config import settings
+
+logger = logging.getLogger(__name__)
+
+# Log aktivitas admin in-memory (ring buffer 200 entri terbaru selama runtime server)
+_ADMIN_AUDIT_LOGS: deque[dict[str, Any]] = deque(maxlen=200)
+_AUDIT_SEQ = 0
+
+
+def record_admin_log(
+    *,
+    action: str,
+    title: str,
+    detail: str,
+    actor_name: str,
+    actor_email: str,
+    status: str = "sukses",
+    meta: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    global _AUDIT_SEQ
+    _AUDIT_SEQ += 1
+    entry = {
+        "id": f"log-{int(datetime.now(timezone.utc).timestamp())}-{_AUDIT_SEQ}",
+        "action": action,
+        "title": title,
+        "detail": detail,
+        "actor_name": actor_name,
+        "actor_email": actor_email,
+        "status": status,
+        "meta": meta or {},
+        "created_at": datetime.now(timezone.utc).isoformat(),
+    }
+    _ADMIN_AUDIT_LOGS.appendleft(entry)
+    return entry
+
+
+def parse_birth_date(raw: Any) -> tuple[str, str]:
+    """
+    Parse tanggal lahir dari berbagai format umum CSV/Excel/Form menjadi:
+      (iso_date 'YYYY-MM-DD', default_password 'DDMMYYYY')
+    Mendukung: YYYY-MM-DD, YYYY/MM/DD, DD-MM-YYYY, DD/MM/YYYY, DDMMYYYY, dan angka serial Excel.
+    """
+    if raw is None:
+        raise ValueError("Tanggal lahir wajib diisi")
+
+    # Jika objek date/datetime langsung
+    if isinstance(raw, datetime):
+        d = raw.date()
+        return d.strftime("%Y-%m-%d"), d.strftime("%d%m%Y")
+    if isinstance(raw, date):
+        return raw.strftime("%Y-%m-%d"), raw.strftime("%d%m%Y")
+
+    s = str(raw).strip()
+    if not s:
+        raise ValueError("Tanggal lahir wajib diisi")
+
+    # Tangani angka serial tanggal Excel (misal "38579" atau "38579.0")
+    if re.fullmatch(r"\d{4,5}(?:\.0+)?", s):
+        serial = int(float(s))
+        # Rentang wajar tahun 1930..2030 pada epoch Excel 1899-12-30
+        if 10959 <= serial <= 48000:
+            d = date(1899, 12, 30) + timedelta(days=serial)
+            return d.strftime("%Y-%m-%d"), d.strftime("%d%m%Y")
+
+    # Hapus bagian jam jika ada (misal "2005-08-15 00:00:00" atau ISO "2005-08-15T00:00:00Z")
+    if "T" in s:
+        s = s.split("T", 1)[0].strip()
+    elif " " in s:
+        s = s.split(" ", 1)[0].strip()
+
+    # Format baku 8 digit DDMMYYYY
+    if re.fullmatch(r"\d{8}", s):
+        try:
+            d = datetime.strptime(s, "%d%m%Y").date()
+            if 1920 <= d.year <= date.today().year:
+                return d.strftime("%Y-%m-%d"), d.strftime("%d%m%Y")
+        except ValueError:
+            pass
+        # Coba YYYYMMDD
+        try:
+            d = datetime.strptime(s, "%Y%m%d").date()
+            if 1920 <= d.year <= date.today().year:
+                return d.strftime("%Y-%m-%d"), d.strftime("%d%m%Y")
+        except ValueError:
+            pass
+
+    for fmt in ("%Y-%m-%d", "%Y/%m/%d", "%d-%m-%Y", "%d/%m/%Y", "%d.%m.%Y"):
+        try:
+            d = datetime.strptime(s, fmt).date()
+            if 1920 <= d.year <= date.today().year:
+                return d.strftime("%Y-%m-%d"), d.strftime("%d%m%Y")
+        except ValueError:
+            continue
+
+    raise ValueError("Format tanggal_lahir tidak valid (gunakan YYYY-MM-DD, mis. 2005-08-15)")
+
+
+def _normalize_header(name: str) -> str:
+    clean = str(name or "").strip().lstrip("\ufeff").lower()
+    clean = re.sub(r"[^a-z0-9]+", "_", clean).strip("_")
+    return clean
+
+
+def _parse_csv_bytes(content: bytes) -> list[dict[str, str]]:
+    text = ""
+    for enc in ("utf-8-sig", "utf-8", "cp1252", "latin-1"):
+        try:
+            text = content.decode(enc)
+            break
+        except UnicodeDecodeError:
+            continue
+
+    lines = [ln for ln in text.splitlines() if ln.strip()]
+    if not lines:
+        return []
+
+    sample = "\n".join(lines[:5])
+    delimiter = ";" if sample.count(";") > sample.count(",") else ","
+    reader = csv.DictReader(io.StringIO("\n".join(lines)), delimiter=delimiter)
+    rows: list[dict[str, str]] = []
+    for raw_row in reader:
+        normalized: dict[str, str] = {}
+        has_any = False
+        for k, v in raw_row.items():
+            if k is None:
+                continue
+            nk = _normalize_header(k)
+            val = str(v or "").strip()
+            if val:
+                has_any = True
+            normalized[nk] = val
+        if has_any:
+            rows.append(normalized)
+    return rows
+
+
+def _col_letters_to_index(letters: str) -> int:
+    idx = 0
+    for ch in letters:
+        if "A" <= ch <= "Z":
+            idx = idx * 26 + (ord(ch) - ord("A") + 1)
+    return max(0, idx - 1)
+
+
+def _parse_xlsx_bytes(content: bytes) -> list[dict[str, str]]:
+    """Parser .xlsx murni Python stdlib (zipfile + ElementTree) tanpa dependensi wajib openpyxl."""
+    try:
+        zf = zipfile.ZipFile(io.BytesIO(content))
+    except zipfile.BadZipFile as exc:
+        raise ValueError("File Excel (.xlsx) tidak valid atau rusak.") from exc
+
+    with zf:
+        names = set(zf.namelist())
+        shared_strings: list[str] = []
+        if "xl/sharedStrings.xml" in names:
+            ss_root = ET.fromstring(zf.read("xl/sharedStrings.xml"))
+            for si in ss_root.iter():
+                if si.tag.endswith("}si") or si.tag == "si":
+                    parts = [
+                        t.text or ""
+                        for t in si.iter()
+                        if t.tag.endswith("}t") or t.tag == "t"
+                    ]
+                    shared_strings.append("".join(parts))
+
+        # Cari worksheet pertama
+        sheet_path = None
+        for candidate in ("xl/worksheets/sheet1.xml",):
+            if candidate in names:
+                sheet_path = candidate
+                break
+        if not sheet_path:
+            sheet_candidates = sorted(
+                n for n in names if n.startswith("xl/worksheets/sheet") and n.endswith(".xml")
+            )
+            if not sheet_candidates:
+                raise ValueError("Worksheet tidak ditemukan dalam file Excel.")
+            sheet_path = sheet_candidates[0]
+
+        ws_root = ET.fromstring(zf.read(sheet_path))
+        matrix: list[list[str]] = []
+        for row_el in ws_root.iter():
+            if not (row_el.tag.endswith("}row") or row_el.tag == "row"):
+                continue
+            row_cells: dict[int, str] = {}
+            max_col = -1
+            for c_el in row_el:
+                if not (c_el.tag.endswith("}c") or c_el.tag == "c"):
+                    continue
+                ref = c_el.attrib.get("r", "")
+                m = re.match(r"([A-Z]+)", ref.upper())
+                col_idx = _col_letters_to_index(m.group(1)) if m else (max_col + 1)
+                max_col = max(max_col, col_idx)
+
+                cell_type = c_el.attrib.get("t", "")
+                val = ""
+                if cell_type == "inlineStr":
+                    val = "".join(
+                        t.text or ""
+                        for t in c_el.iter()
+                        if t.tag.endswith("}t") or t.tag == "t"
+                    )
+                else:
+                    v_el = next(
+                        (ch for ch in c_el if ch.tag.endswith("}v") or ch.tag == "v"),
+                        None,
+                    )
+                    if v_el is not None and v_el.text is not None:
+                        raw_v = v_el.text.strip()
+                        if cell_type == "s":
+                            try:
+                                val = shared_strings[int(raw_v)]
+                            except (ValueError, IndexError):
+                                val = raw_v
+                        else:
+                            val = raw_v
+                row_cells[col_idx] = val.strip()
+
+            if max_col >= 0:
+                arr = [row_cells.get(i, "") for i in range(max_col + 1)]
+                if any(x.strip() for x in arr):
+                    matrix.append(arr)
+
+    if len(matrix) < 2:
+        return []
+
+    headers = [_normalize_header(h) for h in matrix[0]]
+    rows: list[dict[str, str]] = []
+    for raw_vals in matrix[1:]:
+        row_dict: dict[str, str] = {}
+        has_any = False
+        for i, h in enumerate(headers):
+            if not h:
+                continue
+            v = raw_vals[i].strip() if i < len(raw_vals) else ""
+            if v:
+                has_any = True
+            row_dict[h] = v
+        if has_any:
+            rows.append(row_dict)
+    return rows
+
+
+def parse_spreadsheet_upload(filename: str, content: bytes) -> list[dict[str, str]]:
+    lower = (filename or "").lower().strip()
+    if lower.endswith(".xlsx"):
+        return _parse_xlsx_bytes(content)
+    if lower.endswith(".csv") or lower.endswith(".txt"):
+        return _parse_csv_bytes(content)
+    # Fallback deteksi otomatis berdasarkan magic bytes ZIP (PK)
+    if content[:2] == b"PK":
+        return _parse_xlsx_bytes(content)
+    return _parse_csv_bytes(content)
+
+
+def _friendly_db_error(exc: Exception) -> str:
+    msg = str(exc)
+    low = msg.lower()
+    if "already been registered" in low or "pengguna_email_key" in low or "duplicate" in low and "email" in low:
+        return "Email sudah terdaftar"
+    if "pengguna_nomor_induk_key" in low or ("duplicate" in low and "nomor_induk" in low):
+        return "NPM / NIP sudah terdaftar"
+    if "kelas_kode_kelas_key" in low or ("duplicate" in low and "kode_kelas" in low):
+        return "Kode kelas sudah digunakan"
+    if "invalid email" in low or "unable to validate email" in low:
+        return "Format email tidak valid"
+    if "password" in low and "short" in low:
+        return "Password default kurang dari batas minimal karakter"
+    return msg[:180]
+
+
+class SupabaseAdminRepository:
+    def __init__(self, supabase_client: Any) -> None:
+        self.db = supabase_client
+
+    # ------------------------------------------------------------------
+    # VERIFIKASI ADMIN DARI BEARER TOKEN SUPABASE
+    # ------------------------------------------------------------------
+    def _verify_admin_token_sync(self, token: str) -> dict[str, Any]:
+        if not token:
+            raise PermissionError("Token autentikasi tidak ditemukan.")
+
+        try:
+            user_resp = self.db.auth.get_user(token)
+            auth_user = getattr(user_resp, "user", None)
+            if auth_user is None and isinstance(user_resp, dict):
+                auth_user = user_resp.get("user")
+        except Exception as exc:
+            raise PermissionError(f"Sesi autentikasi tidak valid atau kedaluwarsa: {exc}") from exc
+
+        auth_uid = getattr(auth_user, "id", None) if auth_user is not None else None
+        if not auth_uid and isinstance(auth_user, dict):
+            auth_uid = auth_user.get("id")
+        if not auth_uid:
+            raise PermissionError("Pengguna autentikasi tidak ditemukan.")
+
+        res = (
+            self.db.table("pengguna")
+            .select("id, auth_user_id, nama_lengkap, email, peran, is_active")
+            .eq("auth_user_id", str(auth_uid))
+            .limit(1)
+            .execute()
+        )
+        rows = res.data or []
+        if not rows:
+            raise PermissionError("Profil pengguna tidak ditemukan di sistem.")
+        profile = rows[0]
+        if profile.get("peran") != "admin":
+            raise PermissionError("Akses ditolak. Endpoint ini khusus untuk Administrator.")
+        if profile.get("is_active") is False:
+            raise PermissionError("Akun administrator ini sedang dinonaktifkan.")
+        return profile
+
+    async def verify_admin_token(self, token: str) -> dict[str, Any]:
+        return await asyncio.to_thread(self._verify_admin_token_sync, token)
+
+    # ------------------------------------------------------------------
+    # OVERVIEW & HEALTH
+    # ------------------------------------------------------------------
+    def _check_service_health_sync(self) -> dict[str, Any]:
+        db_ok = False
+        db_detail = "Terhubung"
+        try:
+            self.db.table("pengguna").select("id").limit(1).execute()
+            db_ok = True
+        except Exception as exc:
+            db_detail = str(exc)[:120]
+
+        auth_ok = False
+        auth_detail = "Supabase Auth Admin siap"
+        try:
+            has_admin = hasattr(self.db.auth, "admin") and callable(
+                getattr(self.db.auth.admin, "list_users", None)
+            )
+            if has_admin:
+                # Tes ringan list_users page 1 per_page 1
+                self.db.auth.admin.list_users(page=1, per_page=1)
+                auth_ok = True
+            else:
+                auth_detail = "API Auth Admin tidak tersedia pada client"
+        except Exception as exc:
+            auth_detail = f"Service Role Key perlu dicek ({str(exc)[:90]})"
+
+        gemini_key = bool(getattr(settings, "GEMINI_API_KEY", ""))
+        return {
+            "database": {"ok": db_ok, "label": "Database Supabase", "detail": db_detail},
+            "auth_admin": {"ok": auth_ok, "label": "Supabase Auth Admin", "detail": auth_detail},
+            "ai_evaluator": {
+                "ok": gemini_key,
+                "label": "Layanan Evaluasi AI (Gemini)",
+                "detail": "API Key terkonfigurasi" if gemini_key else "GEMINI_API_KEY belum diatur",
+            },
+            "checked_at": datetime.now(timezone.utc).isoformat(),
+        }
+
+    def _get_overview_sync(self) -> dict[str, Any]:
+        users_res = (
+            self.db.table("pengguna")
+            .select("id, nama_lengkap, nomor_induk, email, peran, id_kelas, must_change_password, is_active, created_at")
+            .order("created_at", desc=True)
+            .limit(5000)
+            .execute()
+        )
+        users = list(users_res.data or [])
+
+        classes_res = (
+            self.db.table("kelas")
+            .select("id, nama_kelas, kode_kelas, tahun_ajaran, is_active, created_at")
+            .order("created_at", desc=True)
+            .limit(1000)
+            .execute()
+        )
+        classes = list(classes_res.data or [])
+
+        total_mhs_aktif = sum(
+            1 for u in users if u.get("peran") == "mahasiswa" and u.get("is_active") is not False
+        )
+        total_mhs_all = sum(1 for u in users if u.get("peran") == "mahasiswa")
+        total_dosen_aktif = sum(
+            1 for u in users if u.get("peran") == "dosen" and u.get("is_active") is not False
+        )
+        total_dosen_all = sum(1 for u in users if u.get("peran") == "dosen")
+
+        active_years = sorted(
+            {str(c.get("tahun_ajaran") or "2026/2027") for c in classes if c.get("is_active") is not False},
+            reverse=True,
+        )
+        current_year = active_years[0] if active_years else "2026/2027"
+        kelas_aktif_count = sum(1 for c in classes if c.get("is_active") is not False)
+
+        default_pw_count = sum(
+            1
+            for u in users
+            if u.get("peran") in ("mahasiswa", "dosen")
+            and u.get("is_active") is not False
+            and bool(u.get("must_change_password"))
+        )
+
+        # Gabungkan log aktivitas in-memory + riwayat pendaftaran terbaru dari DB
+        recent_logs = list(_ADMIN_AUDIT_LOGS)[:15]
+        if len(recent_logs) < 6:
+            for u in users[:8]:
+                if u.get("peran") == "admin":
+                    continue
+                recent_logs.append(
+                    {
+                        "id": f"db-user-{u['id']}",
+                        "action": "create_user",
+                        "title": f"Akun {str(u.get('peran') or '').title()} Terdaftar",
+                        "detail": f"{u.get('nama_lengkap')} ({u.get('nomor_induk')}) · {u.get('email')}",
+                        "actor_name": "Sistem / Admin",
+                        "actor_email": "",
+                        "status": "sukses",
+                        "meta": {},
+                        "created_at": u.get("created_at") or datetime.now(timezone.utc).isoformat(),
+                    }
+                )
+            recent_logs = recent_logs[:12]
+
+        health = self._check_service_health_sync()
+
+        return {
+            "kpi": {
+                "total_mahasiswa_aktif": total_mhs_aktif,
+                "total_mahasiswa": total_mhs_all,
+                "total_dosen_aktif": total_dosen_aktif,
+                "total_dosen": total_dosen_all,
+                "kelas_aktif": kelas_aktif_count,
+                "total_kelas": len(classes),
+                "tahun_ajaran_berjalan": current_year,
+                "belum_ganti_password": default_pw_count,
+            },
+            "recent_logs": recent_logs,
+            "health": health,
+        }
+
+    async def get_overview(self) -> dict[str, Any]:
+        return await asyncio.to_thread(self._get_overview_sync)
+
+    # ------------------------------------------------------------------
+    # MANAJEMEN PENGGUNA (MAHASISWA & DOSEN)
+    # ------------------------------------------------------------------
+    def _list_users_sync(
+        self,
+        *,
+        role: str = "mahasiswa",
+        id_kelas: str | None = None,
+        is_active: str | None = None,
+        password_status: str | None = None,
+        search: str | None = None,
+    ) -> dict[str, Any]:
+        q = (
+            self.db.table("pengguna")
+            .select(
+                "id, auth_user_id, nama_lengkap, nomor_induk, email, peran, "
+                "id_kelas, tanggal_lahir, must_change_password, is_active, created_at"
+            )
+            .order("nama_lengkap", desc=False)
+            .limit(5000)
+        )
+        if role in ("mahasiswa", "dosen"):
+            q = q.eq("peran", role)
+        else:
+            q = q.in_("peran", ["mahasiswa", "dosen"])
+
+        users = list(q.execute().data or [])
+
+        # Ambil peta kelas, dosen_kelas, anggota_kelas
+        kelas_res = (
+            self.db.table("kelas")
+            .select("id, nama_kelas, kode_kelas, tahun_ajaran, is_active, id_dosen")
+            .order("nama_kelas", desc=False)
+            .execute()
+        )
+        kelas_list = list(kelas_res.data or [])
+        kelas_map = {str(k["id"]): k for k in kelas_list if k.get("id")}
+
+        dosen_kelas_map: dict[str, list[dict[str, Any]]] = {}
+        try:
+            dk_res = self.db.table("dosen_kelas").select("id_kelas, id_dosen").execute()
+            for row in dk_res.data or []:
+                did = str(row.get("id_dosen") or "")
+                kid = str(row.get("id_kelas") or "")
+                if did and kid and kid in kelas_map:
+                    dosen_kelas_map.setdefault(did, []).append(
+                        {
+                            "id": kid,
+                            "nama_kelas": kelas_map[kid].get("nama_kelas") or "Kelas",
+                            "kode_kelas": kelas_map[kid].get("kode_kelas") or "",
+                            "peran": "dosen",
+                        }
+                    )
+        except Exception as exc:
+            logger.debug("Gagal membaca dosen_kelas: %s", exc)
+
+        # Fallback kelas.id_dosen jika belum ada di dosen_kelas
+        for k in kelas_list:
+            did = str(k.get("id_dosen") or "")
+            kid = str(k.get("id") or "")
+            if did and kid:
+                existing = dosen_kelas_map.setdefault(did, [])
+                if not any(x["id"] == kid for x in existing):
+                    existing.append(
+                        {
+                            "id": kid,
+                            "nama_kelas": k.get("nama_kelas") or "Kelas",
+                            "kode_kelas": k.get("kode_kelas") or "",
+                            "peran": "dosen",
+                        }
+                    )
+
+        anggota_map: dict[str, list[str]] = {}
+        try:
+            ak_res = self.db.table("anggota_kelas").select("id_kelas, id_mahasiswa").execute()
+            for row in ak_res.data or []:
+                mid = str(row.get("id_mahasiswa") or "")
+                kid = str(row.get("id_kelas") or "")
+                if mid and kid:
+                    anggota_map.setdefault(mid, []).append(kid)
+        except Exception as exc:
+            logger.debug("Gagal membaca anggota_kelas: %s", exc)
+
+        search_q = (search or "").strip().lower()
+        out_items: list[dict[str, Any]] = []
+        for u in users:
+            uid = str(u["id"])
+            u_role = str(u.get("peran") or "mahasiswa")
+            u_active = u.get("is_active") is not False
+            u_must_pw = bool(u.get("must_change_password"))
+
+            # Resolusi kelas mahasiswa (id_kelas utama + anggota_kelas)
+            primary_kls_id = str(u.get("id_kelas") or "")
+            if not primary_kls_id and uid in anggota_map and anggota_map[uid]:
+                primary_kls_id = anggota_map[uid][0]
+
+            kls_info = kelas_map.get(primary_kls_id) if primary_kls_id else None
+            teaching_classes = dosen_kelas_map.get(uid, []) if u_role == "dosen" else []
+
+            # Filter kelas
+            if id_kelas and id_kelas != "semua":
+                if id_kelas == "tanpa_kelas":
+                    if u_role == "mahasiswa" and (primary_kls_id or anggota_map.get(uid)):
+                        continue
+                    if u_role == "dosen" and teaching_classes:
+                        continue
+                else:
+                    if u_role == "mahasiswa":
+                        mhs_kls_ids = set(anggota_map.get(uid, []))
+                        if primary_kls_id:
+                            mhs_kls_ids.add(primary_kls_id)
+                        if id_kelas not in mhs_kls_ids:
+                            continue
+                    else:
+                        if not any(tc["id"] == id_kelas for tc in teaching_classes):
+                            continue
+
+            # Filter status aktif
+            if is_active == "aktif" and not u_active:
+                continue
+            if is_active == "nonaktif" and u_active:
+                continue
+
+            # Filter status password
+            if password_status == "default" and not u_must_pw:
+                continue
+            if password_status == "diubah" and u_must_pw:
+                continue
+
+            # Filter pencarian
+            if search_q:
+                haystack = f"{u.get('nama_lengkap') or ''} {u.get('nomor_induk') or ''} {u.get('email') or ''}".lower()
+                if search_q not in haystack:
+                    continue
+
+            out_items.append(
+                {
+                    "id": uid,
+                    "auth_user_id": u.get("auth_user_id"),
+                    "nama_lengkap": u.get("nama_lengkap") or "",
+                    "nomor_induk": u.get("nomor_induk") or "",
+                    "email": u.get("email") or "",
+                    "peran": u_role,
+                    "id_kelas": primary_kls_id or None,
+                    "nama_kelas": kls_info.get("nama_kelas") if kls_info else None,
+                    "kode_kelas": kls_info.get("kode_kelas") if kls_info else None,
+                    "kelas_diampu": teaching_classes,
+                    "tanggal_lahir": u.get("tanggal_lahir"),
+                    "must_change_password": u_must_pw,
+                    "is_active": u_active,
+                    "created_at": u.get("created_at"),
+                }
+            )
+
+        return {
+            "items": out_items,
+            "total": len(out_items),
+            "classes": [
+                {
+                    "id": str(k["id"]),
+                    "nama_kelas": k.get("nama_kelas") or "Kelas",
+                    "kode_kelas": k.get("kode_kelas") or "",
+                    "tahun_ajaran": k.get("tahun_ajaran") or "2026/2027",
+                    "is_active": k.get("is_active") is not False,
+                }
+                for k in kelas_list
+            ],
+        }
+
+    async def list_users(self, **kwargs: Any) -> dict[str, Any]:
+        return await asyncio.to_thread(self._list_users_sync, **kwargs)
+
+    def _create_single_user_sync(
+        self,
+        *,
+        role: str,
+        nama_lengkap: str,
+        nomor_induk: str,
+        email: str,
+        tanggal_lahir: str,
+        id_kelas: str | None,
+        actor: dict[str, Any],
+        log_event: bool = True,
+    ) -> dict[str, Any]:
+        norm_role = (role or "").strip().lower()
+        if norm_role not in ("mahasiswa", "dosen"):
+            raise ValueError("Peran harus 'mahasiswa' atau 'dosen'.")
+
+        clean_name = (nama_lengkap or "").strip()
+        clean_id = (nomor_induk or "").strip()
+        clean_email = (email or "").strip().lower()
+        if not clean_name:
+            raise ValueError("Nama lengkap wajib diisi.")
+        if not clean_id:
+            raise ValueError("NPM / NIP wajib diisi.")
+        if not clean_email or "@" not in clean_email:
+            raise ValueError("Format email tidak valid.")
+
+        iso_birth, default_password = parse_birth_date(tanggal_lahir)
+
+        # Cek duplikasi lebih awal di tabel pengguna agar pesan error jelas
+        dup_email = (
+            self.db.table("pengguna").select("id").eq("email", clean_email).limit(1).execute().data
+        )
+        if dup_email:
+            raise ValueError("Email sudah terdaftar")
+
+        dup_induk = (
+            self.db.table("pengguna")
+            .select("id")
+            .eq("nomor_induk", clean_id)
+            .limit(1)
+            .execute()
+            .data
+        )
+        if dup_induk:
+            raise ValueError("NPM / NIP sudah terdaftar")
+
+        # 1. Buat akun di Supabase Auth Admin API
+        try:
+            auth_res = self.db.auth.admin.create_user(
+                {
+                    "email": clean_email,
+                    "password": default_password,
+                    "email_confirm": True,
+                    "user_metadata": {
+                        "nama_lengkap": clean_name,
+                        "nomor_induk": clean_id,
+                        "peran": norm_role,
+                        "role": norm_role,
+                    },
+                }
+            )
+        except Exception as exc:
+            raise ValueError(_friendly_db_error(exc)) from exc
+
+        auth_user = getattr(auth_res, "user", None)
+        if auth_user is None and isinstance(auth_res, dict):
+            auth_user = auth_res.get("user")
+        auth_uid = getattr(auth_user, "id", None) if auth_user is not None else None
+        if not auth_uid and isinstance(auth_user, dict):
+            auth_uid = auth_user.get("id")
+        if not auth_uid:
+            raise ValueError("Gagal mendapatkan auth_user_id dari Supabase Auth.")
+
+        # 2. Upsert ke public.pengguna (on_conflict="auth_user_id") agar menyatu
+        #    dengan baris yang otomatis dibuat oleh trigger handle_new_user()
+        payload: dict[str, Any] = {
+            "auth_user_id": str(auth_uid),
+            "nama_lengkap": clean_name,
+            "nomor_induk": clean_id,
+            "email": clean_email,
+            "peran": norm_role,
+            "tanggal_lahir": iso_birth,
+            "must_change_password": True,
+            "is_active": True,
+            "id_kelas": id_kelas if (norm_role == "mahasiswa" and id_kelas) else None,
+        }
+        try:
+            ins_res = (
+                self.db.table("pengguna")
+                .upsert(payload, on_conflict="auth_user_id")
+                .execute()
+            )
+            created = (ins_res.data or [payload])[0]
+        except Exception as exc:
+            # Rollback baris trigger di public.pengguna & akun Auth jika upsert gagal agar tidak jadi orphan account
+            try:
+                self.db.table("pengguna").delete().eq("auth_user_id", str(auth_uid)).execute()
+            except Exception:
+                logger.warning("Gagal membersihkan baris pengguna untuk auth_user_id %s", auth_uid)
+            try:
+                self.db.auth.admin.delete_user(str(auth_uid))
+            except Exception:
+                logger.warning("Gagal rollback auth user %s", auth_uid)
+            raise ValueError(_friendly_db_error(exc)) from exc
+
+        # 3. Sinkronkan anggota_kelas jika mahasiswa memiliki kelas
+        if norm_role == "mahasiswa" and id_kelas and created.get("id"):
+            try:
+                self.db.table("anggota_kelas").upsert(
+                    {"id_kelas": id_kelas, "id_mahasiswa": str(created["id"])},
+                    on_conflict="id_kelas,id_mahasiswa",
+                ).execute()
+            except Exception as exc:
+                logger.warning("Sinkronisasi anggota_kelas dilewati: %s", exc)
+
+        if log_event:
+            record_admin_log(
+                action="create_user",
+                title=f"Tambah {norm_role.title()} Manual",
+                detail=f"{clean_name} ({clean_id}) · {clean_email} (password awal DDMMYYYY)",
+                actor_name=str(actor.get("nama_lengkap") or "Admin"),
+                actor_email=str(actor.get("email") or ""),
+            )
+
+        return {
+            "user": created,
+            "default_password_format": "DDMMYYYY",
+        }
+
+    async def create_single_user(self, **kwargs: Any) -> dict[str, Any]:
+        return await asyncio.to_thread(self._create_single_user_sync, **kwargs)
+
+    def _import_users_sync(
+        self,
+        *,
+        role: str,
+        filename: str,
+        content: bytes,
+        dry_run: bool,
+        actor: dict[str, Any],
+    ) -> dict[str, Any]:
+        norm_role = (role or "").strip().lower()
+        if norm_role not in ("mahasiswa", "dosen"):
+            raise ValueError("Parameter role harus 'mahasiswa' atau 'dosen'.")
+
+        rows = parse_spreadsheet_upload(filename, content)
+        if not rows:
+            raise ValueError("File kosong atau tidak memiliki baris data di bawah header.")
+
+        # Siapkan peta kelas (lookup by id, kode_kelas, nama_kelas)
+        kelas_res = self.db.table("kelas").select("id, nama_kelas, kode_kelas").execute()
+        kelas_lookup: dict[str, dict[str, Any]] = {}
+        for k in kelas_res.data or []:
+            kid = str(k.get("id") or "")
+            if not kid:
+                continue
+            kelas_lookup[kid.lower()] = k
+            if k.get("kode_kelas"):
+                kelas_lookup[str(k["kode_kelas"]).strip().lower()] = k
+            if k.get("nama_kelas"):
+                kelas_lookup[str(k["nama_kelas"]).strip().lower()] = k
+
+        # Siapkan set email & nomor_induk eksisting untuk pratinjau validasi cepat
+        existing_res = self.db.table("pengguna").select("email, nomor_induk").limit(5000).execute()
+        existing_emails = {
+            str(r.get("email") or "").strip().lower() for r in (existing_res.data or []) if r.get("email")
+        }
+        existing_induks = {
+            str(r.get("nomor_induk") or "").strip().lower()
+            for r in (existing_res.data or [])
+            if r.get("nomor_induk")
+        }
+
+        seen_emails_in_file: set[str] = set()
+        seen_induks_in_file: set[str] = set()
+
+        berhasil = 0
+        gagal = 0
+        detail_gagal: list[dict[str, Any]] = []
+        preview_rows: list[dict[str, Any]] = []
+
+        for idx, row in enumerate(rows, start=2):  # Baris 1 = header, baris data mulai dari 2
+            nama = (row.get("nama_lengkap") or row.get("nama") or "").strip()
+            induk = (
+                row.get("npm")
+                or row.get("nip_nidn")
+                or row.get("nip")
+                or row.get("nidn")
+                or row.get("nomor_induk")
+                or ""
+            ).strip()
+            email = (row.get("email") or "").strip().lower()
+            tgl_raw = (row.get("tanggal_lahir") or row.get("tgl_lahir") or "").strip()
+            kelas_raw = (row.get("kelas") or row.get("kode_kelas") or "").strip()
+
+            err_reason: str | None = None
+            iso_birth: str | None = None
+            matched_kelas: dict[str, Any] | None = None
+
+            try:
+                if not nama:
+                    raise ValueError("Kolom nama_lengkap kosong")
+                if not induk:
+                    raise ValueError(
+                        "Kolom npm kosong" if norm_role == "mahasiswa" else "Kolom nip_nidn kosong"
+                    )
+                if not email or "@" not in email:
+                    raise ValueError("Format email tidak valid")
+
+                iso_birth, _ = parse_birth_date(tgl_raw)
+
+                if norm_role == "mahasiswa" and kelas_raw:
+                    matched_kelas = kelas_lookup.get(kelas_raw.lower())
+                    if not matched_kelas:
+                        raise ValueError(f"Kelas '{kelas_raw}' tidak ditemukan di master kelas")
+
+                if email in existing_emails:
+                    raise ValueError("Email sudah terdaftar")
+                if induk.lower() in existing_induks:
+                    raise ValueError("NPM / NIP sudah terdaftar")
+                if email in seen_emails_in_file:
+                    raise ValueError("Email duplikat di dalam file impor")
+                if induk.lower() in seen_induks_in_file:
+                    raise ValueError("NPM / NIP duplikat di dalam file impor")
+
+                seen_emails_in_file.add(email)
+                seen_induks_in_file.add(induk.lower())
+
+                if not dry_run:
+                    self._create_single_user_sync(
+                        role=norm_role,
+                        nama_lengkap=nama,
+                        nomor_induk=induk,
+                        email=email,
+                        tanggal_lahir=iso_birth,
+                        id_kelas=str(matched_kelas["id"]) if matched_kelas else None,
+                        actor=actor,
+                        log_event=False,
+                    )
+                    existing_emails.add(email)
+                    existing_induks.add(induk.lower())
+
+                berhasil += 1
+            except Exception as exc:
+                gagal += 1
+                err_reason = _friendly_db_error(exc)
+                detail_gagal.append(
+                    {
+                        "baris": idx,
+                        "email": email or "-",
+                        "alasan": err_reason,
+                    }
+                )
+
+            if dry_run and len(preview_rows) < 200:
+                preview_rows.append(
+                    {
+                        "baris": idx,
+                        "nama_lengkap": nama,
+                        "nomor_induk": induk,
+                        "email": email,
+                        "kelas": matched_kelas.get("nama_kelas") if matched_kelas else (kelas_raw or "-"),
+                        "tanggal_lahir": iso_birth or tgl_raw,
+                        "valid": err_reason is None,
+                        "alasan": err_reason,
+                    }
+                )
+
+        if not dry_run:
+            record_admin_log(
+                action="import_users",
+                title=f"Impor Massal {norm_role.title()}",
+                detail=f"File {filename}: {len(rows)} baris — {berhasil} berhasil, {gagal} gagal",
+                actor_name=str(actor.get("nama_lengkap") or "Admin"),
+                actor_email=str(actor.get("email") or ""),
+                status="sukses" if gagal == 0 else ("peringatan" if berhasil > 0 else "gagal"),
+                meta={"total_baris": len(rows), "berhasil": berhasil, "gagal": gagal, "role": norm_role},
+            )
+
+        result: dict[str, Any] = {
+            "dry_run": dry_run,
+            "total_baris": len(rows),
+            "berhasil": berhasil,
+            "gagal": gagal,
+            "detail_gagal": detail_gagal,
+        }
+        if dry_run:
+            result["preview_rows"] = preview_rows
+        return result
+
+    async def import_users(self, **kwargs: Any) -> dict[str, Any]:
+        return await asyncio.to_thread(self._import_users_sync, **kwargs)
+
+    def _update_user_sync(
+        self,
+        *,
+        user_id: str,
+        nama_lengkap: str | None,
+        nomor_induk: str | None,
+        email: str | None,
+        tanggal_lahir: str | None,
+        id_kelas: str | None,
+        update_kelas: bool,
+        actor: dict[str, Any],
+    ) -> dict[str, Any]:
+        res = (
+            self.db.table("pengguna")
+            .select("*")
+            .eq("id", user_id)
+            .limit(1)
+            .execute()
+        )
+        rows = res.data or []
+        if not rows:
+            raise LookupError("Pengguna tidak ditemukan.")
+        existing = rows[0]
+
+        updates: dict[str, Any] = {}
+        if nama_lengkap is not None and nama_lengkap.strip():
+            updates["nama_lengkap"] = nama_lengkap.strip()
+        if nomor_induk is not None and nomor_induk.strip():
+            updates["nomor_induk"] = nomor_induk.strip()
+        if email is not None and email.strip():
+            clean_email = email.strip().lower()
+            if "@" not in clean_email:
+                raise ValueError("Format email tidak valid.")
+            updates["email"] = clean_email
+        if tanggal_lahir is not None:
+            if tanggal_lahir.strip():
+                iso_birth, _ = parse_birth_date(tanggal_lahir)
+                updates["tanggal_lahir"] = iso_birth
+            else:
+                updates["tanggal_lahir"] = None
+        if update_kelas and existing.get("peran") == "mahasiswa":
+            updates["id_kelas"] = id_kelas or None
+
+        # Jika email atau nama berubah, sinkronkan ke Supabase Auth
+        auth_uid = existing.get("auth_user_id")
+        if auth_uid and ("email" in updates or "nama_lengkap" in updates):
+            auth_payload: dict[str, Any] = {}
+            if "email" in updates and updates["email"] != existing.get("email"):
+                auth_payload["email"] = updates["email"]
+                auth_payload["email_confirm"] = True
+            if "nama_lengkap" in updates:
+                auth_payload["user_metadata"] = {
+                    "peran": existing.get("peran"),
+                    "role": existing.get("peran"),
+                    "nama_lengkap": updates["nama_lengkap"],
+                }
+            if auth_payload:
+                try:
+                    self.db.auth.admin.update_user_by_id(str(auth_uid), auth_payload)
+                except Exception as exc:
+                    raise ValueError(_friendly_db_error(exc)) from exc
+
+        try:
+            upd_res = (
+                self.db.table("pengguna")
+                .update(updates)
+                .eq("id", user_id)
+                .execute()
+            )
+            updated = (upd_res.data or [{**existing, **updates}])[0]
+        except Exception as exc:
+            raise ValueError(_friendly_db_error(exc)) from exc
+
+        # Sinkronkan anggota_kelas jika kelas mahasiswa diubah
+        if update_kelas and existing.get("peran") == "mahasiswa":
+            try:
+                self.db.table("anggota_kelas").delete().eq("id_mahasiswa", user_id).execute()
+                if id_kelas:
+                    self.db.table("anggota_kelas").upsert(
+                        {"id_kelas": id_kelas, "id_mahasiswa": user_id},
+                        on_conflict="id_kelas,id_mahasiswa",
+                    ).execute()
+            except Exception as exc:
+                logger.warning("Sinkronisasi anggota_kelas gagal: %s", exc)
+
+        record_admin_log(
+            action="update_user",
+            title="Perbarui Data Pengguna",
+            detail=f"{updated.get('nama_lengkap')} ({updated.get('nomor_induk')}) diperbarui",
+            actor_name=str(actor.get("nama_lengkap") or "Admin"),
+            actor_email=str(actor.get("email") or ""),
+        )
+        return updated
+
+    async def update_user(self, **kwargs: Any) -> dict[str, Any]:
+        return await asyncio.to_thread(self._update_user_sync, **kwargs)
+
+    def _reset_password_to_dob_sync(
+        self,
+        *,
+        user_id: str,
+        override_tanggal_lahir: str | None,
+        actor: dict[str, Any],
+    ) -> dict[str, Any]:
+        res = (
+            self.db.table("pengguna")
+            .select("id, auth_user_id, nama_lengkap, nomor_induk, email, tanggal_lahir")
+            .eq("id", user_id)
+            .limit(1)
+            .execute()
+        )
+        rows = res.data or []
+        if not rows:
+            raise LookupError("Pengguna tidak ditemukan.")
+        u = rows[0]
+
+        raw_dob = override_tanggal_lahir or u.get("tanggal_lahir")
+        if not raw_dob:
+            raise ValueError(
+                "Pengguna belum memiliki data tanggal lahir. Isi tanggal lahir terlebih dahulu untuk mereset kata sandi."
+            )
+        iso_birth, default_password = parse_birth_date(raw_dob)
+
+        auth_uid = u.get("auth_user_id")
+        if not auth_uid:
+            raise ValueError("Pengguna ini tidak terhubung ke akun autentikasi (auth_user_id kosong).")
+
+        try:
+            self.db.auth.admin.update_user_by_id(
+                str(auth_uid),
+                {"password": default_password},
+            )
+        except Exception as exc:
+            raise ValueError(f"Gagal mereset kata sandi di Auth: {_friendly_db_error(exc)}") from exc
+
+        self.db.table("pengguna").update(
+            {
+                "tanggal_lahir": iso_birth,
+                "must_change_password": True,
+            }
+        ).eq("id", user_id).execute()
+
+        record_admin_log(
+            action="reset_password",
+            title="Reset Password ke Tanggal Lahir",
+            detail=f"{u.get('nama_lengkap')} ({u.get('nomor_induk')}) direset ke DDMMYYYY & wajib ganti sandi",
+            actor_name=str(actor.get("nama_lengkap") or "Admin"),
+            actor_email=str(actor.get("email") or ""),
+        )
+
+        return {
+            "id": user_id,
+            "email": u.get("email"),
+            "tanggal_lahir": iso_birth,
+            "must_change_password": True,
+            "message": "Kata sandi berhasil direset ke tanggal lahir (DDMMYYYY).",
+        }
+
+    async def reset_password_to_dob(self, **kwargs: Any) -> dict[str, Any]:
+        return await asyncio.to_thread(self._reset_password_to_dob_sync, **kwargs)
+
+    def _set_user_active_status_sync(
+        self,
+        *,
+        user_id: str,
+        is_active: bool,
+        actor: dict[str, Any],
+    ) -> dict[str, Any]:
+        res = (
+            self.db.table("pengguna")
+            .select("id, auth_user_id, nama_lengkap, nomor_induk, email, peran")
+            .eq("id", user_id)
+            .limit(1)
+            .execute()
+        )
+        rows = res.data or []
+        if not rows:
+            raise LookupError("Pengguna tidak ditemukan.")
+        u = rows[0]
+
+        auth_uid = u.get("auth_user_id")
+        if auth_uid:
+            try:
+                # Nonaktifkan/aktifkan login di Supabase Auth tanpa menghapus data historis
+                self.db.auth.admin.update_user_by_id(
+                    str(auth_uid),
+                    {"ban_duration": "none" if is_active else "876000h"},
+                )
+            except Exception as exc:
+                logger.warning("Sinkronisasi ban_duration Auth untuk %s dilewati: %s", auth_uid, exc)
+
+        self.db.table("pengguna").update({"is_active": is_active}).eq("id", user_id).execute()
+
+        label = "Aktifkan Akun" if is_active else "Nonaktifkan Akun"
+        record_admin_log(
+            action="toggle_status",
+            title=label,
+            detail=f"{u.get('nama_lengkap')} ({u.get('nomor_induk')}) kini {'Aktif' if is_active else 'Nonaktif'}",
+            actor_name=str(actor.get("nama_lengkap") or "Admin"),
+            actor_email=str(actor.get("email") or ""),
+        )
+
+        return {"id": user_id, "is_active": is_active}
+
+    async def set_user_active_status(self, **kwargs: Any) -> dict[str, Any]:
+        return await asyncio.to_thread(self._set_user_active_status_sync, **kwargs)
+
+    # ------------------------------------------------------------------
+    # MANAJEMEN TAHUN AJARAN, BLOK & KELAS
+    # ------------------------------------------------------------------
+    def _list_classes_sync(self) -> dict[str, Any]:
+        kelas_res = (
+            self.db.table("kelas")
+            .select("id, nama_kelas, kode_kelas, id_dosen, tahun_ajaran, is_active, created_at")
+            .order("tahun_ajaran", desc=True)
+            .order("nama_kelas", desc=False)
+            .execute()
+        )
+        kelas_rows = list(kelas_res.data or [])
+
+        users_res = (
+            self.db.table("pengguna")
+            .select("id, nama_lengkap, nomor_induk, email, peran, id_kelas, is_active")
+            .in_("peran", ["dosen", "mahasiswa"])
+            .order("nama_lengkap", desc=False)
+            .limit(5000)
+            .execute()
+        )
+        all_users = list(users_res.data or [])
+        dosen_list = [u for u in all_users if u.get("peran") == "dosen"]
+        mhs_list = [u for u in all_users if u.get("peran") == "mahasiswa"]
+        user_by_id = {str(u["id"]): u for u in all_users if u.get("id")}
+
+        # Plotting dosen (dosen_kelas)
+        lecturers_by_class: dict[str, list[dict[str, Any]]] = {}
+        try:
+            dk_res = self.db.table("dosen_kelas").select("id, id_kelas, id_dosen").execute()
+            for row in dk_res.data or []:
+                kid = str(row.get("id_kelas") or "")
+                did = str(row.get("id_dosen") or "")
+                du = user_by_id.get(did)
+                if kid and did:
+                    lecturers_by_class.setdefault(kid, []).append(
+                        {
+                            "id_dosen": did,
+                            "nama_lengkap": (du or {}).get("nama_lengkap") or "Dosen",
+                            "nomor_induk": (du or {}).get("nomor_induk") or "-",
+                            "email": (du or {}).get("email") or "",
+                            "peran": "dosen",
+                        }
+                    )
+        except Exception as exc:
+            logger.debug("Gagal membaca dosen_kelas: %s", exc)
+
+        # Anggota mahasiswa per kelas (gabungkan anggota_kelas + pengguna.id_kelas)
+        members_by_class: dict[str, set[str]] = {}
+        try:
+            ak_res = self.db.table("anggota_kelas").select("id_kelas, id_mahasiswa").execute()
+            for row in ak_res.data or []:
+                kid = str(row.get("id_kelas") or "")
+                mid = str(row.get("id_mahasiswa") or "")
+                if kid and mid:
+                    members_by_class.setdefault(kid, set()).add(mid)
+        except Exception as exc:
+            logger.debug("Gagal membaca anggota_kelas: %s", exc)
+
+        for m in mhs_list:
+            kid = str(m.get("id_kelas") or "")
+            mid = str(m.get("id") or "")
+            if kid and mid:
+                members_by_class.setdefault(kid, set()).add(mid)
+
+        items: list[dict[str, Any]] = []
+        years_set: set[str] = set()
+        for k in kelas_rows:
+            kid = str(k["id"])
+            ta = str(k.get("tahun_ajaran") or "2026/2027")
+            years_set.add(ta)
+
+            lecturers = list(lecturers_by_class.get(kid, []))
+            fallback_did = str(k.get("id_dosen") or "")
+            if fallback_did and not any(x["id_dosen"] == fallback_did for x in lecturers):
+                du = user_by_id.get(fallback_did)
+                lecturers.insert(
+                    0,
+                    {
+                        "id_dosen": fallback_did,
+                        "nama_lengkap": (du or {}).get("nama_lengkap") or "Dosen",
+                        "nomor_induk": (du or {}).get("nomor_induk") or "-",
+                        "email": (du or {}).get("email") or "",
+                        "peran": "dosen",
+                    },
+                )
+
+            member_ids = sorted(members_by_class.get(kid, set()))
+            items.append(
+                {
+                    "id": kid,
+                    "nama_kelas": k.get("nama_kelas") or "Kelas",
+                    "kode_kelas": k.get("kode_kelas") or "",
+                    "tahun_ajaran": ta,
+                    "is_active": k.get("is_active") is not False,
+                    "created_at": k.get("created_at"),
+                    "lecturers": lecturers,
+                    "member_ids": member_ids,
+                    "member_count": len(member_ids),
+                }
+            )
+
+        return {
+            "items": items,
+            "tahun_ajaran_list": sorted(years_set, reverse=True),
+            "dosen_options": [
+                {
+                    "id": str(d["id"]),
+                    "nama_lengkap": d.get("nama_lengkap") or "Dosen",
+                    "nomor_induk": d.get("nomor_induk") or "-",
+                    "email": d.get("email") or "",
+                    "is_active": d.get("is_active") is not False,
+                }
+                for d in dosen_list
+            ],
+            "mahasiswa_options": [
+                {
+                    "id": str(m["id"]),
+                    "nama_lengkap": m.get("nama_lengkap") or "Mahasiswa",
+                    "nomor_induk": m.get("nomor_induk") or "-",
+                    "email": m.get("email") or "",
+                    "id_kelas": m.get("id_kelas"),
+                    "is_active": m.get("is_active") is not False,
+                }
+                for m in mhs_list
+            ],
+        }
+
+    async def list_classes(self) -> dict[str, Any]:
+        return await asyncio.to_thread(self._list_classes_sync)
+
+    def _create_class_sync(
+        self,
+        *,
+        nama_kelas: str,
+        kode_kelas: str,
+        tahun_ajaran: str,
+        is_active: bool,
+        lecturers: list[dict[str, str]],
+        actor: dict[str, Any],
+    ) -> dict[str, Any]:
+        clean_nama = (nama_kelas or "").strip()
+        clean_kode = (kode_kelas or "").strip().upper()
+        clean_ta = (tahun_ajaran or "2026/2027").strip()
+        if not clean_nama:
+            raise ValueError("Nama kelas wajib diisi.")
+        if not clean_kode:
+            raise ValueError("Kode kelas wajib diisi.")
+
+        primary_dosen = next(
+            (l["id_dosen"] for l in lecturers if l.get("id_dosen")),
+            None,
+        )
+
+        payload = {
+            "nama_kelas": clean_nama,
+            "kode_kelas": clean_kode,
+            "tahun_ajaran": clean_ta,
+            "is_active": is_active,
+            "id_dosen": primary_dosen,
+        }
+        try:
+            res = self.db.table("kelas").insert(payload).execute()
+            created = (res.data or [payload])[0]
+        except Exception as exc:
+            raise ValueError(_friendly_db_error(exc)) from exc
+
+        kid = str(created.get("id") or "")
+        if kid and lecturers:
+            rows_dk = [
+                {
+                    "id_kelas": kid,
+                    "id_dosen": str(l["id_dosen"]),
+                }
+                for l in lecturers
+                if l.get("id_dosen")
+            ]
+            if rows_dk:
+                self.db.table("dosen_kelas").upsert(rows_dk, on_conflict="id_kelas,id_dosen").execute()
+
+        record_admin_log(
+            action="create_class",
+            title="Buat Kelas Baru",
+            detail=f"{clean_nama} ({clean_kode}) · T.A. {clean_ta}",
+            actor_name=str(actor.get("nama_lengkap") or "Admin"),
+            actor_email=str(actor.get("email") or ""),
+        )
+        return created
+
+    async def create_class(self, **kwargs: Any) -> dict[str, Any]:
+        return await asyncio.to_thread(self._create_class_sync, **kwargs)
+
+    def _update_class_sync(
+        self,
+        *,
+        class_id: str,
+        nama_kelas: str | None,
+        kode_kelas: str | None,
+        tahun_ajaran: str | None,
+        is_active: bool | None,
+        actor: dict[str, Any],
+    ) -> dict[str, Any]:
+        updates: dict[str, Any] = {}
+        if nama_kelas is not None and nama_kelas.strip():
+            updates["nama_kelas"] = nama_kelas.strip()
+        if kode_kelas is not None and kode_kelas.strip():
+            updates["kode_kelas"] = kode_kelas.strip().upper()
+        if tahun_ajaran is not None and tahun_ajaran.strip():
+            updates["tahun_ajaran"] = tahun_ajaran.strip()
+        if is_active is not None:
+            updates["is_active"] = is_active
+
+        if not updates:
+            raise ValueError("Tidak ada perubahan data kelas.")
+
+        try:
+            res = self.db.table("kelas").update(updates).eq("id", class_id).execute()
+            rows = res.data or []
+            if not rows:
+                raise LookupError("Kelas tidak ditemukan.")
+            updated = rows[0]
+        except LookupError:
+            raise
+        except Exception as exc:
+            raise ValueError(_friendly_db_error(exc)) from exc
+
+        record_admin_log(
+            action="update_class",
+            title="Perbarui Kelas",
+            detail=f"{updated.get('nama_kelas')} ({updated.get('kode_kelas')}) · T.A. {updated.get('tahun_ajaran')}",
+            actor_name=str(actor.get("nama_lengkap") or "Admin"),
+            actor_email=str(actor.get("email") or ""),
+        )
+        return updated
+
+    async def update_class(self, **kwargs: Any) -> dict[str, Any]:
+        return await asyncio.to_thread(self._update_class_sync, **kwargs)
+
+    def _set_class_lecturers_sync(
+        self,
+        *,
+        class_id: str,
+        lecturers: list[dict[str, str]],
+        actor: dict[str, Any],
+    ) -> dict[str, Any]:
+        k_res = self.db.table("kelas").select("id, nama_kelas, kode_kelas").eq("id", class_id).limit(1).execute()
+        if not (k_res.data or []):
+            raise LookupError("Kelas tidak ditemukan.")
+        kls = k_res.data[0]
+
+        # Hapus plotting lama lalu masukkan plotting baru
+        self.db.table("dosen_kelas").delete().eq("id_kelas", class_id).execute()
+        dedup_ids: list[str] = []
+        for l in lecturers:
+            did = str(l.get("id_dosen") or "").strip()
+            if did and did not in dedup_ids:
+                dedup_ids.append(did)
+
+        if dedup_ids:
+            rows_dk = [
+                {"id_kelas": class_id, "id_dosen": did}
+                for did in dedup_ids
+            ]
+            self.db.table("dosen_kelas").insert(rows_dk).execute()
+
+        # Sinkronkan kelas.id_dosen ke dosen pertama
+        primary_dosen = dedup_ids[0] if dedup_ids else None
+        self.db.table("kelas").update({"id_dosen": primary_dosen}).eq("id", class_id).execute()
+
+        record_admin_log(
+            action="plot_lecturers",
+            title="Plotting Dosen",
+            detail=f"{kls.get('nama_kelas')} ({kls.get('kode_kelas')}): {len(dedup_ids)} dosen diplot",
+            actor_name=str(actor.get("nama_lengkap") or "Admin"),
+            actor_email=str(actor.get("email") or ""),
+        )
+        return {"id_kelas": class_id, "total_dosen": len(dedup_ids)}
+
+    async def set_class_lecturers(self, **kwargs: Any) -> dict[str, Any]:
+        return await asyncio.to_thread(self._set_class_lecturers_sync, **kwargs)
+
+    def _set_class_members_sync(
+        self,
+        *,
+        class_id: str,
+        mahasiswa_ids: list[str],
+        actor: dict[str, Any],
+    ) -> dict[str, Any]:
+        k_res = self.db.table("kelas").select("id, nama_kelas, kode_kelas").eq("id", class_id).limit(1).execute()
+        if not (k_res.data or []):
+            raise LookupError("Kelas tidak ditemukan.")
+        kls = k_res.data[0]
+
+        clean_ids = list(dict.fromkeys(str(mid).strip() for mid in mahasiswa_ids if str(mid).strip()))
+
+        # Ambil anggota lama kelas ini agar yang dikeluarkan bisa dikosongkan pengguna.id_kelas-nya
+        old_ak = (
+            self.db.table("anggota_kelas")
+            .select("id_mahasiswa")
+            .eq("id_kelas", class_id)
+            .execute()
+            .data
+            or []
+        )
+        old_pengguna = (
+            self.db.table("pengguna")
+            .select("id")
+            .eq("peran", "mahasiswa")
+            .eq("id_kelas", class_id)
+            .execute()
+            .data
+            or []
+        )
+        old_set = {str(r["id_mahasiswa"]) for r in old_ak if r.get("id_mahasiswa")} | {
+            str(r["id"]) for r in old_pengguna if r.get("id")
+        }
+        new_set = set(clean_ids)
+        removed_ids = list(old_set - new_set)
+
+        # Kosongkan plotting kelas ini di anggota_kelas
+        self.db.table("anggota_kelas").delete().eq("id_kelas", class_id).execute()
+
+        if removed_ids:
+            for i in range(0, len(removed_ids), 100):
+                chunk = removed_ids[i : i + 100]
+                self.db.table("pengguna").update({"id_kelas": None}).in_("id", chunk).eq(
+                    "id_kelas", class_id
+                ).execute()
+
+        if clean_ids:
+            # Pindahkan mahasiswa terpilih ke kelas ini (hapus keanggotaan kelas sebelumnya agar 1 kelas utama konsisten)
+            for i in range(0, len(clean_ids), 100):
+                chunk = clean_ids[i : i + 100]
+                self.db.table("anggota_kelas").delete().in_("id_mahasiswa", chunk).execute()
+                self.db.table("anggota_kelas").insert(
+                    [{"id_kelas": class_id, "id_mahasiswa": mid} for mid in chunk]
+                ).execute()
+                self.db.table("pengguna").update({"id_kelas": class_id}).in_("id", chunk).execute()
+
+        record_admin_log(
+            action="manage_members",
+            title="Perbarui Anggota Kelas",
+            detail=f"{kls.get('nama_kelas')} ({kls.get('kode_kelas')}): {len(clean_ids)} mahasiswa terdaftar",
+            actor_name=str(actor.get("nama_lengkap") or "Admin"),
+            actor_email=str(actor.get("email") or ""),
+        )
+        return {"id_kelas": class_id, "total_mahasiswa": len(clean_ids)}
+
+    async def set_class_members(self, **kwargs: Any) -> dict[str, Any]:
+        return await asyncio.to_thread(self._set_class_members_sync, **kwargs)
+
+    # ------------------------------------------------------------------
+    # LOG AUDIT & PEMELIHARAAN
+    # ------------------------------------------------------------------
+    def _get_audit_and_health_sync(self) -> dict[str, Any]:
+        logs = list(_ADMIN_AUDIT_LOGS)
+        if not logs:
+            # Seed ringkas dari aktivitas terakhir di DB agar tidak tampak kosong saat server baru menyala
+            users = (
+                self.db.table("pengguna")
+                .select("id, nama_lengkap, nomor_induk, email, peran, created_at")
+                .in_("peran", ["mahasiswa", "dosen"])
+                .order("created_at", desc=True)
+                .limit(15)
+                .execute()
+                .data
+                or []
+            )
+            for u in users:
+                logs.append(
+                    {
+                        "id": f"db-user-{u['id']}",
+                        "action": "create_user",
+                        "title": f"Registrasi {str(u.get('peran') or '').title()}",
+                        "detail": f"{u.get('nama_lengkap')} ({u.get('nomor_induk')}) · {u.get('email')}",
+                        "actor_name": "Sistem / Admin",
+                        "actor_email": "",
+                        "status": "sukses",
+                        "meta": {},
+                        "created_at": u.get("created_at") or datetime.now(timezone.utc).isoformat(),
+                    }
+                )
+        return {
+            "logs": logs,
+            "health": self._check_service_health_sync(),
+        }
+
+    async def get_audit_and_health(self) -> dict[str, Any]:
+        return await asyncio.to_thread(self._get_audit_and_health_sync)

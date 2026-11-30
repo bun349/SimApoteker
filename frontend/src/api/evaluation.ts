@@ -115,8 +115,14 @@ export interface DetailKesalahanKritis {
 
 export interface VocalDataEntry {
   tipe?: "ringkasan" | "giliran";
+  mode_pengamatan?: string;
+  catatan_kelayakan?: string | null;
   audio_turns?: number;
   total_student_turns?: number;
+  jumlah_giliran_valid?: number;
+  rata_rata_laju_suku_kata_per_detik?: number | null;
+  rata_rata_nada_hz?: number | null;
+  rata_rata_energi?: number | null;
   wpm_rata_rata?: number | null;
   rasio_jeda_persen?: number | null;
   stabilitas_volume_rms?: number | null;
@@ -126,6 +132,20 @@ export interface VocalDataEntry {
   kode_giliran?: string;
   nomor_giliran?: number;
   waktu_mulai_detik?: number;
+  rentang_waktu?: string;
+  kutipan?: string;
+  status_data?: "valid" | "tidak_tersedia" | string;
+  alasan_status?: string | null;
+  laju_bicara_sps?: number | null;
+  rasio_laju_bicara?: number | null;
+  nada_rata_rata_hz?: number | null;
+  rasio_nada?: number | null;
+  energi_rata_rata?: number | null;
+  rasio_energi?: number | null;
+  durasi_bicara_aktif_detik?: number | null;
+  durasi_audio_detik?: number | null;
+  catatan?: string;
+  vad_engine?: string | null;
   wpm?: number | null;
   pitch_hz?: number | null;
   kekuatan_db?: number | null;
@@ -304,6 +324,7 @@ export interface StudentHistoryItem {
     memuat_ddi: boolean;
   };
   rapor: StudentHistoryRaporBrief | null;
+  dokumentasi_score?: number | null;
 }
 
 export interface StudentHistorySummary {
@@ -313,6 +334,7 @@ export interface StudentHistorySummary {
   praktikum_count: number;
   avg_official_score: number | null;
   avg_ddi_detection: number | null;
+  avg_dokumentasi?: number | null;
   avg_duration_sec: number;
 }
 

@@ -1,6 +1,6 @@
 import { supabase } from "@/lib/supabase";
 import { PAGE_SIZE, SORTS, STATUS_GROUPS, tabOf } from "@/lib/skenario";
-import type { Skenario, SkenarioPage, SkenarioQuery, TabKey } from "@/types/skenario";
+import type { Skenario, SkenarioPage, SkenarioQuery } from "@/types/skenario";
 
 const COLS =
   "id, kode_skenario, versi, status_rilis, judul, jenis, memuat_ddi, fokus_kie, instruksi_tugas, progres_langkah, frozen_at, updated_at, kunci_konten";
@@ -70,11 +70,9 @@ export async function fetchSkenario(ownerId: string, q: SkenarioQuery): Promise<
   return { items: ((data ?? []) as Row[]).map(toSkenario), total: count ?? 0 };
 }
 
-// UBAH: Sesuaikan property dengan TabKey terbaru ("diterbitkan" dan "beku")
 export interface TabCounts {
-  diterbitkan: number;
-  draf: number;
-  beku: number;
+  rilis: number;
+  draft: number;
   arsip: number;
   total: number;
 }
@@ -84,28 +82,37 @@ export async function fetchTabCounts(ownerId: string): Promise<TabCounts> {
     .from("skenario_praktikum")
     .select("status_rilis")
     .eq("id_dosen_penyusun", ownerId);
-  
+
   if (error) throw error;
 
-  // UBAH: Inisialisasi awal menggunakan key yang baru
-  const counts: TabCounts = { diterbitkan: 0, draf: 0, beku: 0, arsip: 0, total: 0 };
-  
+  const counts: TabCounts = { rilis: 0, draft: 0, arsip: 0, total: 0 };
+
   for (const r of (data ?? []) as { status_rilis: string }[]) {
-    // Fungsi tabOf dari @/lib/skenario akan memastikan status_rilis di-map ke TabKey yang valid
-    counts[tabOf(r.status_rilis) as TabKey] += 1;
+    counts[tabOf(r.status_rilis)] += 1;
     counts.total += 1;
   }
-  
+
   return counts;
 }
 
 export async function setStatusRilis(ownerId: string, id: string, status: string) {
+  const nowIso = new Date().toISOString();
   const { error } = await supabase
     .from("skenario_praktikum")
-    .update({ status_rilis: status, updated_at: new Date().toISOString() })
+    .update({ status_rilis: status, updated_at: nowIso })
     .eq("id", id)
     .eq("id_dosen_penyusun", ownerId);
   if (error) throw error;
+
+  // Jika skenario diarsipkan, seluruh penugasan terkait yang masih aktif/selesai ikut masuk ke Arsip
+  // agar langsung hilang dari daftar tugas aktif mahasiswa namun riwayat nilai tetap aman di Rekap.
+  if (status === "arsip") {
+    await supabase
+      .from("tugas_praktikum")
+      .update({ status: "Diarsipkan", updated_at: nowIso })
+      .eq("id_skenario", id)
+      .neq("status", "Diarsipkan");
+  }
 }
 
 export async function updateModeRilis(ownerId: string, id: string, modes: string[]) {

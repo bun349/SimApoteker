@@ -4,25 +4,22 @@ export const PAGE_SIZE = 6;
 export const TOTAL_LANGKAH = 8;
 
 export const STATUS_GROUPS: Record<TabKey, string[]> = {
-  diterbitkan: ["diterbitkan"],
-  draf: ["draf"], 
-  beku: ["beku"],
+  rilis: ["rilis"],
+  draft: ["draft"],
   arsip: ["arsip"],
 };
-export const STATUS_DITERBITKAN = "diterbitkan";
-export const STATUS_DRAF = "draf";
-export const STATUS_BEKU = "beku";
+export const STATUS_RILIS = "rilis";
+export const STATUS_DRAFT = "draft";
 export const STATUS_ARSIP = "arsip";
 
 export const TAB_LABEL: Record<TabKey, string> = {
-  diterbitkan: "Rilis Resmi (Siap Pakai)",
-  draf: "Draf & Revisi",
-  beku: "Skenario Beku",
+  rilis: "Rilis Resmi (Siap Pakai)",
+  draft: "Draf & Revisi",
   arsip: "Arsip",
 };
 
 export const tabOf = (status: string): TabKey =>
-  (Object.keys(STATUS_GROUPS) as TabKey[]).find((t) => STATUS_GROUPS[t].includes(status)) ?? "draf";
+  (Object.keys(STATUS_GROUPS) as TabKey[]).find((t) => STATUS_GROUPS[t].includes(status)) ?? "draft";
 
 // Disesuaikan dengan nilai enum jenis_skenario_enum di database
 export const JENIS_META: Record<string, { label: string; dot: string }> = {

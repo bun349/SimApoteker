@@ -20,6 +20,13 @@ import RekapKelasPage from "@/pages/dosen/RekapKelasPage";
 import AntreanTinjauanPage from "@/pages/dosen/AntreanTinjauanPage";
 import DosenRaporReviewPage from "@/pages/dosen/DosenRaporReviewPage";
 import DosenDashboardPage from "@/pages/dosen/DosenDashboardPage";
+import AccountSettingsPage from "@/pages/AccountSettingsPage";
+import ForceChangePasswordPage from "@/pages/ForceChangePasswordPage";
+import AdminDashboardPage from "@/pages/admin/AdminDashboardPage";
+import AdminUsersPage from "@/pages/admin/AdminUsersPage";
+import AdminClassesPage from "@/pages/admin/AdminClassesPage";
+import AdminAuditPage from "@/pages/admin/AdminAuditPage";
+import UserGuidePage from "@/pages/UserGuidePage";
 
 const page = (path: string, title: string) => ({
   path,
@@ -31,6 +38,7 @@ export const router = createBrowserRouter([
   {
     element: <RequireAuth />,
     children: [
+      { path: "ganti-password", element: <ForceChangePasswordPage /> },
       {
         element: <AppShell />,
         children: [
@@ -50,7 +58,8 @@ export const router = createBrowserRouter([
               { path: "riwayat", element: <RiwayatSimulasiPage /> },
               // Placeholder untuk menu mahasiswa yang baru ditambahkan
               page("rekam-medis", "Arsip Rekam Medis (Formulir 5 & 7)"),
-              page("pengaturan", "Pengaturan Akun"),
+              { path: "panduan", element: <UserGuidePage /> },
+              { path: "pengaturan", element: <AccountSettingsPage /> },
             ],
           },
           // ===== Dosen =====
@@ -71,17 +80,20 @@ export const router = createBrowserRouter([
               { path: "dosen/kasus/:id", element: <DetailKasusPage /> },
               page("dosen/kasus/:id/uji", "Uji Coba Skenario"),
               { path: "dosen/penugasan", element: <PenugasanPage /> },
-              page("dosen/pengaturan", "Pengaturan Akun"),
+              { path: "dosen/panduan", element: <UserGuidePage /> },
+              { path: "dosen/pengaturan", element: <AccountSettingsPage /> },
             ],
           },
           // ===== Admin =====
           {
             element: <RequireRole allow={["admin"]} />,
             children: [
-              page("admin", "Dashboard Admin"),
-              page("admin/pengguna", "Registrasi & Manajemen Pengguna"),
-              page("admin/database", "Database Master & Referensi"),
-              page("admin/pengaturan", "Pengaturan Akun"),
+              { path: "admin", element: <AdminDashboardPage /> },
+              { path: "admin/pengguna", element: <AdminUsersPage /> },
+              { path: "admin/kelas", element: <AdminClassesPage /> },
+              { path: "admin/audit", element: <AdminAuditPage /> },
+              { path: "admin/panduan", element: <UserGuidePage /> },
+              { path: "admin/pengaturan", element: <AccountSettingsPage /> },
             ],
           },
         ],

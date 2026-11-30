@@ -36,6 +36,8 @@ export interface Student {
   supervisor: string;
   totalSessions: number;
   avgPact: number;
+  avgKontenKlinis: number | null;
+  avgDokumentasi: number | null;
   activeMode: "practicum" | "self";
   mandatoryTasks: number;
   nearestDeadline: string; // ISO
@@ -66,6 +68,7 @@ export interface PatientCase {
   focus: string;
   deadline?: string; // Opsional, kasus mandiri tidak punya deadline
   isPracticumCompleted?: boolean; // True jika percobaan mode praktikum sudah selesai
+  hasActiveSession?: boolean; // True jika terdapat sesi berjalan yang dapat dilanjutkan
 }
 
 export interface CaseDetail extends PatientCase {

@@ -231,7 +231,6 @@ export default function RaporPage() {
   const sysFinal = rapor.nilai_gabungan_sistem_tampil;
   const sysFinalRaw = rapor.nilai_gabungan_sistem_mentah;
   const finalScore = rapor.nilai_resmi_akhir ?? sysFinal;
-  const passed = typeof finalScore === "number" && finalScore >= 70;
 
   const kkItems = rapor.detail_kesalahan_kritis?.items || [];
   const clinicalItems = rapor.detail_butir_konten?.items || [];
@@ -321,6 +320,45 @@ export default function RaporPage() {
             <span>/</span>
             <span className="font-semibold text-olive-600">Rapor Evaluasi</span>
           </div>
+
+          <div className="flex flex-wrap items-center gap-2 print:hidden">
+            <button
+              type="button"
+              onClick={() => setDrawerOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-gold-400 px-3.5 py-2 text-xs font-bold text-navy-900 transition hover:bg-gold-400/90"
+            >
+              <FileText size={14} /> Lihat Transkrip Lengkap
+            </button>
+
+            <Link
+              to={`/dokumentasi/penilaian?sesi=${encodeURIComponent(sessionId)}`}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-navy-900 px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-navy-800"
+            >
+              <ClipboardCheck size={14} /> Penilaian Dokumentasi
+            </Link>
+
+            <button
+              type="button"
+              onClick={() => window.print()}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-line bg-white px-3 py-2 text-xs font-medium text-ink transition hover:bg-slate-50"
+            >
+              <Printer size={14} /> Cetak / Unduh PDF
+            </button>
+
+            <button
+              type="button"
+              disabled={recalculating}
+              onClick={handleRecalculate}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-line bg-white px-3 py-2 text-xs font-medium text-muted transition hover:bg-slate-50 hover:text-ink disabled:opacity-50"
+            >
+              {recalculating ? (
+                <Loader2 size={13} className="animate-spin" />
+              ) : (
+                <RefreshCw size={13} />
+              )}
+              {recalculating ? "Mengevaluasi..." : "Evaluasi Ulang"}
+            </button>
+          </div>
         </div>
 
         {/* Judul, Skenario & Badge Status */}
@@ -361,7 +399,6 @@ export default function RaporPage() {
             <span className="inline-flex items-center gap-1 tabular-nums">
               <MessageSquare size={13} /> {studentTurnTotal} giliran
             </span>
-            <span className="font-mono text-[11px]">{sessionCode}</span>
           </div>
         </div>
 
@@ -413,16 +450,6 @@ export default function RaporPage() {
                     {finalScore ?? "—"}
                   </span>
                   <span className="text-xs text-sky-200">/ 100</span>
-                  {finalScore !== null && (
-                    <span
-                      className={cn(
-                        "rounded-full px-2.5 py-0.5 text-[11px] font-bold",
-                        passed ? "bg-gold-400 text-navy-900" : "bg-red-500 text-white",
-                      )}
-                    >
-                      {passed ? "Lulus (Min. 70)" : "Belum Lulus"}
-                    </span>
-                  )}
                 </div>
               </div>
 
@@ -1095,7 +1122,7 @@ export default function RaporPage() {
                     Pengamatan Vokal Praktikan (Formatif · Tidak Dinilai)
                   </h2>
                   <p className="text-xs text-muted">
-                    Pemantauan tempo bicara (WPM), variasi pitch (Hz), dan intensitas suara (dB).
+                    Pemantauan intra-sesi (self-baseline): laju bicara (suku kata/detik), tinggi nada F₀ (Hz), dan energi sinyal (RMS).
                   </p>
                 </div>
               </div>
@@ -1146,51 +1173,6 @@ export default function RaporPage() {
               </div>
             </div>
           </div>
-
-          <div className="space-y-2 rounded-2xl border border-line bg-white p-4">
-            <button
-              type="button"
-              onClick={() => setDrawerOpen(true)}
-              className="flex w-full items-center justify-center gap-2 rounded-xl bg-gold-400 px-4 py-2.5 text-xs font-bold text-navy-900 transition hover:bg-gold-400/90"
-            >
-              <FileText size={14} /> Lihat Transkrip Lengkap
-            </button>
-
-            <Link
-              to={`/dokumentasi/penilaian?sesi=${encodeURIComponent(sessionId)}`}
-              className="flex w-full items-center justify-center gap-2 rounded-xl bg-navy-900 px-4 py-2.5 text-xs font-semibold text-white transition hover:bg-navy-800"
-            >
-              <ClipboardCheck size={14} /> Penilaian Dokumentasi
-            </Link>
-
-            <button
-              type="button"
-              onClick={() => window.print()}
-              className="flex w-full items-center justify-center gap-2 rounded-xl border border-line bg-white px-4 py-2 text-xs font-medium text-ink transition hover:bg-slate-50"
-            >
-              <Printer size={14} /> Cetak / Unduh PDF
-            </button>
-
-            <button
-              type="button"
-              disabled={recalculating}
-              onClick={handleRecalculate}
-              className="flex w-full items-center justify-center gap-2 rounded-xl px-4 py-2 text-xs font-medium text-muted transition hover:bg-slate-100 hover:text-ink disabled:opacity-50"
-            >
-              {recalculating ? (
-                <Loader2 size={13} className="animate-spin" />
-              ) : (
-                <RefreshCw size={13} />
-              )}
-              {recalculating ? "Mengevaluasi ulang..." : "Evaluasi Ulang"}
-            </button>
-          </div>
-
-          {typeof meta.model_llm === "string" && (
-            <p className="text-center text-[11px] text-muted">
-              Mesin evaluasi: {meta.model_llm}
-            </p>
-          )}
         </aside>
       </div>
 

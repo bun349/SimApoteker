@@ -77,11 +77,13 @@ function CellBadge({
     return <span className="text-xs text-slate-300">—</span>;
   }
 
-  if (cell.status_ui === "belum_mengerjakan") {
+  const score = cell.nilai_resmi ?? cell.nilai_sistem;
+
+  if (cell.status_ui === "belum_mengerjakan" && score === null) {
     return <span className="text-xs text-muted">Belum</span>;
   }
 
-  if (cell.status_ui === "tidak_cukup_data") {
+  if (cell.status_ui === "tidak_cukup_data" && score === null) {
     return cell.id_sesi ? (
       <Link
         to={`/dosen/rapor?sesi=${encodeURIComponent(cell.id_sesi)}`}
@@ -95,19 +97,23 @@ function CellBadge({
     );
   }
 
-  const score = cell.nilai_resmi ?? cell.nilai_sistem;
   const content = (
     <span
       className={cn(
         "inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-xs font-semibold tabular-nums transition",
         cell.status_ui === "perlu_ditinjau"
           ? "bg-gold-100 text-amber-900 hover:bg-gold-400/40"
-          : "bg-slate-50 text-ink hover:bg-slate-100",
+          : cell.status_ui === "tidak_cukup_data"
+            ? "bg-amber-50 text-amber-800 hover:bg-amber-100"
+            : "bg-slate-50 text-ink hover:bg-slate-100",
       )}
     >
       <span className={scoreColor(score)}>{score !== null ? score : "—"}</span>
       {cell.status_ui === "perlu_ditinjau" && (
         <span className="h-1.5 w-1.5 rounded-full bg-amber-700" title="Perlu ditinjau dosen" />
+      )}
+      {cell.status_ui === "tidak_cukup_data" && (
+        <span className="h-1.5 w-1.5 rounded-full bg-amber-500" title="Data belum mencukupi" />
       )}
       {cell.is_overridden && (
         <span className="text-[10px] font-medium text-navy-800" title="Nilai override dosen">

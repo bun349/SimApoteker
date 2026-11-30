@@ -54,7 +54,13 @@ export default function LoginPage() {
   const from = (location.state as { from?: { pathname: string } } | null)?.from?.pathname ?? "/";
 
   if (session) {
-    const target = !profile ? "/" : from === "/" ? homeFor(profile.peran) : from;
+    const target = !profile
+      ? "/"
+      : profile.must_change_password
+        ? "/ganti-password"
+        : from === "/" || from === "/ganti-password"
+          ? homeFor(profile.peran)
+          : from;
     return <Navigate to={target} replace />;
   }
 

@@ -171,7 +171,14 @@ export function SwamedikasiBrief({ c, mode }: { c: CaseDetail; mode: SessionKind
               canStart ? "bg-gold-400 text-navy-900 hover:brightness-95" : "cursor-not-allowed bg-gray-200 text-gray-500 shadow-none",
             )}
           >
-            {graded ? "Mulai Simulasi Sekarang" : "Mulai Sesi Mandiri"} <ArrowRight size={20} />
+            {c.hasActiveSession
+              ? graded
+                ? "Lanjutkan Sesi Praktikum"
+                : "Lanjutkan Sesi Mandiri"
+              : graded
+                ? "Mulai Simulasi Sekarang"
+                : "Mulai Sesi Mandiri"}{" "}
+            <ArrowRight size={20} />
           </button>
           {!canStart && (
             <p className="text-center text-xs text-muted">

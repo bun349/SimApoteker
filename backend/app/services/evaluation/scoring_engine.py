@@ -455,19 +455,51 @@ class GeminiEvaluationJudge:
         ) from last_error
 
 
+def _format_vocal_context_for_prompt(vocal_result: dict[str, Any] | None) -> str:
+    if not vocal_result or not vocal_result.get("layak_tampil_vokal"):
+        return "Tidak ada data audio vokal yang memenuhi syarat pada sesi ini (mode teks atau audio terlalu singkat)."
+
+    baseline = vocal_result.get("baseline_sesi")
+    raw_entries = vocal_result.get("data_pengamatan_vokal") or []
+    giliran_ringkas = [
+        {
+            "kode_giliran": item.get("kode_giliran"),
+            "rentang_waktu": item.get("rentang_waktu"),
+            "status_data": item.get("status_data"),
+            "kutipan": item.get("kutipan"),
+            "laju_bicara_sps": item.get("laju_bicara_sps"),
+            "rasio_laju_bicara": item.get("rasio_laju_bicara"),
+            "nada_rata_rata_hz": item.get("nada_rata_rata_hz"),
+            "rasio_nada": item.get("rasio_nada"),
+            "energi_rata_rata": item.get("energi_rata_rata"),
+            "rasio_energi": item.get("rasio_energi"),
+        }
+        for item in raw_entries
+        if isinstance(item, dict) and item.get("tipe") == "giliran"
+    ]
+    payload = {
+        "layak_tampil_vokal": True,
+        "baseline_sesi": baseline,
+        "giliran": giliran_ringkas,
+    }
+    return json.dumps(payload, indent=2, ensure_ascii=False)
+
+
 def _build_clinical_and_pact_prompt(
     *,
     scenario: dict[str, Any],
     butir_aktif: dict[str, dict[str, Any]],
     kesalahan_kritis: dict[str, dict[str, Any]],
     transcript_text: str,
+    vocal_result: dict[str, Any] | None = None,
 ) -> str:
     profil = scenario.get("profil_pasien") or {}
     pemicu = scenario.get("konfigurasi_pemicu") or {}
     klinis = scenario.get("data_klinis_khusus") or {}
+    vocal_context_str = _format_vocal_context_for_prompt(vocal_result)
 
     return f"""Anda adalah evaluator objektif OSCE KIE Farmasi Klinis pada sistem VIKIE.
-Tugas Anda menilai transkrip konseling mahasiswa farmasi berdasarkan rubrik PaCT (Tool A-E), Kunci Konten Klinis, Kesalahan Kritis, dan menghasilkan Umpan Balik Kualitatif terstruktur dalam SATU respons JSON murni.
+Tugas Anda menilai transkrip konseling mahasiswa farmasi berdasarkan rubrik PaCT (Tool A-E), Kunci Konten Klinis, Kesalahan Kritis, dan menghasilkan Umpan Balik Kualitatif serta Narasi Pengamatan Vokal Deskriptif (non-penalti) dalam SATU respons JSON murni.
 
 [KONTEKS SKENARIO]
 Judul: {scenario.get("judul") or "-"}
@@ -488,6 +520,9 @@ Pemicu Skenario (Info Kunci / Cue / Probe): {json.dumps(pemicu, ensure_ascii=Fal
 
 [TRANSKRIP PERCAKAPAN]
 {transcript_text}
+
+[DATA PENGAMATAN VOKAL INTRA-SESI (OBSERVASIONAL / NON-PENALTI)]
+{vocal_context_str}
 
 INSTRUKSI WAJIB:
 1. **Dimensi Komunikasi PaCT (Tool A sampai E)** — masing-masing nilai 0 hingga 100:
@@ -523,6 +558,16 @@ INSTRUKSI WAJIB:
    - "kekuatan_utama": {{"ringkasan": "...", "kutipan": "<kutipan eksak mahasiswa>", "kode_giliran": "MHS-01", "tag": "Sikap profesional terjaga"}}
    - "area_perbaikan": {{"ringkasan": "...", "kutipan": "<kutipan eksak mahasiswa atau kosong>", "kode_giliran": "MHS-03", "tag": "Disiplin alur KIE"}}
    - "saran_praktik": {{"poin": [{{"judul": "...", "deskripsi": "..."}}, {{"judul": "...", "deskripsi": "..."}}, {{"judul": "...", "deskripsi": "..."}}], "tag": "Rencana remediasi mandiri"}}
+   (Jika data pengamatan vokal tersedia, boleh menyertakan 1 poin saran penyampaian suara yang praktis dan netral pada "saran_praktik", tanpa mengurangi nilai.)
+
+5. **Umpan Balik Pengamatan Vokal Deskriptif ("umpan_balik_vokal") — WAJIB NON-PENALTI**:
+   - Data pada [DATA PENGAMATAN VOKAL INTRA-SESI] TIDAK BOLEH memengaruhi skor PaCT, skor Konten Klinis, maupun Kesalahan Kritis.
+   - Jika `layak_tampil_vokal` bernilai `true`: tulis 2–4 kalimat umpan balik deskriptif dalam Bahasa Indonesia yang:
+     (a) Merujuk langsung pada kode giliran (`MHS-*`), rentang waktu, konteks topik/kutipan ucapan mahasiswa, serta rasio intra-sesi (`rasio_laju_bicara`, `rasio_nada`, `rasio_energi`) dibandingkan rata-rata mahasiswa sendiri dalam sesi ini.
+     (b) Memberikan refleksi penyampaian yang konkret & konstruktif (misal menjaga jeda atau memperlambat tempo saat menjelaskan dosis/aturan pakai).
+     (c) DILARANG membuat klaim kondisi psikologis atau empati (misal "Anda terlihat gugup/cemas/kurang percaya diri") dan DILARANG membandingkan dengan standar eksternal kaku.
+     (d) Menegaskan bahwa pengamatan ini bersifat deskriptif dan tidak memengaruhi nilai.
+   - Jika data pengamatan vokal tidak tersedia (`layak_tampil_vokal` false / kosong): isi `"umpan_balik_vokal": ""`.
 
 KELUARAN WAJIB JSON MURNI TANPA MARKDOWN:
 {{
@@ -546,7 +591,8 @@ KELUARAN WAJIB JSON MURNI TANPA MARKDOWN:
     "kekuatan_utama": {{"ringkasan": "...", "kutipan": "", "kode_giliran": null, "tag": "Sikap profesional terjaga"}},
     "area_perbaikan": {{"ringkasan": "...", "kutipan": "", "kode_giliran": null, "tag": "Disiplin alur KIE"}},
     "saran_praktik": {{"poin": [{{"judul": "...", "deskripsi": "..."}}], "tag": "Rencana remediasi mandiri"}}
-  }}
+  }},
+  "umpan_balik_vokal": ""
 }}"""
 
 
@@ -839,6 +885,7 @@ async def evaluate_session_comprehensive(
         butir_aktif=butir_aktif,
         kesalahan_kritis=kesalahan_kritis_rules,
         transcript_text=transcript_text,
+        vocal_result=vocal_result,
     )
     judge = GeminiEvaluationJudge()
     ai_result, used_model = await judge.generate_json(prompt)
@@ -1386,6 +1433,15 @@ async def evaluate_session_comprehensive(
         },
     ]
 
+    gemini_vocal_narrative = str(ai_result.get("umpan_balik_vokal") or "").strip()
+    narasi_pengamatan_vokal = (
+        gemini_vocal_narrative
+        if (vocal_result["layak_tampil_vokal"] and len(gemini_vocal_narrative) >= 20)
+        else vocal_result["narasi_pengamatan_vokal"]
+    )
+    if vocal_result["layak_tampil_vokal"] and len(gemini_vocal_narrative) >= 20:
+        log_audit.append("[VOKAL] Narasi umpan balik vokal deskriptif diperkaya oleh Gemini (non-penalti).")
+
     elapsed_ms = int((time.perf_counter() - started_perf) * 1000)
 
     return {
@@ -1420,7 +1476,7 @@ async def evaluate_session_comprehensive(
         "nilai_resmi_akhir": int(nilai_resmi_akhir),
         "layak_tampil_vokal": vocal_result["layak_tampil_vokal"],
         "data_pengamatan_vokal": vocal_result["data_pengamatan_vokal"],
-        "narasi_pengamatan_vokal": vocal_result["narasi_pengamatan_vokal"],
+        "narasi_pengamatan_vokal": narasi_pengamatan_vokal,
         "umpan_balik_rapor": umpan_balik_rapor,
         "log_audit_sistem": log_audit,
         "detail_pemicu": detail_pemicu,

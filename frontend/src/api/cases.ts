@@ -199,32 +199,11 @@ export async function fetchCaseCatalog(mode: CaseMode): Promise<PatientCase[]> {
     return [];
   }
 
-  if (mode === "mandiri") {
-    const { data, error } = await supabase
-      .from("skenario_praktikum")
-      .select(
-        "id, kode_skenario, versi, judul, jenis, mode_rilis, profil_pasien, fokus_kie, instruksi_tugas, data_klinis_khusus, created_at",
-      )
-      .eq("status_rilis", "diterbitkan")
-      .contains("mode_rilis", ["mandiri"])
-      .order("created_at", { ascending: false });
-
-    if (error) throw error;
-
-    return (data || []).map((r: any) => ({
-      id: r.id,
-      category: normalizeCategory(r.jenis),
-      modes: r.mode_rilis || ["mandiri"],
-      estimatedMinutes: "~10 - 15 Menit",
-      patientName: extractNama(r.profil_pasien),
-      patientMeta: extractMeta(r.profil_pasien),
-      diagnosis: extractDiagnosis(r.data_klinis_khusus, r.judul, r.fokus_kie),
-      focus: str(r.fokus_kie) || str(r.instruksi_tugas) || "Latihan KIE Mandiri",
-    }));
-  }
-
-  const completedPracticumSet = new Set<string>();
+  let studentId: string | null = null;
   let studentClassId: string | null = null;
+  const activeSessionStartedAt = new Map<string, number>();
+  const completedPracticumSet = new Set<string>();
+
   const {
     data: { user },
   } = await supabase.auth.getUser();
@@ -236,28 +215,95 @@ export async function fetchCaseCatalog(mode: CaseMode): Promise<PatientCase[]> {
       .eq("auth_user_id", user.id)
       .maybeSingle();
 
-    if (profil?.id_kelas) {
-      studentClassId = profil.id_kelas;
-    }
+    if (profil?.id) studentId = profil.id;
+    if (profil?.id_kelas) studentClassId = profil.id_kelas;
 
-    if (profil?.id) {
-      const { data: completedRows } = await supabase
+    if (studentId) {
+      const { data: activeRows } = await supabase
         .from("sesi_simulasi")
-        .select("id_skenario")
-        .eq("id_mahasiswa", profil.id)
-        .eq("mode", "praktikum")
-        .in("status_evaluasi", [
-          "selesai_otomatis",
-          "perlu_ditinjau_dosen",
-          "selesai_ditinjau",
-        ]);
+        .select("id_skenario, waktu_mulai")
+        .eq("id_mahasiswa", studentId)
+        .eq("mode", mode)
+        .eq("status_evaluasi", "berjalan")
+        .order("waktu_mulai", { ascending: false });
 
-      for (const row of (completedRows as Array<{ id_skenario?: string | null }> | null) || []) {
+      for (const row of (activeRows as Array<{
+        id_skenario?: string | null;
+        waktu_mulai?: string | null;
+      }> | null) || []) {
         if (typeof row.id_skenario === "string" && row.id_skenario) {
-          completedPracticumSet.add(row.id_skenario);
+          const ts = row.waktu_mulai ? new Date(row.waktu_mulai).getTime() : 0;
+          const safeTs = Number.isFinite(ts) ? ts : 0;
+          if (!activeSessionStartedAt.has(row.id_skenario) || safeTs > activeSessionStartedAt.get(row.id_skenario)!) {
+            activeSessionStartedAt.set(row.id_skenario, safeTs);
+          }
+        }
+      }
+
+      if (mode === "praktikum") {
+        const { data: completedRows } = await supabase
+          .from("sesi_simulasi")
+          .select("id_skenario")
+          .eq("id_mahasiswa", studentId)
+          .eq("mode", "praktikum")
+          .in("status_evaluasi", [
+            "selesai_otomatis",
+            "perlu_ditinjau_dosen",
+            "selesai_ditinjau",
+          ]);
+
+        for (const row of (completedRows as Array<{ id_skenario?: string | null }> | null) || []) {
+          if (typeof row.id_skenario === "string" && row.id_skenario) {
+            completedPracticumSet.add(row.id_skenario);
+          }
         }
       }
     }
+  }
+
+  if (mode === "mandiri") {
+    const { data, error } = await supabase
+      .from("skenario_praktikum")
+      .select(
+        "id, kode_skenario, versi, judul, jenis, mode_rilis, profil_pasien, fokus_kie, instruksi_tugas, data_klinis_khusus, created_at",
+      )
+      .eq("status_rilis", "rilis")
+      .contains("mode_rilis", ["mandiri"])
+      .order("created_at", { ascending: false });
+
+    if (error) throw error;
+
+    // Utamakan yang sedang berjalan sesinya, lalu berdasarkan kebaruan skenario (created_at desc)
+    return (data || [])
+      .map((r: any) => {
+        const hasActiveSession = activeSessionStartedAt.has(r.id);
+        const createdTs = r.created_at ? new Date(r.created_at).getTime() : 0;
+        return {
+          item: {
+            id: r.id,
+            category: normalizeCategory(r.jenis),
+            modes: r.mode_rilis || ["mandiri"],
+            estimatedMinutes: "~10 - 15 Menit",
+            patientName: extractNama(r.profil_pasien),
+            patientMeta: extractMeta(r.profil_pasien),
+            diagnosis: extractDiagnosis(r.data_klinis_khusus, r.judul, r.fokus_kie),
+            focus: str(r.fokus_kie) || str(r.instruksi_tugas) || "Latihan KIE Mandiri",
+            hasActiveSession,
+          } satisfies PatientCase,
+          activeTs: activeSessionStartedAt.get(r.id) ?? -1,
+          createdTs: Number.isFinite(createdTs) ? createdTs : 0,
+        };
+      })
+      .sort((a, b) => {
+        if (a.item.hasActiveSession !== b.item.hasActiveSession) {
+          return a.item.hasActiveSession ? -1 : 1;
+        }
+        if (a.item.hasActiveSession && b.item.hasActiveSession && a.activeTs !== b.activeTs) {
+          return b.activeTs - a.activeTs;
+        }
+        return b.createdTs - a.createdTs;
+      })
+      .map((x) => x.item);
   }
 
   let tugasQuery = supabase
@@ -265,7 +311,7 @@ export async function fetchCaseCatalog(mode: CaseMode): Promise<PatientCase[]> {
     .select(`
       id, id_kelas, deadline, status,
       skenario:skenario_praktikum (
-        id, kode_skenario, versi, judul, jenis, mode_rilis, profil_pasien, fokus_kie, instruksi_tugas, data_klinis_khusus
+        id, kode_skenario, versi, judul, jenis, status_rilis, mode_rilis, profil_pasien, fokus_kie, instruksi_tugas, data_klinis_khusus
       )
     `)
     .eq("status", "Aktif")
@@ -278,25 +324,129 @@ export async function fetchCaseCatalog(mode: CaseMode): Promise<PatientCase[]> {
   const { data, error } = await tugasQuery;
   if (error) throw error;
 
+  // Utamakan tenggat (deadline terdekat), lalu sesi yang sedang berjalan
   return (data || [])
-    .map((t: any): PatientCase | null => {
+    .map((t: any) => {
       const s = Array.isArray(t.skenario) ? t.skenario[0] : t.skenario;
       if (!s?.id) return null;
+      // Sembunyikan tugas dari daftar aktif jika skenarionya sudah diarsipkan/draft
+      const stRilis = String(s.status_rilis || "rilis").toLowerCase();
+      if (stRilis !== "rilis") return null;
+      const isCompleted = completedPracticumSet.has(s.id);
+      const hasActiveSession = !isCompleted && activeSessionStartedAt.has(s.id);
+      const deadlineTs = t.deadline ? new Date(t.deadline).getTime() : Number.POSITIVE_INFINITY;
       return {
-        id: s.id,
-        tugasId: t.id,
-        category: normalizeCategory(s.jenis),
-        modes: s.mode_rilis || ["praktikum"],
-        estimatedMinutes: "~15 - 20 Menit",
-        patientName: extractNama(s.profil_pasien),
-        patientMeta: extractMeta(s.profil_pasien),
-        diagnosis: extractDiagnosis(s.data_klinis_khusus, s.judul, s.fokus_kie),
-        focus: str(s.fokus_kie) || str(s.instruksi_tugas) || "Ujian Praktikum KIE",
-        deadline: t.deadline,
-        isPracticumCompleted: completedPracticumSet.has(s.id),
+        item: {
+          id: s.id,
+          tugasId: t.id,
+          category: normalizeCategory(s.jenis),
+          modes: s.mode_rilis || ["praktikum"],
+          estimatedMinutes: "~15 - 20 Menit",
+          patientName: extractNama(s.profil_pasien),
+          patientMeta: extractMeta(s.profil_pasien),
+          diagnosis: extractDiagnosis(s.data_klinis_khusus, s.judul, s.fokus_kie),
+          focus: str(s.fokus_kie) || str(s.instruksi_tugas) || "Ujian Praktikum KIE",
+          deadline: t.deadline,
+          isPracticumCompleted: isCompleted,
+          hasActiveSession,
+        } satisfies PatientCase,
+        deadlineTs: Number.isFinite(deadlineTs) ? deadlineTs : Number.POSITIVE_INFINITY,
+        activeTs: activeSessionStartedAt.get(s.id) ?? -1,
       };
     })
-    .filter((item): item is PatientCase => item !== null);
+    .filter((entry): entry is NonNullable<typeof entry> => entry !== null)
+    .sort((a, b) => {
+      if (a.deadlineTs !== b.deadlineTs) {
+        return a.deadlineTs - b.deadlineTs;
+      }
+      if (a.item.hasActiveSession !== b.item.hasActiveSession) {
+        return a.item.hasActiveSession ? -1 : 1;
+      }
+      return b.activeTs - a.activeTs;
+    })
+    .map((x) => x.item);
+}
+
+function buildBriefPayloadFromRow(row: Record<string, unknown>): Record<string, unknown> {
+  const jenis = str(row.jenis).toLowerCase();
+  const profil = isObj(row.profil_pasien) ? row.profil_pasien : {};
+  const klinis = isObj(row.data_klinis_khusus) ? row.data_klinis_khusus : {};
+
+  const akutSrc = isObj(klinis.resep_akut) ? klinis.resep_akut : klinis;
+  const kronisSrc = isObj(klinis.resep_kronis) ? klinis.resep_kronis : klinis;
+
+  const modesRaw = Array.isArray(row.mode_rilis) ? row.mode_rilis : [];
+
+  return {
+    id: str(row.id),
+    kode: str(row.kode_skenario),
+    judul: str(row.judul),
+    jenis,
+    modes: modesRaw,
+    instruksi: str(row.instruksi_tugas),
+    kalimat: str(row.kalimat_pembuka),
+    pasien: {
+      nama: str(profil.nama_pasien) || str(profil.nama) || "Pasien",
+      kategori_usia: str(profil.kategori_usia),
+      jk: str(profil.jenis_kelamin) || str(profil.jk),
+    },
+    resep:
+      jenis === "resep_akut"
+        ? {
+            klinik: str(akutSrc.klinik),
+            alamat: str(akutSrc.alamat),
+            dokter: str(akutSrc.dokter),
+            poli: str(akutSrc.poli),
+            tanggal: str(akutSrc.tanggal),
+            items: Array.isArray(akutSrc.items) ? akutSrc.items : undefined,
+            obat: str(akutSrc.obat),
+            jumlah: str(akutSrc.jumlah),
+            signa: str(akutSrc.signa),
+          }
+        : undefined,
+    resep_kronis:
+      jenis === "resep_kronis"
+        ? {
+            klinik: str(kronisSrc.klinik),
+            alamat: str(kronisSrc.alamat),
+            dokter: str(kronisSrc.dokter),
+            tanggal: str(kronisSrc.tanggal),
+            obat_utama: str(kronisSrc.obat_utama) || str(kronisSrc.dosis_sediaan),
+            aturan_pakai: str(kronisSrc.aturan_pakai),
+            status_resep: str(kronisSrc.status_resep),
+            unit_layanan: str(kronisSrc.unit_layanan),
+          }
+        : undefined,
+  };
+}
+
+async function checkHasActiveSession(skenarioId: string, mode: CaseMode): Promise<boolean> {
+  try {
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+    if (!user) return false;
+
+    const { data: profil } = await supabase
+      .from("pengguna")
+      .select("id")
+      .eq("auth_user_id", user.id)
+      .maybeSingle();
+    if (!profil?.id) return false;
+
+    const { data: running } = await supabase
+      .from("sesi_simulasi")
+      .select("id")
+      .eq("id_mahasiswa", profil.id)
+      .eq("id_skenario", skenarioId)
+      .eq("mode", mode)
+      .eq("status_evaluasi", "berjalan")
+      .limit(1);
+
+    return Boolean(running && running.length > 0);
+  } catch {
+    return false;
+  }
 }
 
 // =========================================
@@ -307,15 +457,43 @@ export async function fetchCaseDetail(id: string, mode: CaseMode): Promise<CaseD
     return {} as CaseDetail;
   }
 
-  const { data, error } = await supabase.rpc("ambil_brief_kasus", {
-    p_id: id,
-    p_mode: mode,
-  });
+  const activeSessionPromise = checkHasActiveSession(id, mode);
 
-  if (error || !data) {
-    console.error("Supabase RPC Error ambil_brief_kasus:", error);
+  // 1. Coba RPC ambil_brief_kasus terlebih dahulu
+  try {
+    const { data, error } = await supabase.rpc("ambil_brief_kasus", {
+      p_id: id,
+      p_mode: mode,
+    });
+
+    if (!error && data) {
+      const detail = mapBrief(data);
+      detail.hasActiveSession = await activeSessionPromise;
+      return detail;
+    }
+    if (error) {
+      console.warn("Supabase RPC ambil_brief_kasus gagal, beralih ke fallback tabel:", error.message);
+    }
+  } catch (err) {
+    console.warn("RPC ambil_brief_kasus exception, beralih ke fallback tabel:", err);
+  }
+
+  // 2. Fallback aman langsung ke kolom publik skenario_praktikum (status_rilis = 'rilis')
+  const { data: row, error: fallbackErr } = await supabase
+    .from("skenario_praktikum")
+    .select(
+      "id, kode_skenario, versi, judul, jenis, mode_rilis, profil_pasien, kalimat_pembuka, instruksi_tugas, data_klinis_khusus",
+    )
+    .eq("id", id)
+    .eq("status_rilis", "rilis")
+    .maybeSingle();
+
+  if (fallbackErr || !row) {
+    console.error("Fallback fetchCaseDetail gagal:", fallbackErr);
     throw new Error("Kasus tidak ditemukan");
   }
 
-  return mapBrief(data);
+  const detail = mapBrief(buildBriefPayloadFromRow(row as Record<string, unknown>));
+  detail.hasActiveSession = await activeSessionPromise;
+  return detail;
 }

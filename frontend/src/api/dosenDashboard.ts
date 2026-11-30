@@ -83,7 +83,7 @@ export async function fetchDosenDashboardData(params: {
       .from("skenario_praktikum")
       .select("id, kode_skenario, versi, judul, jenis, status_rilis, updated_at, created_at")
       .eq("id_dosen_penyusun", idDosen)
-      .neq("status_rilis", "diarsipkan")
+      .neq("status_rilis", "arsip")
       .order("updated_at", { ascending: false })
       .limit(40),
     supabase
@@ -98,17 +98,17 @@ export async function fetchDosenDashboardData(params: {
     versi: String(s.versi || "0.1"),
     judul: String(s.judul || "Skenario Praktikum"),
     jenis: String(s.jenis || "swamedikasi"),
-    status_rilis: String(s.status_rilis || "draf"),
+    status_rilis: String(s.status_rilis || "draft"),
     updated_at: String(s.updated_at || s.created_at || ""),
   }));
 
-  const diterbitkanCount = rawScenarios.filter((s) => s.status_rilis === "diterbitkan").length;
-  const drafCount = rawScenarios.filter((s) => s.status_rilis === "draf").length;
+  const diterbitkanCount = rawScenarios.filter((s) => s.status_rilis === "rilis").length;
+  const drafCount = rawScenarios.filter((s) => s.status_rilis === "draft").length;
 
-  // Prioritaskan draf & diterbitkan terbaru untuk 4 kartu cepat studio
+  // Prioritaskan draft & rilis terbaru untuk 4 kartu cepat studio
   const quickScenarios = [
-    ...rawScenarios.filter((s) => s.status_rilis === "draf").slice(0, 2),
-    ...rawScenarios.filter((s) => s.status_rilis === "diterbitkan").slice(0, 4),
+    ...rawScenarios.filter((s) => s.status_rilis === "draft").slice(0, 2),
+    ...rawScenarios.filter((s) => s.status_rilis === "rilis").slice(0, 4),
   ].slice(0, 4);
 
   // 2. Ambil daftar cuplikan sesi mahasiswa terbaru dari kelas milik dosen

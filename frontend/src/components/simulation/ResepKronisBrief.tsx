@@ -132,7 +132,7 @@ export function ResepKronisBrief({ c, mode }: { c: CaseDetail; mode: SessionKind
           <TechChecklist />
           <ProtocolCard graded={mode === "praktikum"} />
           <PushToTalkCard />
-          <StartButton caseId={c.id} mode={mode} />
+          <StartButton caseId={c.id} mode={mode} hasActiveSession={c.hasActiveSession} />
         </aside>
       </div>
 

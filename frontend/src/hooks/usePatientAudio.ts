@@ -1,0 +1,288 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  buildSyntheticAlignmentFromText,
+  type ElevenLabsAlignment,
+} from "@/lib/avatarVisemes";
+
+/**
+ * Kontrak minimal yang dibaca oleh `BrunetteAvatarModel` di `useFrame`.
+ * Kompatibel penuh dengan `HTMLAudioElement` maupun jam lip-sync sintetis (tanpa ElevenLabs).
+ */
+export interface LipSyncAudioLike {
+  readonly currentTime: number;
+  readonly paused: boolean;
+  readonly ended: boolean;
+}
+
+export interface PatientAudioSource {
+  /** URL audio (HTTP/HTTPS, data URL, atau Blob) */
+  src: string | Blob;
+  /** Character-level alignment dari ElevenLabs TTS (`with-timestamps`) */
+  alignment?: ElevenLabsAlignment | null;
+}
+
+interface SyntheticClockHandle {
+  stop: () => void;
+  clock: LipSyncAudioLike;
+}
+
+function createSyntheticSpeechClock(durationSec: number): SyntheticClockHandle {
+  const startedAtMs = performance.now();
+  let stopped = false;
+
+  const clock: LipSyncAudioLike = {
+    get currentTime() {
+      if (stopped) return durationSec;
+      return Math.max(0, (performance.now() - startedAtMs) / 1000);
+    },
+    get paused() {
+      return stopped;
+    },
+    get ended() {
+      return stopped || (performance.now() - startedAtMs) / 1000 >= durationSec;
+    },
+  };
+
+  return {
+    clock,
+    stop: () => {
+      stopped = true;
+    },
+  };
+}
+
+/**
+ * Mengelola lifecycle audio pasien (`HTMLAudioElement` ElevenLabs maupun fallback
+ * lip-sync sintetis + Web Speech API browser) serta cleanup penuh saat ganti sesi / unmount.
+ */
+export function usePatientAudio(resetKey?: string | null) {
+  const [audioElement, setAudioElement] = useState<LipSyncAudioLike | null>(null);
+  const [alignment, setAlignment] = useState<ElevenLabsAlignment | null>(null);
+  const [isPlaying, setIsPlaying] = useState(false);
+
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const objectUrlRef = useRef<string | null>(null);
+  const syntheticHandleRef = useRef<SyntheticClockHandle | null>(null);
+  const syntheticTimerRef = useRef<number | null>(null);
+  const mountedRef = useRef(true);
+
+  const revokeObjectUrl = useCallback(() => {
+    if (objectUrlRef.current) {
+      URL.revokeObjectURL(objectUrlRef.current);
+      objectUrlRef.current = null;
+    }
+  }, []);
+
+  const clearSyntheticPlayback = useCallback(() => {
+    if (syntheticTimerRef.current !== null) {
+      window.clearTimeout(syntheticTimerRef.current);
+      syntheticTimerRef.current = null;
+    }
+    if (syntheticHandleRef.current) {
+      syntheticHandleRef.current.stop();
+      syntheticHandleRef.current = null;
+    }
+    if (typeof window !== "undefined" && "speechSynthesis" in window) {
+      try {
+        window.speechSynthesis.cancel();
+      } catch {
+        // Abaikan jika speechSynthesis tidak tersedia
+      }
+    }
+  }, []);
+
+  const stopAudio = useCallback(() => {
+    clearSyntheticPlayback();
+
+    const audio = audioRef.current;
+    if (audio) {
+      audio.onplay = null;
+      audio.onpause = null;
+      audio.onended = null;
+      audio.onerror = null;
+      try {
+        audio.pause();
+        audio.currentTime = 0;
+        audio.removeAttribute("src");
+        audio.load();
+      } catch {
+        // Abaikan error saat membersihkan element audio yang belum termuat
+      }
+      audioRef.current = null;
+    }
+
+    revokeObjectUrl();
+
+    if (mountedRef.current) {
+      setAudioElement(null);
+      setAlignment(null);
+      setIsPlaying(false);
+    }
+  }, [clearSyntheticPlayback, revokeObjectUrl]);
+
+  const playAudio = useCallback(
+    async ({ src, alignment: nextAlignment = null }: PatientAudioSource) => {
+      stopAudio();
+      if (!mountedRef.current) return;
+
+      let resolvedUrl: string;
+      if (src instanceof Blob) {
+        resolvedUrl = URL.createObjectURL(src);
+        objectUrlRef.current = resolvedUrl;
+      } else {
+        resolvedUrl = src;
+      }
+
+      const audio = new Audio(resolvedUrl);
+      audio.preload = "auto";
+      audioRef.current = audio;
+
+      audio.onplay = () => {
+        if (mountedRef.current && audioRef.current === audio) {
+          setIsPlaying(true);
+        }
+      };
+
+      audio.onpause = () => {
+        if (mountedRef.current && audioRef.current === audio) {
+          setIsPlaying(false);
+        }
+      };
+
+      audio.onended = () => {
+        if (mountedRef.current && audioRef.current === audio) {
+          setIsPlaying(false);
+        }
+      };
+
+      audio.onerror = () => {
+        if (mountedRef.current && audioRef.current === audio) {
+          setIsPlaying(false);
+        }
+      };
+
+      setAudioElement(audio);
+      setAlignment(nextAlignment);
+
+      try {
+        await audio.play();
+      } catch {
+        if (mountedRef.current && audioRef.current === audio) {
+          setIsPlaying(false);
+        }
+      }
+    },
+    [stopAudio],
+  );
+
+  /**
+   * Memutar lip-sync 15 Oculus viseme langsung dari teks Bahasa Indonesia tanpa ElevenLabs
+   * (disertai suara browser Web Speech `id-ID` bila tersedia, dan tetap berjalan secara visual
+   * meskipun browser memblokir suara).
+   */
+  const playTextLipSync = useCallback(
+    (text: string, options?: { useBrowserTts?: boolean }) => {
+      stopAudio();
+      const clean = (text || "").trim();
+      if (!clean || !mountedRef.current) return;
+
+      const { alignment: syntheticAlignment, durationSec } =
+        buildSyntheticAlignmentFromText(clean);
+
+      const handle = createSyntheticSpeechClock(durationSec);
+      syntheticHandleRef.current = handle;
+
+      setAudioElement(handle.clock);
+      setAlignment(syntheticAlignment);
+      setIsPlaying(true);
+
+      const finishPlayback = () => {
+        if (syntheticHandleRef.current !== handle) return;
+        handle.stop();
+        syntheticHandleRef.current = null;
+        if (syntheticTimerRef.current !== null) {
+          window.clearTimeout(syntheticTimerRef.current);
+          syntheticTimerRef.current = null;
+        }
+        if (mountedRef.current) {
+          setIsPlaying(false);
+        }
+      };
+
+      // Timer utama agar lip-sync pasti berhenti bersih tepat setelah teks selesai
+      syntheticTimerRef.current = window.setTimeout(
+        finishPlayback,
+        Math.ceil(durationSec * 1000) + 120,
+      );
+
+      // Opsional: putar suara lokal browser (gratis, tanpa kuota ElevenLabs)
+      if (
+        options?.useBrowserTts !== false &&
+        typeof window !== "undefined" &&
+        "speechSynthesis" in window
+      ) {
+        try {
+          const utterance = new SpeechSynthesisUtterance(clean);
+          utterance.lang = "id-ID";
+          utterance.rate = 1.02;
+          const voices = window.speechSynthesis.getVoices();
+          const idVoice =
+            voices.find((v) => v.lang.toLowerCase().startsWith("id") && /female|wanita|gadis|damayanti/i.test(v.name)) ||
+            voices.find((v) => v.lang.toLowerCase().startsWith("id"));
+          if (idVoice) {
+            utterance.voice = idVoice;
+          }
+          utterance.onend = () => {
+            finishPlayback();
+          };
+          window.speechSynthesis.speak(utterance);
+        } catch {
+          // Tetap lanjutkan lip-sync visual bila Web Speech API tidak didukung
+        }
+      }
+    },
+    [stopAudio],
+  );
+
+  // Hentikan audio bersih saat berpindah skenario / sesi
+  useEffect(() => {
+    stopAudio();
+  }, [resetKey, stopAudio]);
+
+  // Cleanup saat komponen unmount
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      clearSyntheticPlayback();
+      const audio = audioRef.current;
+      if (audio) {
+        audio.onplay = null;
+        audio.onpause = null;
+        audio.onended = null;
+        audio.onerror = null;
+        try {
+          audio.pause();
+          audio.removeAttribute("src");
+          audio.load();
+        } catch {
+          // ignore
+        }
+        audioRef.current = null;
+      }
+      if (objectUrlRef.current) {
+        URL.revokeObjectURL(objectUrlRef.current);
+        objectUrlRef.current = null;
+      }
+    };
+  }, [clearSyntheticPlayback]);
+
+  return {
+    audioElement,
+    alignment,
+    isPlaying,
+    playAudio,
+    playTextLipSync,
+    stopAudio,
+  };
+}

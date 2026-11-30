@@ -7,10 +7,25 @@ import {
   type FinishSimulationApiResponse,
   type ResumedTranscriptItem,
   type TurnHistoryPayload,
+  type TurnVocalMetrics,
 } from "@/api/simulation";
 import type { Msg } from "@/components/simulation/session/TranscriptPanel";
+import {
+  inferPatientEmotionFromText,
+  type ElevenLabsAlignment,
+  type PatientEmotion,
+} from "@/lib/avatarVisemes";
 import type { CaseMode } from "@/types/simulation";
 import type { EvaluationStatusEnum, PatientPersonaContext } from "@/types/session";
+
+export interface PatientSpeechCue {
+  id: string;
+  text: string;
+  audioBase64: string | null;
+  audioMimeType: string;
+  alignment: ElevenLabsAlignment | null;
+  emotion: PatientEmotion;
+}
 
 export function formatMmSs(totalSec: number): string {
   const safe = Math.max(0, Math.floor(totalSec));
@@ -77,6 +92,8 @@ export function useSimulationSession({
   const [isSending, setIsSending] = useState(false);
   const [isFinishing, setIsFinishing] = useState(false);
   const [finishResult, setFinishResult] = useState<FinishSimulationApiResponse | null>(null);
+  const [patientEmotion, setPatientEmotion] = useState<PatientEmotion>("neutral");
+  const [latestPatientSpeech, setLatestPatientSpeech] = useState<PatientSpeechCue | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const startedKeyRef = useRef<string | null>(null);
@@ -84,9 +101,11 @@ export function useSimulationSession({
   const sessionIdRef = useRef<string | null>(null);
   const statusRef = useRef<EvaluationStatusEnum>("berjalan");
 
-  elapsedRef.current = elapsedSec;
-  sessionIdRef.current = sessionId;
-  statusRef.current = evaluationStatus;
+  useEffect(() => {
+    elapsedRef.current = elapsedSec;
+    sessionIdRef.current = sessionId;
+    statusRef.current = evaluationStatus;
+  }, [elapsedSec, sessionId, evaluationStatus]);
 
   const syncDurationToServer = useCallback(
     async (targetSid: string | null, sec: number, useKeepalive = false) => {
@@ -169,15 +188,27 @@ export function useSimulationSession({
         setEvaluationStatus("berjalan");
         setElapsedSec(startSec);
         setStudentTurnCount(0);
+        const localOpening =
+          "Halo Mbak/Mas, saya mau tanya soal keluhan dan obat saya. Silakan mulai konselingnya.";
+        const localOpeningEmotion = inferPatientEmotionFromText(localOpening);
         setMessages([
           {
             id: `opening-${localSid}`,
             from: "pasien",
             name: "Pasien (Mode Uji Ketik)",
             time: formatMmSs(startSec),
-            text: "Halo Mbak/Mas, saya mau tanya soal keluhan dan obat saya. Silakan mulai konselingnya.",
+            text: localOpening,
           },
         ]);
+        setPatientEmotion(localOpeningEmotion);
+        setLatestPatientSpeech({
+          id: `opening-${localSid}`,
+          text: localOpening,
+          audioBase64: null,
+          audioMimeType: "audio/mpeg",
+          alignment: null,
+          emotion: localOpeningEmotion,
+        });
         if (reason) {
           setError(`Mode uji ketik aktif (${reason}).`);
         }
@@ -239,6 +270,9 @@ export function useSimulationSession({
           ];
         }
 
+        const resolvedEmotion =
+          started.emotion ?? inferPatientEmotionFromText(started.openingText);
+
         setSessionId(started.sessionId);
         setIsLocalMode(false);
         setIsResumed(resumedFlag);
@@ -248,6 +282,19 @@ export function useSimulationSession({
         setStudentTurnCount(initialTurnCount);
         setFinishResult(null);
         setMessages(initialMessages);
+        setPatientEmotion(resolvedEmotion);
+        if (!resumedFlag && started.openingText) {
+          setLatestPatientSpeech({
+            id: started.openingTurnId || `opening-${started.sessionId}`,
+            text: started.openingText,
+            audioBase64: started.audioBase64 ?? null,
+            audioMimeType: started.audioMimeType ?? "audio/mpeg",
+            alignment: started.alignment ?? null,
+            emotion: resolvedEmotion,
+          });
+        } else {
+          setLatestPatientSpeech(null);
+        }
         setIsStarting(false);
         return started.sessionId;
       } catch (err) {
@@ -290,7 +337,14 @@ export function useSimulationSession({
   }, [skenarioId, mode, idMahasiswa, initializeSession]);
 
   const sendMessage = useCallback(
-    async (rawText: string, options?: { waktuMulaiDetik?: number; statusAsrValid?: boolean }) => {
+    async (
+      rawText: string,
+      options?: {
+        waktuMulaiDetik?: number;
+        statusAsrValid?: boolean;
+        vocalMetrics?: TurnVocalMetrics | null;
+      },
+    ) => {
       const cleanText = rawText.trim();
       if (!cleanText || isSending || isFinishing || isPracticumBlocked || evaluationStatus !== "berjalan") return;
 
@@ -338,6 +392,7 @@ export function useSimulationSession({
           studentMessage: cleanText,
           waktuMulaiDetik: turnSec,
           statusAsrValid: options?.statusAsrValid ?? true,
+          vocalMetrics: options?.vocalMetrics ?? null,
           history: historyPayload,
         });
 
@@ -347,6 +402,17 @@ export function useSimulationSession({
 
         // Sinkronkan durasi aktif saat giliran berhasil tersimpan
         void syncDurationToServer(targetSessionId, elapsedRef.current, false);
+
+        const resolvedEmotion = res.emotion ?? inferPatientEmotionFromText(res.replyText);
+        setPatientEmotion(resolvedEmotion);
+        setLatestPatientSpeech({
+          id: res.turnId,
+          text: res.replyText,
+          audioBase64: res.audioBase64 ?? null,
+          audioMimeType: res.audioMimeType ?? "audio/mpeg",
+          alignment: res.alignment ?? null,
+          emotion: resolvedEmotion,
+        });
 
         const resolvedPatientLabel = `Pasien (${personaContext?.patient.nama ?? "Pasien"})`;
         const patientReplyMsg: Msg = {
@@ -366,16 +432,28 @@ export function useSimulationSession({
           const fallbackSid = sessionId ?? `local-test-${Date.now()}`;
           if (!sessionId) setSessionId(fallbackSid);
           const nextCount = studentTurnCount + 1;
+          const localReply = `[Balasan Lokal Uji Ketik] Saya mengerti terkait: "${cleanText}". Ada lagi yang ingin ditanyakan atau dijelaskan?`;
+          const localReplyId = `local-reply-${Date.now()}`;
+          const localReplyEmotion = inferPatientEmotionFromText(localReply);
           setIsLocalMode(true);
           setStudentTurnCount(nextCount);
+          setPatientEmotion(localReplyEmotion);
+          setLatestPatientSpeech({
+            id: localReplyId,
+            text: localReply,
+            audioBase64: null,
+            audioMimeType: "audio/mpeg",
+            alignment: null,
+            emotion: localReplyEmotion,
+          });
           setMessages((prev) => [
             ...prev,
             {
-              id: `local-reply-${Date.now()}`,
+              id: localReplyId,
               from: "pasien",
               name: patientLabel,
               time: formatMmSs(elapsedRef.current),
-              text: `[Balasan Lokal Uji Ketik] Saya mengerti terkait: "${cleanText}". Ada lagi yang ingin ditanyakan atau dijelaskan?`,
+              text: localReply,
             },
           ]);
           setError(
@@ -448,6 +526,7 @@ export function useSimulationSession({
 
         if (res.canFinish) {
           setEvaluationStatus(normalizedStatus);
+          setPatientEmotion("relieved");
         }
 
         if (res.canFinish && res.farewellMessage) {
@@ -537,6 +616,8 @@ export function useSimulationSession({
     isFinishing,
     canFinishSession,
     finishResult,
+    patientEmotion,
+    latestPatientSpeech,
     error,
     sendMessage,
     finishSession,

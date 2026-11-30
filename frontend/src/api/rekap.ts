@@ -192,7 +192,7 @@ async function fetchDosenRecapFromSupabase(
     new Set([params.idDosen, params.authUserId].filter((x): x is string => Boolean(x))),
   );
 
-  // 1. Ambil kelas milik dosen (kelas.id_dosen -> pengguna.id)
+  // 1. Ambil kelas milik dosen (kelas.id_dosen + plotting dosen_kelas)
   const { data: kelasData, error: kelasErr } = await supabase
     .from("kelas")
     .select("id, nama_kelas, kode_kelas, id_dosen")
@@ -206,6 +206,35 @@ async function fetchDosenRecapFromSupabase(
   for (const k of kelasRows) {
     if (k.id) kelasMap.set(String(k.id), k);
   }
+
+  try {
+    const { data: dkRows } = await supabase
+      .from("dosen_kelas")
+      .select("id_kelas")
+      .in("id_dosen", dosenCandidates);
+    const plottedIds = Array.from(
+      new Set(
+        ((dkRows || []) as Array<Record<string, any>>)
+          .map((r) => String(r.id_kelas || ""))
+          .filter((id) => id && !kelasMap.has(id)),
+      ),
+    );
+    if (plottedIds.length > 0) {
+      const { data: pkData } = await supabase
+        .from("kelas")
+        .select("id, nama_kelas, kode_kelas, id_dosen")
+        .in("id", plottedIds);
+      for (const k of (pkData || []) as Array<Record<string, any>>) {
+        if (k.id && !kelasMap.has(String(k.id))) {
+          kelasMap.set(String(k.id), k);
+          kelasRows.push(k);
+        }
+      }
+      kelasRows.sort((a, b) => String(a.nama_kelas || "").localeCompare(String(b.nama_kelas || "")));
+    }
+  } catch {
+    // Abaikan jika dosen_kelas tidak dapat dibaca via RLS
+  }
   const allKelasIds = Array.from(kelasMap.keys());
 
   // 2. Ambil tugas_praktikum berdasarkan id_kelas milik dosen + id_dosen_penugasan (pengguna.id / auth.uid())
@@ -217,7 +246,6 @@ async function fetchDosenRecapFromSupabase(
         .from("tugas_praktikum")
         .select("id, id_skenario, id_kelas, deadline, status, id_dosen_penugasan, created_at")
         .in("id_kelas", allKelasIds)
-        .neq("status", "Diarsipkan")
         .order("created_at", { ascending: true }),
     );
   }
@@ -227,7 +255,6 @@ async function fetchDosenRecapFromSupabase(
         .from("tugas_praktikum")
         .select("id, id_skenario, id_kelas, deadline, status, id_dosen_penugasan, created_at")
         .in("id_dosen_penugasan", dosenCandidates)
-        .neq("status", "Diarsipkan")
         .order("created_at", { ascending: true }),
     );
   }
@@ -262,6 +289,13 @@ async function fetchDosenRecapFromSupabase(
       if (k.id && !kelasMap.has(String(k.id))) {
         kelasMap.set(String(k.id), k);
         kelasRows.push(k);
+      }
+    }
+    for (const mkId of missingKelasIds) {
+      if (!kelasMap.has(mkId)) {
+        const fallbackK = { id: mkId, nama_kelas: "Kelas", kode_kelas: null, id_dosen: null };
+        kelasMap.set(mkId, fallbackK);
+        kelasRows.push(fallbackK);
       }
     }
     kelasRows.sort((a, b) => String(a.nama_kelas || "").localeCompare(String(b.nama_kelas || "")));
@@ -317,7 +351,9 @@ async function fetchDosenRecapFromSupabase(
 
   const activeTugas = selectedTugasObj
     ? [selectedTugasObj]
-    : allTugas.filter((t) => activeKelasIds.includes(t.id_kelas));
+    : params.idKelas && params.idKelas !== "semua" && kelasMap.has(params.idKelas)
+      ? allTugas.filter((t) => t.id_kelas === params.idKelas || !t.id_kelas)
+      : allTugas.slice();
 
   const taskColumns: RecapTaskColumn[] = [];
   const seenSken = new Set<string>();
@@ -352,22 +388,29 @@ async function fetchDosenRecapFromSupabase(
   const studentIds = studentRows.map((m) => String(m.id)).filter(Boolean);
   const activeSkenIds = taskColumns.map((c) => c.id_skenario).filter(Boolean);
 
-  // 4. Ambil sesi praktikum mahasiswa
-  let sessionsRaw: Array<Record<string, any>> = [];
+  // 4. Ambil sesi praktikum mahasiswa (chunked agar bebas batas URL & 1000-row limit)
+  const sessionsRaw: Array<Record<string, any>> = [];
   if (studentIds.length > 0) {
-    let sessQuery = supabase
-      .from("sesi_simulasi")
-      .select(
-        "id, kode_sesi, id_mahasiswa, id_skenario, mode, jumlah_giliran_mahasiswa, jumlah_giliran_valid, status_evaluasi, perlu_ditinjau_dosen, penanda_khusus, waktu_mulai, waktu_selesai, durasi_aktif_detik",
-      )
-      .eq("mode", "praktikum")
-      .in("id_mahasiswa", studentIds)
-      .order("waktu_mulai", { ascending: false });
-    if (activeSkenIds.length > 0) {
-      sessQuery = sessQuery.in("id_skenario", activeSkenIds);
+    const CHUNK = 100;
+    for (let i = 0; i < studentIds.length; i += CHUNK) {
+      const stuChunk = studentIds.slice(i, i + CHUNK);
+      let sessQuery = supabase
+        .from("sesi_simulasi")
+        .select(
+          "id, kode_sesi, id_mahasiswa, id_skenario, mode, jumlah_giliran_mahasiswa, jumlah_giliran_valid, status_evaluasi, perlu_ditinjau_dosen, penanda_khusus, waktu_mulai, waktu_selesai, durasi_aktif_detik",
+        )
+        .eq("mode", "praktikum")
+        .in("id_mahasiswa", stuChunk)
+        .order("waktu_mulai", { ascending: false })
+        .limit(5000);
+      if (activeSkenIds.length > 0) {
+        sessQuery = sessQuery.in("id_skenario", activeSkenIds);
+      }
+      const { data: sessData } = await sessQuery;
+      if (sessData?.length) {
+        sessionsRaw.push(...(sessData as Array<Record<string, any>>));
+      }
     }
-    const { data: sessData } = await sessQuery;
-    sessionsRaw = (sessData || []) as Array<Record<string, any>>;
   }
 
   // Fallback kolom jika belum ada tugas_praktikum tetapi sudah ada sesi praktikum
@@ -399,7 +442,42 @@ async function fetchDosenRecapFromSupabase(
     }
   }
 
-  // Pilih 1 sesi terbaik per (id_mahasiswa, id_skenario)
+  // 5. Ambil rapor_penilaian untuk seluruh sesi mentah (chunked agar bebas batas URL PostgREST)
+  const allRawSessionIds = Array.from(
+    new Set(sessionsRaw.map((s) => String(s.id || "")).filter(Boolean)),
+  );
+  const raporMap = new Map<string, Record<string, any>>();
+  if (allRawSessionIds.length > 0) {
+    const CHUNK = 100;
+    for (let i = 0; i < allRawSessionIds.length; i += CHUNK) {
+      const sidChunk = allRawSessionIds.slice(i, i + CHUNK);
+      const { data: rpData } = await supabase
+        .from("rapor_penilaian")
+        .select(
+          "id_sesi, skor_tool_a, skor_tool_b, skor_tool_c, skor_tool_d, skor_tool_e, skor_komunikasi_mentah, skor_komunikasi_tampil, detail_pact, skor_prosedur, skor_penanganan_ddi, skor_kelengkapan, skor_konten_mentah, skor_konten_tampil, detail_butir_konten, detail_kesalahan_kritis, nilai_gabungan_sistem_mentah, nilai_gabungan_sistem_tampil, is_overridden, skor_komunikasi_dosen, skor_konten_dosen, nilai_resmi_akhir, status_rapor",
+        )
+        .in("id_sesi", sidChunk);
+      for (const rp of (rpData || []) as Array<Record<string, any>>) {
+        if (rp.id_sesi) raporMap.set(String(rp.id_sesi), rp);
+      }
+    }
+  }
+
+  const hasRaporScore = (s: Record<string, any>): number => {
+    const rp = raporMap.get(String(s.id || ""));
+    if (!rp) return 0;
+    if (
+      toNum(rp.nilai_resmi_akhir) !== null ||
+      toNum(rp.nilai_gabungan_sistem_tampil) !== null ||
+      toNum(rp.nilai_gabungan_sistem_mentah) !== null
+    ) {
+      return 1;
+    }
+    return 0;
+  };
+
+  // Pilih 1 sesi terbaik per (id_mahasiswa, id_skenario):
+  // prioritaskan yang sudah memiliki nilai rapor, lalu status tertinggi, lalu waktu terbaru
   const bestSessionByPair = new Map<string, Record<string, any>>();
   for (const s of sessionsRaw) {
     const key = `${s.id_mahasiswa}::${s.id_skenario}`;
@@ -407,27 +485,19 @@ async function fetchDosenRecapFromSupabase(
     if (!cur) {
       bestSessionByPair.set(key, s);
     } else {
+      const sHas = hasRaporScore(s);
+      const cHas = hasRaporScore(cur);
       const pNew = STATUS_PRIORITY[String(s.status_evaluasi || "")] ?? 0;
       const pCur = STATUS_PRIORITY[String(cur.status_evaluasi || "")] ?? 0;
-      if (pNew > pCur) bestSessionByPair.set(key, s);
-    }
-  }
-
-  const chosenSessionIds = Array.from(bestSessionByPair.values())
-    .map((s) => String(s.id))
-    .filter(Boolean);
-
-  // 5. Ambil rapor_penilaian
-  const raporMap = new Map<string, Record<string, any>>();
-  if (chosenSessionIds.length > 0) {
-    const { data: rpData } = await supabase
-      .from("rapor_penilaian")
-      .select(
-        "id_sesi, skor_tool_a, skor_tool_b, skor_tool_c, skor_tool_d, skor_tool_e, skor_komunikasi_mentah, skor_komunikasi_tampil, detail_pact, skor_prosedur, skor_penanganan_ddi, skor_kelengkapan, skor_konten_mentah, skor_konten_tampil, detail_butir_konten, detail_kesalahan_kritis, nilai_gabungan_sistem_mentah, nilai_gabungan_sistem_tampil, is_overridden, skor_komunikasi_dosen, skor_konten_dosen, nilai_resmi_akhir, status_rapor",
-      )
-      .in("id_sesi", chosenSessionIds);
-    for (const rp of (rpData || []) as Array<Record<string, any>>) {
-      if (rp.id_sesi) raporMap.set(String(rp.id_sesi), rp);
+      const tNew = String(s.waktu_selesai || s.waktu_mulai || "");
+      const tCur = String(cur.waktu_selesai || cur.waktu_mulai || "");
+      if (
+        sHas > cHas ||
+        (sHas === cHas && pNew > pCur) ||
+        (sHas === cHas && pNew === pCur && tNew > tCur)
+      ) {
+        bestSessionByPair.set(key, s);
+      }
     }
   }
 
@@ -436,7 +506,7 @@ async function fetchDosenRecapFromSupabase(
   for (const t of activeTugas) {
     if (!assignedSkenByClass.has(t.id_kelas)) assignedSkenByClass.set(t.id_kelas, new Set());
     assignedSkenByClass.get(t.id_kelas)!.add(t.id_skenario);
-    if (t.status === "Aktif") {
+    if (String(t.status || "").trim().toLowerCase() === "aktif") {
       if (!activeOnlySkenByClass.has(t.id_kelas)) activeOnlySkenByClass.set(t.id_kelas, new Set());
       activeOnlySkenByClass.get(t.id_kelas)!.add(t.id_skenario);
     }
@@ -478,7 +548,8 @@ async function fetchDosenRecapFromSupabase(
 
     for (const col of taskColumns) {
       const skId = col.id_skenario;
-      if (!classSkenSet.has(skId)) {
+      const sess = bestSessionByPair.get(`${mid}::${skId}`);
+      if (!classSkenSet.has(skId) && !sess) {
         taskCells[skId] = {
           assigned: false,
           id_sesi: null,
@@ -494,7 +565,6 @@ async function fetchDosenRecapFromSupabase(
         continue;
       }
 
-      const sess = bestSessionByPair.get(`${mid}::${skId}`);
       const rp = sess ? raporMap.get(String(sess.id)) : undefined;
       const stUi = classifySessionStatus(sess, rp);
       cellStatuses.push(stUi);
@@ -561,11 +631,9 @@ async function fetchDosenRecapFromSupabase(
         : null;
 
     for (const col of taskColumns) {
-      if (classSkenSet.has(col.id_skenario)) {
-        const sess = bestSessionByPair.get(`${mid}::${col.id_skenario}`);
-        if (sess) {
-          scopedSessions.push({ mid, sess, rp: raporMap.get(String(sess.id)) });
-        }
+      const sess = bestSessionByPair.get(`${mid}::${col.id_skenario}`);
+      if (sess) {
+        scopedSessions.push({ mid, sess, rp: raporMap.get(String(sess.id)) });
       }
     }
 

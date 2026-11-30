@@ -9,15 +9,29 @@ interface AuthState {
   profile: Profile | null;
   initializing: boolean;
   init: () => () => void;
+  refreshProfile: () => Promise<Profile | null>;
   clearSession: () => void; // Tambahan fungsi pembantu untuk logout
 }
 
-export const useAuthStore = create<AuthState>((set) => ({
+export const useAuthStore = create<AuthState>((set, get) => ({
   session: null,
   profile: null,
   initializing: true,
 
   clearSession: () => set({ session: null, profile: null, initializing: false }),
+
+  refreshProfile: async () => {
+    const session = get().session;
+    if (!session) return null;
+    try {
+      const profile = await fetchProfile(session.user.id);
+      set({ profile });
+      return profile;
+    } catch (error) {
+      console.error("Gagal menyegarkan profil:", error);
+      return get().profile;
+    }
+  },
 
   init: () => {
     const apply = async (session: Session | null) => {

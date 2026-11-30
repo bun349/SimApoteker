@@ -17,7 +17,7 @@ interface Props {
 export function SkenarioCard({ s, author, busy, onArchive, onRestore, onDelete }: Props) {
   const meta = jenisMeta(s.jenis);
   const tab = tabOf(s.status);
-  const isDraft = tab === "draf";
+  const isDraft = tab === "draft";
 
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
@@ -100,7 +100,7 @@ export function SkenarioCard({ s, author, busy, onArchive, onRestore, onDelete }
                   onClick={() => { setOpen(false); onRestore(); }}
                   className="flex w-full items-center gap-2 px-3 py-2 text-left hover:bg-cream"
                 >
-                  <RotateCcw size={14} /> Pulihkan ke Draf
+                  <RotateCcw size={14} /> {s.beku ? "Pulihkan ke Rilis" : "Pulihkan ke Draf"}
                 </button>
               ) : (
                 <button

@@ -34,19 +34,33 @@ export function CaseCard({
   };
   const mandiri = mode === "mandiri";
   const isLocked = mode === "praktikum" && Boolean(isCompleted ?? c.isPracticumCompleted);
+  const canResume = !isLocked && Boolean(c.hasActiveSession);
 
   return (
-    <article className="flex flex-col rounded-2xl border border-line bg-white transition hover:border-slate-300">
+    <article
+      className={cn(
+        "flex flex-col rounded-2xl border bg-white transition hover:border-slate-300",
+        canResume ? "border-gold-400/70" : "border-line",
+      )}
+    >
       <div className="flex-1 p-5">
         <div className="flex items-center justify-between gap-2">
-          <span
-            className={cn(
-              "rounded-md px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider",
-              style.chip,
+          <div className="flex items-center gap-1.5">
+            <span
+              className={cn(
+                "rounded-md px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider",
+                style.chip,
+              )}
+            >
+              {c.category || "PRAKTIKUM"}
+            </span>
+            {canResume && (
+              <span className="inline-flex items-center gap-1 rounded-md bg-gold-100 px-2 py-0.5 text-[10px] font-semibold text-amber-900">
+                <span className="h-1.5 w-1.5 rounded-full bg-amber-600" />
+                Berjalan
+              </span>
             )}
-          >
-            {c.category || "PRAKTIKUM"}
-          </span>
+          </div>
           {c.estimatedMinutes && (
             <span className="inline-flex items-center gap-1 text-xs text-muted">
               <Clock size={12} /> {c.estimatedMinutes}
@@ -101,10 +115,21 @@ export function CaseCard({
         ) : (
           <Link
             to={`/simulasi/${c.id}?mode=${mode}${c.tugasId ? `&tugas=${c.tugasId}` : ""}`}
-            className="flex w-full items-center justify-center gap-2 rounded-xl bg-navy-900 py-2.5 text-sm font-semibold text-white transition hover:bg-navy-800"
+            className={cn(
+              "flex w-full items-center justify-center gap-2 rounded-xl py-2.5 text-sm font-semibold transition",
+              canResume
+                ? "bg-gold-400 text-navy-900 hover:brightness-95"
+                : "bg-navy-900 text-white hover:bg-navy-800",
+            )}
           >
-            <span>{mandiri ? "Mulai Latihan" : "Kerjakan Praktikum"}</span>
-            <ArrowRight size={14} className="text-gold-400" />
+            <span>
+              {canResume
+                ? "Lanjutkan Sesi"
+                : mandiri
+                  ? "Mulai Latihan"
+                  : "Kerjakan Praktikum"}
+            </span>
+            <ArrowRight size={14} className={canResume ? "text-navy-900" : "text-gold-400"} />
           </Link>
         )}
       </div>

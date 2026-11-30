@@ -1,0 +1,229 @@
+import asyncio
+import logging
+from dataclasses import dataclass
+from typing import Any
+
+from elevenlabs.client import AsyncElevenLabs
+
+from app.core.config import settings
+
+logger = logging.getLogger(__name__)
+
+# Model multibahasa yang mendukung Bahasa Indonesia secara baik
+_FALLBACK_TTS_MODELS: tuple[str, ...] = (
+    "eleven_multilingual_v2",
+    "eleven_flash_v2_5",
+    "eleven_turbo_v2_5",
+)
+
+# Hanya model v2.5 yang menerima parameter `language_code` pada API ElevenLabs
+_LANGUAGE_CODE_MODELS: frozenset[str] = frozenset(
+    {"eleven_flash_v2_5", "eleven_turbo_v2_5"}
+)
+
+
+@dataclass(slots=True)
+class TTSAlignmentData:
+    characters: list[str]
+    character_start_times_seconds: list[float]
+    character_end_times_seconds: list[float]
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "characters": self.characters,
+            "character_start_times_seconds": self.character_start_times_seconds,
+            "character_end_times_seconds": self.character_end_times_seconds,
+        }
+
+
+@dataclass(slots=True)
+class TTSResult:
+    audio_base64: str | None = None
+    audio_mime_type: str = "audio/mpeg"
+    alignment: TTSAlignmentData | None = None
+
+
+def _extract_alignment(response: Any) -> TTSAlignmentData | None:
+    """
+    Menormalisasi alignment dari `AudioWithTimestampsResponse` milik ElevenLabs SDK v2
+    ke format `{ characters, character_start_times_seconds, character_end_times_seconds }`.
+    """
+    raw_alignment = getattr(response, "alignment", None) or getattr(
+        response, "normalized_alignment", None
+    )
+    if raw_alignment is None:
+        return None
+
+    chars = list(getattr(raw_alignment, "characters", None) or [])
+    starts = [
+        float(t)
+        for t in (getattr(raw_alignment, "character_start_times_seconds", None) or [])
+    ]
+    ends = [
+        float(t)
+        for t in (getattr(raw_alignment, "character_end_times_seconds", None) or [])
+    ]
+
+    min_len = min(len(chars), len(starts), len(ends))
+    if min_len == 0:
+        return None
+
+    return TTSAlignmentData(
+        characters=chars[:min_len],
+        character_start_times_seconds=starts[:min_len],
+        character_end_times_seconds=ends[:min_len],
+    )
+
+
+def _dedupe_models(primary: str) -> list[str]:
+    ordered: list[str] = []
+    seen: set[str] = set()
+    for model in (primary, *_FALLBACK_TTS_MODELS):
+        cleaned = (model or "").strip()
+        if cleaned and cleaned not in seen:
+            seen.add(cleaned)
+            ordered.append(cleaned)
+    return ordered
+
+
+class ElevenLabsTTSService:
+    """
+    Service TTS Bahasa Indonesia berbasis ElevenLabs `convert_with_timestamps`.
+    Dirancang fail-safe: jika API key kosong, kuota habis, timeout, atau error jaringan,
+    service mengembalikan `TTSResult(audio_base64=None, alignment=None)` agar simulasi
+    tetap berjalan normal dengan teks.
+    """
+
+    def __init__(
+        self,
+        *,
+        api_key: str | None = None,
+        enabled: bool | None = None,
+        default_model_id: str | None = None,
+        timeout_seconds: float = 18.0,
+    ) -> None:
+        self.enabled = settings.ELEVENLABS_ENABLED if enabled is None else enabled
+        self.api_key = (
+            api_key if api_key is not None else settings.resolved_elevenlabs_api_key
+        ).strip()
+        self.default_model_id = (
+            default_model_id or settings.ELEVENLABS_MODEL_ID or "eleven_multilingual_v2"
+        ).strip()
+        self.timeout_seconds = timeout_seconds
+        self._client: AsyncElevenLabs | None = (
+            AsyncElevenLabs(api_key=self.api_key)
+            if (self.enabled and self.api_key)
+            else None
+        )
+
+    def resolve_voice_id(
+        self,
+        *,
+        voice_id: str | None = None,
+        jenis_kelamin: str | None = None,
+    ) -> str:
+        if voice_id and voice_id.strip():
+            return voice_id.strip()
+
+        if settings.ELEVENLABS_VOICE_ID.strip():
+            return settings.ELEVENLABS_VOICE_ID.strip()
+
+        gender = (jenis_kelamin or "").strip().lower()
+        if gender in {"laki-laki", "laki laki", "pria", "male", "l", "m"}:
+            return settings.ELEVENLABS_MALE_VOICE_ID.strip()
+
+        # Default ke suara wanita sesuai avatar brunette.glb
+        return settings.ELEVENLABS_FEMALE_VOICE_ID.strip()
+
+    async def synthesize_with_timestamps(
+        self,
+        *,
+        text: str,
+        voice_id: str | None = None,
+        jenis_kelamin: str | None = None,
+        model_id: str | None = None,
+    ) -> TTSResult:
+        clean_text = (text or "").strip()
+        if not clean_text:
+            return TTSResult()
+
+        if self._client is None:
+            if not self.enabled:
+                logger.info(
+                    "ElevenLabs TTS dinonaktifkan (ELEVENLABS_ENABLED=false); memakai fallback teks/lip-sync frontend."
+                )
+            else:
+                logger.warning(
+                    "ELEVEN_LABS_API_KEY belum dikonfigurasi; TTS dilewati (fallback teks)."
+                )
+            return TTSResult()
+
+        chosen_voice = self.resolve_voice_id(
+            voice_id=voice_id,
+            jenis_kelamin=jenis_kelamin,
+        )
+        models_to_try = _dedupe_models(model_id or self.default_model_id)
+
+        for candidate_model in models_to_try:
+            kwargs: dict[str, Any] = {
+                "voice_id": chosen_voice,
+                "text": clean_text,
+                "model_id": candidate_model,
+                "output_format": "mp3_44100_128",
+            }
+            if candidate_model in _LANGUAGE_CODE_MODELS:
+                kwargs["language_code"] = "id"
+
+            try:
+                response = await asyncio.wait_for(
+                    self._client.text_to_speech.convert_with_timestamps(**kwargs),
+                    timeout=self.timeout_seconds,
+                )
+                audio_b64 = getattr(response, "audio_base_64", None)
+                if not audio_b64:
+                    logger.warning(
+                        "ElevenLabs (%s) mengembalikan audio kosong.", candidate_model
+                    )
+                    continue
+
+                alignment = _extract_alignment(response)
+                return TTSResult(
+                    audio_base64=str(audio_b64),
+                    audio_mime_type="audio/mpeg",
+                    alignment=alignment,
+                )
+            except asyncio.TimeoutError:
+                logger.warning(
+                    "ElevenLabs TTS timeout (>%.1fs) pada model '%s'.",
+                    self.timeout_seconds,
+                    candidate_model,
+                )
+                break
+            except Exception as exc:
+                err_text = str(exc).lower()
+                # Jika masalah autentikasi / kuota habis, tidak perlu retry model lain
+                if any(
+                    marker in err_text
+                    for marker in (
+                        "401",
+                        "unauthorized",
+                        "invalid_api_key",
+                        "quota",
+                        "429",
+                        "rate_limit",
+                        "payment_required",
+                    )
+                ):
+                    logger.warning(
+                        "ElevenLabs TTS gagal (%s); fallback ke teks saja.", exc
+                    )
+                    break
+
+                logger.warning(
+                    "ElevenLabs TTS model '%s' gagal (%s); mencoba model cadangan.",
+                    candidate_model,
+                    exc,
+                )
+                continue
+
+        return TTSResult()

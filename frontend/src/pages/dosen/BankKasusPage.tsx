@@ -5,14 +5,14 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useAuthStore } from "@/store/authStore";
 import { useDebounce } from "@/hooks/useDebounce";
 import { useChangeStatus, useSkenarioList, useTabCounts } from "@/hooks/useSkenario";
-import { JENIS_META, PAGE_SIZE, SORTS, STATUS_ARSIP, STATUS_DRAF, STATUS_GROUPS, TAB_LABEL, jenisMeta } from "@/lib/skenario";
+import { JENIS_META, PAGE_SIZE, SORTS, STATUS_ARSIP, STATUS_DRAFT, STATUS_RILIS, TAB_LABEL, jenisMeta } from "@/lib/skenario";
 import type { SortKey, TabKey } from "@/types/skenario";
 import { SkenarioCard } from "@/components/dosen/SkenarioCard";
 import { Pagination } from "@/components/dosen/Pagination";
 import { cn } from "@/lib/utils";
 import { deleteSkenario } from "@/api/wizard";
 
-const TABS: TabKey[] = ["diterbitkan", "draf", "beku", "arsip"];
+const TABS: TabKey[] = ["rilis", "draft", "arsip"];
 const select =
   "rounded-lg border border-line bg-white px-3 py-2 text-xs font-medium outline-none focus:border-navy-800";
 
@@ -22,7 +22,7 @@ export default function BankKasusPage() {
   const profile = useAuthStore((s) => s.profile); 
   const ownerId = profile?.id;
 
-  const [tab, setTab] = useState<TabKey>("diterbitkan");
+  const [tab, setTab] = useState<TabKey>("rilis");
   const [searchInput, setSearchInput] = useState("");
   const [jenis, setJenis] = useState("semua");
   const [sort, setSort] = useState<SortKey>("terbaru");
@@ -198,7 +198,7 @@ export default function BankKasusPage() {
               onArchive={() => move(s.id, STATUS_ARSIP)}
               
               /* PERBAIKAN LOGIKA PEMULIHAN DISINI */
-              onRestore={() => move(s.id, s.beku ? STATUS_GROUPS.diterbitkan[0] : STATUS_DRAF)}
+              onRestore={() => move(s.id, s.beku ? STATUS_RILIS : STATUS_DRAFT)}
               
               onDelete={() => deleteMutation.mutate(s.id)}
             />

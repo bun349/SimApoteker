@@ -150,23 +150,21 @@ export default function DetailKasusPage() {
   const meta = jenisMeta(d.jenis);
 
   const statusLabel =
-    d.status === "diterbitkan"
+    d.status === "rilis"
       ? "Rilis Resmi • Beku"
       : d.status === "arsip"
         ? "Arsip"
-        : d.status === "beku"
-          ? "Siap Rilis • Beku"
-          : "Draf";
+        : "Draf";
 
   const statusCls =
-    d.status === "diterbitkan"
+    d.status === "rilis"
       ? "bg-lime-100 text-lime-800"
       : d.status === "arsip"
         ? "bg-gray-200 text-gray-700"
         : "bg-gold-100 text-amber-800";
 
   const modes = MODES.filter((m) => d.modeRilis.includes(m.key));
-  const canRevise = d.status === "diterbitkan";
+  const canRevise = d.status === "rilis";
   const archived = d.status === "arsip";
 
   const toggleArchive = () => {
@@ -175,7 +173,7 @@ export default function DetailKasusPage() {
     }
     change.mutate({
       id: d.id,
-      status: archived ? (d.beku ? "diterbitkan" : "draf") : "arsip",
+      status: archived ? (d.beku ? "rilis" : "draft") : "arsip",
     });
   };
 

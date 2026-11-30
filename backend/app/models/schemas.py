@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import List, Literal, Optional
+from typing import Any, List, Literal, Optional
 from pydantic import BaseModel, Field
 
 
@@ -17,6 +17,18 @@ class EvaluationRequest(BaseModel):
 
 ModeSesi = Literal["mandiri", "praktikum"]
 JenisSkenario = Literal["swamedikasi", "resep_akut", "resep_kronis"]
+PatientEmotion = Literal[
+    "neutral",
+    "anxious",
+    "confused",
+    "pain",
+    "relieved",
+    "sad",
+    "angry",
+    "surprised",
+    "skeptical",
+    "disgust",
+]
 StatusEvaluasi = Literal[
     "berjalan",
     "selesai otomatis",
@@ -25,6 +37,33 @@ StatusEvaluasi = Literal[
     "tidak cukup data",
     "tidak dapat dinilai",
 ]
+
+
+class ElevenLabsAlignmentSchema(BaseModel):
+    characters: list[str] = Field(default_factory=list)
+    character_start_times_seconds: list[float] = Field(default_factory=list)
+    character_end_times_seconds: list[float] = Field(default_factory=list)
+
+
+class SynthesizeSpeechRequest(BaseModel):
+    text: str = Field(min_length=1, max_length=2500)
+    voice_id: Optional[str] = None
+    jenis_kelamin: Optional[str] = None
+    model_id: Optional[str] = None
+
+
+class SynthesizeSpeechResponse(BaseModel):
+    audio_base64: Optional[str] = None
+    audio_mime_type: str = "audio/mpeg"
+    alignment: Optional[ElevenLabsAlignmentSchema] = None
+    emotion: PatientEmotion = "neutral"
+
+
+class TranscribeSpeechResponse(BaseModel):
+    transcript: str
+    model: str = "whisper-large-v3-turbo"
+    status_asr_valid: bool = True
+    vocal_metrics: Optional[dict[str, Any]] = None
 
 
 class SafePatientInfo(BaseModel):
@@ -94,6 +133,7 @@ class SimulationTurnRequest(BaseModel):
     student_message: str = Field(min_length=1, max_length=2000)
     waktu_mulai_detik: int = Field(default=0, ge=0)
     status_asr_valid: bool = True
+    vocal_metrics: Optional[dict[str, Any]] = None
     history: list[TurnHistoryItem] = Field(default_factory=list)
 
 
@@ -107,6 +147,10 @@ class SimulationTurnResponse(BaseModel):
     reply_text: str
     student_turn_count: int
     created_at: datetime
+    audio_base64: Optional[str] = None
+    audio_mime_type: str = "audio/mpeg"
+    alignment: Optional[ElevenLabsAlignmentSchema] = None
+    emotion: PatientEmotion = "neutral"
 
 
 class FinishSimulationRequest(BaseModel):
@@ -152,6 +196,10 @@ class StartSimulationResponse(BaseModel):
     is_resumed: bool = False
     durasi_aktif_detik: int = Field(default=0, ge=0)
     transcript: list[ResumedTranscriptItem] = Field(default_factory=list)
+    audio_base64: Optional[str] = None
+    audio_mime_type: str = "audio/mpeg"
+    alignment: Optional[ElevenLabsAlignmentSchema] = None
+    emotion: PatientEmotion = "neutral"
 
 
 class FinishChecklistItem(BaseModel):

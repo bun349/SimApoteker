@@ -2,10 +2,12 @@ import { useEffect } from "react";
 import { NavLink, useLocation } from "react-router";
 import { useQuery } from "@tanstack/react-query";
 import {
+  Activity,
   BarChart3,
+  BookOpen,
   BookOpenCheck,
+  Building2,
   CalendarClock,
-  Database,
   FolderOpen,
   History,
   LayoutDashboard,
@@ -44,7 +46,10 @@ const navByRole: Record<Role, NavGroup[]> = {
     },
     {
       heading: "AKUN",
-      items: [{ to: "/pengaturan", label: "Pengaturan", icon: Settings }],
+      items: [
+        { to: "/panduan", label: "Panduan Pengguna", icon: BookOpen },
+        { to: "/pengaturan", label: "Pengaturan", icon: Settings },
+      ],
     },
   ],
   dosen: [
@@ -60,7 +65,10 @@ const navByRole: Record<Role, NavGroup[]> = {
     },
     {
       heading: "Akun",
-      items: [{ to: "/dosen/pengaturan", label: "Pengaturan", icon: Settings }],
+      items: [
+        { to: "/dosen/panduan", label: "Panduan Pengguna", icon: BookOpen },
+        { to: "/dosen/pengaturan", label: "Pengaturan", icon: Settings },
+      ],
     },
   ],
   admin: [
@@ -69,12 +77,16 @@ const navByRole: Record<Role, NavGroup[]> = {
       items: [
         { to: "/admin", label: "Dashboard Admin", icon: LayoutDashboard, end: true },
         { to: "/admin/pengguna", label: "Manajemen Pengguna", icon: Users },
-        { to: "/admin/database", label: "Database Master", icon: Database },
+        { to: "/admin/kelas", label: "Kelas & Tahun Ajaran", icon: Building2 },
+        { to: "/admin/audit", label: "Log & Pemeliharaan", icon: Activity },
       ],
     },
     {
       heading: "Akun",
-      items: [{ to: "/admin/pengaturan", label: "Pengaturan", icon: Settings }],
+      items: [
+        { to: "/admin/panduan", label: "Panduan Pengguna", icon: BookOpen },
+        { to: "/admin/pengaturan", label: "Pengaturan", icon: Settings },
+      ],
     },
   ],
 };

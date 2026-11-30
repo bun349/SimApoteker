@@ -1,6 +1,6 @@
 import type { PostgrestError } from "@supabase/supabase-js";
 import { supabase } from "@/lib/supabase";
-import { STATUS_DRAF, STATUS_GROUPS, STATUS_ARSIP } from "@/lib/skenario";
+import { STATUS_ARSIP, STATUS_DRAFT, STATUS_GROUPS, STATUS_RILIS } from "@/lib/skenario";
 
 export interface Draft {
   id: string;
@@ -162,7 +162,7 @@ export async function createDraft(
       kode_skenario: v.kode,
       jenis: v.jenis,
       judul: v.judul,
-      status_rilis: STATUS_DRAF,
+      status_rilis: STATUS_DRAFT,
       progres_langkah: v.progres,
       kalimat_pembuka: "",
       id_dosen_penyusun: ownerId,
@@ -207,7 +207,7 @@ export async function updateDraft(id: string, ownerId: string, p: DraftPatch): P
   }
   if (p.modeRilis !== undefined) row.mode_rilis = p.modeRilis;
   if (p.finalize) {
-    row.status_rilis = STATUS_GROUPS.diterbitkan[0];
+    row.status_rilis = STATUS_RILIS;
     row.frozen_at = new Date().toISOString();
     row.versi = p.finalize.versi;
     row.progres_langkah = 8;
@@ -218,7 +218,7 @@ export async function updateDraft(id: string, ownerId: string, p: DraftPatch): P
     .update(row)
     .eq("id", id)
     .eq("id_dosen_penyusun", ownerId)
-    .in("status_rilis", STATUS_GROUPS.draf) // rilis/arsip tidak boleh diubah dari wizard
+    .in("status_rilis", STATUS_GROUPS.draft) // rilis/arsip tidak boleh diubah dari wizard
     .is("frozen_at", null)
     .select(COLS)
     .single();
@@ -249,6 +249,110 @@ export async function deleteSkenario(id: string, ownerId: string): Promise<void>
   }
 }
 
+function computeNextMinorVersion(existingVersions: string[]): string {
+  let maxMajor = 1;
+  let maxMinor = 0;
+  let found = false;
+
+  for (const raw of existingVersions) {
+    const m = /^(\d+)\.(\d+)$/.exec(String(raw || "").trim());
+    if (!m) continue;
+    const maj = Number(m[1]);
+    const min = Number(m[2]);
+    if (!found || maj > maxMajor || (maj === maxMajor && min > maxMinor)) {
+      maxMajor = maj;
+      maxMinor = min;
+      found = true;
+    }
+  }
+
+  if (!found) return "1.1";
+  return `${maxMajor}.${maxMinor + 1}`;
+}
+
+async function buatVersiBaruDirect(
+  id: string,
+  ownerId: string,
+): Promise<{ id: string; versi: string; dibuat: boolean }> {
+  const { data: src, error: srcErr } = await supabase
+    .from("skenario_praktikum")
+    .select("*")
+    .eq("id", id)
+    .eq("id_dosen_penyusun", ownerId)
+    .maybeSingle();
+
+  if (srcErr || !src) {
+    throw new Error("Skenario tidak ditemukan atau bukan milik Anda.");
+  }
+
+  const srcRow = src as Record<string, unknown>;
+  const isReleased =
+    srcRow.status_rilis === STATUS_RILIS || Boolean(srcRow.frozen_at);
+  if (!isReleased) {
+    throw new Error("Hanya skenario yang sudah dirilis yang dapat dibuatkan versi baru.");
+  }
+
+  const kode = String(srcRow.kode_skenario || "");
+
+  // Jika sudah ada draft untuk kode_skenario ini, langsung arahkan ke draft tersebut
+  const { data: existingDraft } = await supabase
+    .from("skenario_praktikum")
+    .select("id, versi")
+    .eq("kode_skenario", kode)
+    .eq("id_dosen_penyusun", ownerId)
+    .eq("status_rilis", STATUS_DRAFT)
+    .is("frozen_at", null)
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+
+  if (existingDraft?.id) {
+    return {
+      id: String(existingDraft.id),
+      versi: String(existingDraft.versi || "1.1"),
+      dibuat: false,
+    };
+  }
+
+  // Hitung nomor versi berikutnya berdasarkan semua versi eksisting
+  const { data: allVersions } = await supabase
+    .from("skenario_praktikum")
+    .select("versi")
+    .eq("kode_skenario", kode)
+    .eq("id_dosen_penyusun", ownerId);
+
+  const nextVersi = computeNextMinorVersion(
+    ((allVersions || []) as Array<{ versi?: string }>).map((v) => String(v.versi || "")),
+  );
+
+  // Salin seluruh kolom skenario kecuali metadata ID & timestamp
+  const clonePayload: Record<string, unknown> = { ...srcRow };
+  delete clonePayload.id;
+  delete clonePayload.created_at;
+  delete clonePayload.updated_at;
+  clonePayload.versi = nextVersi;
+  clonePayload.status_rilis = STATUS_DRAFT;
+  clonePayload.frozen_at = null;
+  clonePayload.id_dosen_penyusun = ownerId;
+
+  const { data: inserted, error: insErr } = await supabase
+    .from("skenario_praktikum")
+    .insert(clonePayload)
+    .select("id, versi")
+    .single();
+
+  if (insErr || !inserted?.id) {
+    console.error("🔥 FALLBACK buatVersiBaruDirect ERROR:", insErr);
+    throw new Error("Gagal membuat versi baru. Periksa koneksi lalu coba lagi.");
+  }
+
+  return {
+    id: String(inserted.id),
+    versi: String(inserted.versi || nextVersi),
+    dibuat: true,
+  };
+}
+
 export async function buatVersiBaru(
   id: string,
   ownerId: string,
@@ -260,6 +364,13 @@ export async function buatVersiBaru(
       throw new Error("Hanya skenario yang sudah dirilis yang dapat dibuatkan versi baru.");
     if (/skenario_tidak_ditemukan/.test(error.message))
       throw new Error("Skenario tidak ditemukan atau bukan milik Anda.");
+
+    // Jika fungsi RPC di database masih memakai nilai enum lama ('draf' / 'diterbitkan'),
+    // jalankan fallback langsung ke tabel skenario_praktikum menggunakan enum baru ('draft')
+    if (error.code === "22P02" || /status_rilis|draf|diterbitkan/i.test(error.message || "")) {
+      return buatVersiBaruDirect(id, ownerId);
+    }
+
     throw new Error("Gagal membuat versi baru. Periksa koneksi lalu coba lagi.");
   }
 
@@ -278,7 +389,7 @@ export async function fetchVersiRilis(kode: string, ownerId: string, exceptId: s
     .eq("kode_skenario", kode)
     .eq("id_dosen_penyusun", ownerId)
     .neq("id", exceptId)
-    .in("status_rilis", STATUS_GROUPS.diterbitkan)
+    .in("status_rilis", STATUS_GROUPS.rilis)
     .not("frozen_at", "is", null)
     .order("created_at", { ascending: false });
   if (error) throw error;
@@ -286,13 +397,26 @@ export async function fetchVersiRilis(kode: string, ownerId: string, exceptId: s
 }
 
 export async function arsipkanVersiLama(kode: string, ownerId: string, exceptId: string) {
-  const { error } = await supabase
+  const nowIso = new Date().toISOString();
+  const { data: archivedRows, error } = await supabase
     .from("skenario_praktikum")
-    .update({ status_rilis: STATUS_ARSIP, updated_at: new Date().toISOString() })
+    .update({ status_rilis: STATUS_ARSIP, updated_at: nowIso })
     .eq("kode_skenario", kode)
     .eq("id_dosen_penyusun", ownerId)
     .neq("id", exceptId)
-    .in("status_rilis", STATUS_GROUPS.diterbitkan)
-    .not("frozen_at", "is", null);
+    .in("status_rilis", STATUS_GROUPS.rilis)
+    .not("frozen_at", "is", null)
+    .select("id");
   if (error) throw error;
+
+  const archivedIds = ((archivedRows || []) as Array<{ id?: string }>)
+    .map((r) => r.id)
+    .filter((x): x is string => Boolean(x));
+  if (archivedIds.length > 0) {
+    await supabase
+      .from("tugas_praktikum")
+      .update({ status: "Diarsipkan", updated_at: nowIso })
+      .in("id_skenario", archivedIds)
+      .neq("status", "Diarsipkan");
+  }
 }

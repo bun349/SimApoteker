@@ -1,5 +1,5 @@
 import { ArrowLeft, ArrowRight, Info, Keyboard } from "lucide-react";
-import { Link, useNavigate } from "react-router";
+import { Link, useNavigate, useSearchParams } from "react-router";
 import { useMicStore } from "@/store/micStore";
 import { useOnline } from "@/hooks/useOnline";
 import { cn } from "@/lib/utils";
@@ -73,23 +73,42 @@ export function PushToTalkCard() {
   );
 }
 
-export function StartButton({ caseId, mode }: { caseId: string; mode: SessionKind }) {
+export function StartButton({
+  caseId,
+  mode,
+  hasActiveSession = false,
+}: {
+  caseId: string;
+  mode: SessionKind;
+  hasActiveSession?: boolean;
+}) {
   const navigate = useNavigate();
+  const [sp] = useSearchParams();
+  const tugasId = sp.get("tugas");
   const micReady = useMicStore((s) => s.status === "ready");
   const online = useOnline();
   const canStart = micReady && online;
+
+  const targetUrl = `/simulasi/${caseId}/sesi?mode=${mode}${tugasId ? `&tugas=${encodeURIComponent(tugasId)}` : ""}`;
+  const label = hasActiveSession
+    ? mode === "mandiri"
+      ? "Lanjutkan Sesi Mandiri"
+      : "Lanjutkan Sesi Praktikum"
+    : mode === "mandiri"
+      ? "Mulai Sesi Mandiri"
+      : "Mulai Simulasi Sekarang";
 
   return (
     <>
       <button
         disabled={!canStart}
-        onClick={() => navigate(`/simulasi/${caseId}/sesi?mode=${mode}`)}
+        onClick={() => navigate(targetUrl)}
         className={cn(
           "flex w-full items-center justify-center gap-3 rounded-2xl py-4 font-serif text-lg font-bold shadow-md transition",
           canStart ? "bg-gold-400 text-navy-900 hover:brightness-95" : "cursor-not-allowed bg-gray-200 text-gray-500 shadow-none",
         )}
       >
-        {mode === "mandiri" ? "Mulai Sesi Mandiri" : "Mulai Simulasi Sekarang"} <ArrowRight size={20} />
+        {label} <ArrowRight size={20} />
       </button>
       {!canStart && (
         <p className="text-center text-xs text-muted">

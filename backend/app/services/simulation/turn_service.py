@@ -1,7 +1,9 @@
+import asyncio
 from datetime import datetime, timezone
 from typing import Any, Protocol
 
 from app.models.schemas import (
+    ElevenLabsAlignmentSchema,
     SimulationTurnRequest,
     SimulationTurnResponse,
     StartSimulationRequest,
@@ -9,7 +11,10 @@ from app.models.schemas import (
     TurnHistoryItem,
 )
 from app.services.simulation.context_builder import build_patient_persona_context
+from app.services.simulation.emotion_service import infer_patient_emotion
 from app.services.simulation.gemini_patient import GeminiPatientService
+from app.services.simulation.tts_service import ElevenLabsTTSService, TTSResult
+from app.services.vocal.vocal_observer import format_rentang_waktu
 
 
 class SimulationRepository(Protocol):
@@ -91,15 +96,27 @@ def _sanitize_persona_for_mode(persona_context: Any, mode: str) -> Any:
     return persona_context
 
 
+def _alignment_schema_from_tts(tts: TTSResult) -> ElevenLabsAlignmentSchema | None:
+    if not tts.alignment:
+        return None
+    return ElevenLabsAlignmentSchema(
+        characters=tts.alignment.characters,
+        character_start_times_seconds=tts.alignment.character_start_times_seconds,
+        character_end_times_seconds=tts.alignment.character_end_times_seconds,
+    )
+
+
 class SimulationTurnService:
     def __init__(
         self,
         *,
         repo: SimulationRepository,
         patient_service: GeminiPatientService | None = None,
+        tts_service: ElevenLabsTTSService | None = None,
     ) -> None:
         self.repo = repo
         self.patient_service = patient_service or GeminiPatientService()
+        self.tts_service = tts_service or ElevenLabsTTSService()
 
     async def start_session(self, req: StartSimulationRequest) -> StartSimulationResponse:
         scenario_row = await self.repo.get_scenario_for_simulation(
@@ -137,6 +154,12 @@ class SimulationTurnService:
             if "transcript" in StartSimulationResponse.model_fields:
                 extra_resume_fields["transcript"] = transcript
 
+            last_patient_text = next(
+                (str(r.get("teks") or "") for r in reversed(transcript) if r.get("pembicara") == "pasien"),
+                opening_text,
+            )
+            resumed_emotion = infer_patient_emotion(last_patient_text)
+
             return StartSimulationResponse(
                 session_id=session_id,
                 skenario_id=req.skenario_id,
@@ -147,6 +170,7 @@ class SimulationTurnService:
                 opening_text=str(opening_row.get("teks") or opening_text),
                 persona_context=safe_persona,
                 created_at=created_at,
+                emotion=resumed_emotion,
                 **extra_resume_fields,
             )
 
@@ -160,12 +184,18 @@ class SimulationTurnService:
                     "Percobaan mode praktikum untuk skenario ini sudah selesai."
                 )
 
-        created_pair = await self.repo.create_session_with_opening(
-            skenario_id=req.skenario_id,
-            mode=req.mode,
-            id_mahasiswa=req.id_mahasiswa,
-            opening_text=opening_text,
-            waktu_mulai_detik=req.waktu_mulai_detik,
+        created_pair, opening_tts = await asyncio.gather(
+            self.repo.create_session_with_opening(
+                skenario_id=req.skenario_id,
+                mode=req.mode,
+                id_mahasiswa=req.id_mahasiswa,
+                opening_text=opening_text,
+                waktu_mulai_detik=req.waktu_mulai_detik,
+            ),
+            self.tts_service.synthesize_with_timestamps(
+                text=opening_text,
+                jenis_kelamin=persona_context.patient.jenis_kelamin,
+            ),
         )
         if not created_pair or len(created_pair) < 2 or not created_pair[0] or not created_pair[1]:
             raise RuntimeError("Data sesi atau kalimat pembuka gagal dibuat oleh repository.")
@@ -195,6 +225,10 @@ class SimulationTurnService:
             opening_text=opening_text,
             persona_context=safe_persona,
             created_at=created_at,
+            audio_base64=opening_tts.audio_base64,
+            audio_mime_type=opening_tts.audio_mime_type,
+            alignment=_alignment_schema_from_tts(opening_tts),
+            emotion=infer_patient_emotion(opening_text),
             **extra_new_fields,
         )
 
@@ -265,7 +299,7 @@ class SimulationTurnService:
             last_psn_num = sum(1 for h in history if h.role == "patient")
 
         clean_student_text = req.student_message.strip()
-        reply_text = await self.patient_service.generate_reply(
+        reply_text, patient_emotion = await self.patient_service.generate_reply_with_emotion(
             persona_context=persona_context,
             history=history,
             student_message=clean_student_text,
@@ -276,7 +310,22 @@ class SimulationTurnService:
         student_kode = _fmt_kode("MHS", next_mhs_num)
         patient_kode = _fmt_kode("PSN", next_psn_num)
 
-        student_payload = {
+        fitur_vokal_payload: dict[str, Any] | None = None
+        if isinstance(req.vocal_metrics, dict) and req.vocal_metrics:
+            dur_val = req.vocal_metrics.get("durasi_audio_detik") or req.vocal_metrics.get(
+                "active_speech_sec"
+            )
+            fitur_vokal_payload = {
+                **req.vocal_metrics,
+                "waktu_mulai_detik": req.waktu_mulai_detik,
+                "rentang_waktu": req.vocal_metrics.get("rentang_waktu")
+                or format_rentang_waktu(
+                    req.waktu_mulai_detik,
+                    float(dur_val) if isinstance(dur_val, (int, float)) else None,
+                ),
+            }
+
+        student_payload: dict[str, Any] = {
             "id_sesi": req.session_id,
             "urutan_global": last_urutan + 1,
             "kode_giliran": student_kode,
@@ -287,6 +336,8 @@ class SimulationTurnService:
             "pemicu_terkait": None,
             "status_asr_valid": req.status_asr_valid,
         }
+        if fitur_vokal_payload is not None:
+            student_payload["fitur_vokal"] = fitur_vokal_payload
         patient_payload = {
             "id_sesi": req.session_id,
             "urutan_global": last_urutan + 2,
@@ -299,10 +350,16 @@ class SimulationTurnService:
             "status_asr_valid": True,
         }
 
-        saved_pair = await self.repo.save_turn_pair(
-            session_id=req.session_id,
-            student_row=student_payload,
-            patient_row=patient_payload,
+        saved_pair, reply_tts = await asyncio.gather(
+            self.repo.save_turn_pair(
+                session_id=req.session_id,
+                student_row=student_payload,
+                patient_row=patient_payload,
+            ),
+            self.tts_service.synthesize_with_timestamps(
+                text=reply_text,
+                jenis_kelamin=persona_context.patient.jenis_kelamin,
+            ),
         )
         if not saved_pair or len(saved_pair) < 2 or not saved_pair[0] or not saved_pair[1]:
             raise RuntimeError("Pasangan giliran percakapan gagal disimpan oleh repository.")
@@ -320,4 +377,8 @@ class SimulationTurnService:
             reply_text=reply_text,
             student_turn_count=next_mhs_num,
             created_at=created_at,
+            audio_base64=reply_tts.audio_base64,
+            audio_mime_type=reply_tts.audio_mime_type,
+            alignment=_alignment_schema_from_tts(reply_tts),
+            emotion=patient_emotion,
         )

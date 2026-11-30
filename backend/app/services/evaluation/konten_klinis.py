@@ -131,7 +131,7 @@ async def proses_evaluasi_konten(request_data):
     
     # -> LANGKAH 8: Bobot & Finalisasi
     versi_skenario = row.get("versi", "0.1")
-    status_rilis = row.get("status_rilis", "draf")
+    status_rilis = row.get("status_rilis", "draft")
     bobot_komunikasi = float(row.get("bobot_komunikasi", 20.0))
     bobot_konten = float(row.get("bobot_konten", 80.0))
 

@@ -1,13 +1,21 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router";
 import { Send } from "lucide-react";
 import { useAuthStore } from "@/store/authStore";
 import { useSimulationSession } from "@/hooks/useSimulationSession";
+import { usePatientAudio } from "@/hooks/usePatientAudio";
+import { useVoiceRecorder } from "@/hooks/useVoiceRecorder";
+import type { TurnVocalMetrics } from "@/api/simulation";
 import { SessionHeader } from "@/components/simulation/session/SessionHeader";
 import { AvatarPanel } from "@/components/simulation/session/AvatarPanel";
 import { TranscriptPanel } from "@/components/simulation/session/TranscriptPanel";
 import { SessionControls } from "@/components/simulation/session/SessionControls";
 import { ForceFinishModal } from "@/components/simulation/session/ForceFinishModal";
+import {
+  base64AudioToBlob,
+  resolvePatientAvatarModel,
+  type PatientEmotion,
+} from "@/lib/avatarVisemes";
 import type { CaseMode } from "@/types/simulation";
 
 export default function SessionPage() {
@@ -20,11 +28,15 @@ export default function SessionPage() {
   const mode: CaseMode = rawMode === "mandiri" ? "mandiri" : "praktikum";
 
   const [size, setSize] = useState(16);
-  const [recording, setRecording] = useState(false);
   const [draftText, setDraftText] = useState("");
   const [showForceFinishModal, setShowForceFinishModal] = useState(false);
   const [showPracticumConfirmModal, setShowPracticumConfirmModal] = useState(false);
   const [pendingMissingItems, setPendingMissingItems] = useState<string[]>([]);
+
+  const inputRef = useRef<HTMLInputElement | null>(null);
+  const lastAsrValidRef = useRef<boolean>(true);
+  const pendingVocalMetricsRef = useRef<TurnVocalMetrics | null>(null);
+  const spaceHoldActiveRef = useRef<boolean>(false);
 
   const {
     sessionId,
@@ -42,6 +54,8 @@ export default function SessionPage() {
     isFinishing,
     canFinishSession,
     finishResult,
+    patientEmotion: sessionEmotion,
+    latestPatientSpeech,
     error,
     sendMessage,
     finishSession,
@@ -53,6 +67,123 @@ export default function SessionPage() {
     studentName: profile?.nama_lengkap ?? "Mahasiswa",
   });
 
+  const {
+    audioElement,
+    alignment,
+    isPlaying: isAudioPlaying,
+    playAudio,
+    playTextLipSync,
+    stopAudio,
+  } = usePatientAudio(id ?? sessionId);
+
+  const lastPlayedSpeechIdRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    lastPlayedSpeechIdRef.current = null;
+  }, [id, sessionId]);
+
+  useEffect(() => {
+    if (!latestPatientSpeech) return;
+    if (lastPlayedSpeechIdRef.current === latestPatientSpeech.id) return;
+    lastPlayedSpeechIdRef.current = latestPatientSpeech.id;
+
+    if (latestPatientSpeech.audioBase64) {
+      try {
+        const audioBlob = base64AudioToBlob(
+          latestPatientSpeech.audioBase64,
+          latestPatientSpeech.audioMimeType,
+        );
+        void playAudio({
+          src: audioBlob,
+          alignment: latestPatientSpeech.alignment,
+        });
+        return;
+      } catch {
+        // Jatuh ke lip-sync sintetis bila base64 tidak valid
+      }
+    }
+
+    if (latestPatientSpeech.text) {
+      playTextLipSync(latestPatientSpeech.text);
+    }
+  }, [latestPatientSpeech, playAudio, playTextLipSync]);
+
+  const patientEmotion: PatientEmotion = isSessionFinished ? "relieved" : sessionEmotion;
+
+  const sttContextHint = useMemo(() => {
+    const obat = personaContext?.briefSummary?.obat ?? [];
+    const glossaryTerms = (personaContext?.glossary ?? []).map((g) => g.istilah);
+    return [...obat, ...glossaryTerms].filter(Boolean).join(", ");
+  }, [personaContext]);
+
+  const voiceDisabled =
+    isSending || isFinishing || isSessionFinished || isPracticumBlocked;
+
+  const {
+    isRecording,
+    isTranscribing,
+    recordTime,
+    recorderError,
+    startRecording,
+    stopRecording,
+    toggleRecording,
+    cancelRecording,
+    clearRecorderError,
+  } = useVoiceRecorder({
+    onBeforeStart: stopAudio,
+    contextHint: sttContextHint,
+    disabled: voiceDisabled,
+    onTranscribed: ({ transcript, statusAsrValid, vocalMetrics }) => {
+      lastAsrValidRef.current = statusAsrValid;
+      pendingVocalMetricsRef.current = vocalMetrics ?? null;
+      setDraftText((prev) => {
+        const trimmedPrev = prev.trim();
+        return trimmedPrev ? `${trimmedPrev} ${transcript}` : transcript;
+      });
+      window.requestAnimationFrame(() => {
+        inputRef.current?.focus();
+      });
+    },
+  });
+
+  // Pintasan tahan Space untuk bicara (saat fokus tidak sedang mengetik di input/textarea)
+  useEffect(() => {
+    const isTypingTarget = (target: EventTarget | null): boolean => {
+      if (!(target instanceof HTMLElement)) return false;
+      const tag = target.tagName;
+      return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || target.isContentEditable;
+    };
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.code !== "Space" || e.repeat || voiceDisabled || isTranscribing) return;
+      if (isTypingTarget(e.target)) return;
+      e.preventDefault();
+      if (!isRecording && !spaceHoldActiveRef.current) {
+        spaceHoldActiveRef.current = true;
+        void startRecording();
+      }
+    };
+
+    const handleKeyUp = (e: KeyboardEvent) => {
+      if (e.code !== "Space" || !spaceHoldActiveRef.current) return;
+      e.preventDefault();
+      spaceHoldActiveRef.current = false;
+      stopRecording();
+    };
+
+    window.addEventListener("keydown", handleKeyDown);
+    window.addEventListener("keyup", handleKeyUp);
+    return () => {
+      window.removeEventListener("keydown", handleKeyDown);
+      window.removeEventListener("keyup", handleKeyUp);
+    };
+  }, [isRecording, isTranscribing, startRecording, stopRecording, voiceDisabled]);
+
+  const patientModelUrl =
+    isStarting && !personaContext
+      ? undefined
+      : resolvePatientAvatarModel(personaContext?.patient.jenisKelamin);
+
   const patientName = personaContext?.patient.nama ?? "Pasien";
   const subtitleParts = [
     personaContext?.patient.kategoriUsia,
@@ -62,6 +193,8 @@ export default function SessionPage() {
   const subtitle = subtitleParts.join(" · ") || "Simulasi KIE";
 
   const handleExitSession = () => {
+    cancelRecording();
+    stopAudio();
     if (!isSessionFinished) {
       void syncDurationToServer(sessionId, elapsedSec, true);
     }
@@ -70,10 +203,31 @@ export default function SessionPage() {
 
   const handleSendText = async (e: FormEvent) => {
     e.preventDefault();
-    if (!draftText.trim() || isSending || isFinishing || isSessionFinished || isPracticumBlocked) return;
+    if (
+      !draftText.trim() ||
+      isSending ||
+      isFinishing ||
+      isSessionFinished ||
+      isPracticumBlocked ||
+      isTranscribing
+    ) {
+      return;
+    }
+    if (isRecording) {
+      cancelRecording();
+    }
+    stopAudio();
+    clearRecorderError();
     const textToSend = draftText;
+    const asrValid = lastAsrValidRef.current;
+    const vocalMetrics = pendingVocalMetricsRef.current;
+    lastAsrValidRef.current = true;
+    pendingVocalMetricsRef.current = null;
     setDraftText("");
-    await sendMessage(textToSend);
+    await sendMessage(textToSend, {
+      statusAsrValid: asrValid,
+      vocalMetrics,
+    });
   };
 
   const handleFinishClick = async () => {
@@ -82,6 +236,8 @@ export default function SessionPage() {
       return;
     }
 
+    cancelRecording();
+    stopAudio();
     const res = await finishSession({
       forceFinish: false,
       discardOnForceFinish: false,
@@ -100,6 +256,8 @@ export default function SessionPage() {
   };
 
   const handleConfirmFinishPracticum = async () => {
+    cancelRecording();
+    stopAudio();
     const res = await finishSession({
       forceFinish: true,
       discardOnForceFinish: false,
@@ -111,6 +269,8 @@ export default function SessionPage() {
   };
 
   const handleConfirmSaveAndFinish = async () => {
+    cancelRecording();
+    stopAudio();
     const res = await finishSession({
       forceFinish: true,
       discardOnForceFinish: false,
@@ -125,6 +285,8 @@ export default function SessionPage() {
   };
 
   const handleConfirmDiscardAndFinish = async () => {
+    cancelRecording();
+    stopAudio();
     const res = await finishSession({
       forceFinish: true,
       discardOnForceFinish: true,
@@ -168,12 +330,12 @@ export default function SessionPage() {
         </div>
       )}
 
-      {error && (
+      {(error || recorderError) && (
         <div
           role="alert"
           className="rounded-xl border border-red-200 bg-red-50 px-4 py-2.5 text-xs font-medium text-red-700"
         >
-          {error}
+          {recorderError || error}
         </div>
       )}
 
@@ -189,6 +351,11 @@ export default function SessionPage() {
 
       <div className="grid flex-1 gap-4 lg:min-h-0 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
         <AvatarPanel
+          modelUrl={patientModelUrl}
+          audioElement={audioElement}
+          alignment={alignment}
+          emotion={patientEmotion}
+          thinking={isSending && !isAudioPlaying}
           name={patientName}
           subtitle={subtitle}
           patientStatus={
@@ -196,15 +363,23 @@ export default function SessionPage() {
               ? "Menyiapkan Sesi..."
               : isSessionFinished
                 ? "Pasien Pamit"
-                : isSending
-                  ? "Pasien Merespons"
-                  : "Pasien Mendengarkan"
+                : isAudioPlaying
+                  ? "Pasien Berbicara"
+                  : isSending
+                    ? "Pasien Merespons"
+                    : "Pasien Mendengarkan"
           }
-          audioLabel="16kHz Audio Aktif"
+          audioLabel={isAudioPlaying ? "Suara Pasien Aktif" : "16kHz Audio Aktif"}
           virtualStatus={
-            isSessionFinished ? "Sesi Selesai" : isSending ? "Sedang Mengetik..." : "Virtual Pasien Standby"
+            isSessionFinished
+              ? "Sesi Selesai"
+              : isAudioPlaying
+                ? "Sedang Berbicara..."
+                : isSending
+                  ? "Sedang Merespons..."
+                  : "Virtual Pasien Standby"
           }
-          speaking={isSending}
+          speaking={isAudioPlaying || isSending}
         />
 
         <div className="flex min-h-0 flex-col gap-3">
@@ -222,24 +397,39 @@ export default function SessionPage() {
             className="flex items-center gap-2 rounded-2xl border border-line bg-white px-4 py-2.5 shadow-sm"
           >
             <input
+              ref={inputRef}
               type="text"
               value={draftText}
-              onChange={(e) => setDraftText(e.target.value)}
-              disabled={isSending || isFinishing || isSessionFinished || isPracticumBlocked}
+              onChange={(e) => {
+                setDraftText(e.target.value);
+                if (recorderError) clearRecorderError();
+              }}
+              disabled={
+                isSending || isFinishing || isSessionFinished || isPracticumBlocked || isTranscribing
+              }
               placeholder={
                 isPracticumBlocked
                   ? "Percobaan praktikum untuk skenario ini sudah selesai."
                   : isSessionFinished
                     ? "Sesi percakapan telah selesai."
-                    : isStarting
-                      ? "Ketik tanggapan apoteker di sini (menghubungkan sesi...)"
-                      : "Ketik tanggapan apoteker di sini..."
+                    : isTranscribing
+                      ? "Mentranskripsi suara Anda..."
+                      : isStarting
+                        ? "Ketik tanggapan apoteker di sini (menghubungkan sesi...)"
+                        : "Ketik atau rekam suara tanggapan apoteker (cek istilah obat lalu tekan Enter)..."
               }
               className="flex-1 bg-transparent text-sm outline-none placeholder:text-muted/60 disabled:opacity-50"
             />
             <button
               type="submit"
-              disabled={!draftText.trim() || isSending || isFinishing || isSessionFinished || isPracticumBlocked}
+              disabled={
+                !draftText.trim() ||
+                isSending ||
+                isFinishing ||
+                isSessionFinished ||
+                isPracticumBlocked ||
+                isTranscribing
+              }
               className="inline-flex items-center gap-1.5 rounded-xl bg-navy-900 px-4 py-2 text-xs font-bold text-white transition hover:bg-navy-800 disabled:cursor-not-allowed disabled:opacity-50"
             >
               <Send size={14} /> Kirim
@@ -249,15 +439,16 @@ export default function SessionPage() {
       </div>
 
       <SessionControls
-        recording={recording}
-        recordTime="00:00"
+        recording={isRecording}
+        isTranscribing={isTranscribing}
+        recordTime={recordTime}
         canFinish={canFinishSession}
         mode={mode}
         isFinishing={isFinishing}
         isSessionFinished={isSessionFinished || isPracticumBlocked}
         finishHint={finishHint}
-        onToggleRecord={() => setRecording((r) => !r)}
-        onCancelRecord={() => setRecording(false)}
+        onToggleRecord={toggleRecording}
+        onCancelRecord={cancelRecording}
         onFinish={handleFinishClick}
       />
 

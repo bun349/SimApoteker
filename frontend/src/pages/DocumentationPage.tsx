@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { useNavigate, useSearchParams } from "react-router";
-import { Clock, FileText, Send } from "lucide-react";
+import { Clock, FileText, Loader2, Send } from "lucide-react";
+import { fetchDocumentationEvaluationApi } from "@/api/dokumentasiEval";
 import { saveSimulationDocumentationApi } from "@/api/simulation";
 import { formatMmSs } from "@/hooks/useSimulationSession";
 
@@ -11,9 +12,36 @@ export default function DocumentationPage() {
   const navigate = useNavigate();
   const sessionId = sp.get("sesi") ?? "";
 
+  const [checkingExisting, setCheckingExisting] = useState(Boolean(sessionId));
   const [remainingSec, setRemainingSec] = useState(MAX_DOC_SECONDS);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  // Cegah pengulangan pengisian jika dokumentasi untuk sesi ini sudah pernah disimpan
+  useEffect(() => {
+    if (!sessionId) {
+      setCheckingExisting(false);
+      return;
+    }
+    let cancelled = false;
+    void fetchDocumentationEvaluationApi(sessionId, { autoEvaluate: false })
+      .then((res) => {
+        if (cancelled) return;
+        if (res.documentation) {
+          navigate(`/dokumentasi/penilaian?sesi=${encodeURIComponent(sessionId)}`, {
+            replace: true,
+          });
+          return;
+        }
+        setCheckingExisting(false);
+      })
+      .catch(() => {
+        if (!cancelled) setCheckingExisting(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [sessionId, navigate]);
 
   const [form, setForm] = useState({
     nama_pasien: "",
@@ -58,9 +86,9 @@ export default function DocumentationPage() {
     [sessionId, navigate],
   );
 
-  // Timer mundur 3 menit
+  // Timer mundur 3 menit (hanya berjalan setelah dipastikan belum pernah mengisi)
   useEffect(() => {
-    if (!sessionId) return;
+    if (!sessionId || checkingExisting) return;
     const timer = window.setInterval(() => {
       setRemainingSec((prev) => {
         if (prev <= 1) {
@@ -73,7 +101,7 @@ export default function DocumentationPage() {
     }, 1000);
 
     return () => window.clearInterval(timer);
-  }, [sessionId, submitDocumentation]);
+  }, [sessionId, checkingExisting, submitDocumentation]);
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
@@ -95,6 +123,15 @@ export default function DocumentationPage() {
         >
           Kembali ke Simulasi
         </button>
+      </div>
+    );
+  }
+
+  if (checkingExisting) {
+    return (
+      <div className="mx-auto flex max-w-2xl flex-col items-center justify-center rounded-2xl border border-line bg-white py-12 text-muted shadow-sm">
+        <Loader2 size={24} className="animate-spin text-navy-900" />
+        <p className="mt-3 text-xs font-medium">Memeriksa status dokumentasi sesi...</p>
       </div>
     );
   }

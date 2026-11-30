@@ -1,4 +1,4 @@
-export type TabKey = "draf" | "beku" | "arsip" | "diterbitkan";
+export type TabKey = "rilis" | "draft" | "arsip";
 export type SortKey = "terbaru" | "judul" | "kode";
 
 export interface Skenario {

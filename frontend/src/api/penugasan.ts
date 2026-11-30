@@ -30,6 +30,7 @@ export interface TugasPraktikum {
     judul: string;
     versi: string;
     jenis: string;
+    status_rilis: string;
   };
   kelas: {
     id: string;
@@ -40,6 +41,7 @@ export interface TugasPraktikum {
     selesai: number;
     totalMahasiswa: number;
     perluDitinjau: number;
+    totalSesi: number;
   };
 }
 
@@ -49,7 +51,7 @@ const COMPLETED_STATUSES = [
   "selesai_ditinjau",
 ] as const;
 
-// 1. Ambil daftar kelas milik dosen ini
+// 1. Ambil daftar kelas milik dosen ini (kelas.id_dosen + plotting dosen_kelas)
 export async function fetchKelasDosen(dosenId: string): Promise<KelasDropdown[]> {
   const { data, error } = await supabase
     .from("kelas")
@@ -58,7 +60,35 @@ export async function fetchKelasDosen(dosenId: string): Promise<KelasDropdown[]>
     .order("nama_kelas", { ascending: true });
 
   if (error) throw new Error("Gagal mengambil data kelas.");
-  return (data || []) as KelasDropdown[];
+  const map = new Map<string, KelasDropdown>();
+  for (const k of (data || []) as KelasDropdown[]) {
+    if (k.id) map.set(String(k.id), k);
+  }
+  try {
+    const { data: dk } = await supabase
+      .from("dosen_kelas")
+      .select("id_kelas")
+      .eq("id_dosen", dosenId);
+    const extraIds = Array.from(
+      new Set(
+        ((dk || []) as Array<{ id_kelas?: string }>)
+          .map((r) => String(r.id_kelas || ""))
+          .filter((id) => id && !map.has(id)),
+      ),
+    );
+    if (extraIds.length > 0) {
+      const { data: extraKelas } = await supabase
+        .from("kelas")
+        .select("id, nama_kelas, kode_kelas")
+        .in("id", extraIds);
+      for (const k of (extraKelas || []) as KelasDropdown[]) {
+        if (k.id) map.set(String(k.id), k);
+      }
+    }
+  } catch {
+    // Abaikan jika dosen_kelas belum dapat diakses
+  }
+  return Array.from(map.values()).sort((a, b) => a.nama_kelas.localeCompare(b.nama_kelas));
 }
 
 // 2. Ambil skenario yang rilis dan memuat tag 'praktikum'
@@ -67,7 +97,7 @@ export async function fetchSkenarioPraktikum(dosenId: string): Promise<SkenarioD
     .from("skenario_praktikum")
     .select("id, kode_skenario, judul, versi, jenis")
     .eq("id_dosen_penyusun", dosenId)
-    .eq("status_rilis", "diterbitkan")
+    .eq("status_rilis", "rilis")
     .contains("mode_rilis", ["praktikum"])
     .order("created_at", { ascending: false });
 
@@ -77,14 +107,11 @@ export async function fetchSkenarioPraktikum(dosenId: string): Promise<SkenarioD
 
 // 3. Ambil daftar tugas yang sudah didistribusikan beserta progres pengerjaan ringkas per kelas
 export async function fetchDaftarTugas(dosenId: string): Promise<TugasPraktikum[]> {
-  // Ambil kelas milik dosen (kelas.id_dosen -> pengguna.id) agar tugas yang id_dosen_penugasan-nya auth.uid() tetap terbaca
-  const { data: kelasOwned } = await supabase
-    .from("kelas")
-    .select("id, nama_kelas, kode_kelas")
-    .eq("id_dosen", dosenId);
+  // Ambil kelas milik dosen (kelas.id_dosen + dosen_kelas) agar tugas yang id_dosen_penugasan-nya auth.uid() tetap terbaca
+  const kelasOwned = await fetchKelasDosen(dosenId);
 
   const kelasMap = new Map<string, { id: string; nama_kelas: string; kode_kelas?: string }>();
-  for (const k of (kelasOwned || []) as Array<Record<string, any>>) {
+  for (const k of kelasOwned) {
     if (k.id) {
       kelasMap.set(String(k.id), {
         id: String(k.id),
@@ -145,7 +172,7 @@ export async function fetchDaftarTugas(dosenId: string): Promise<TugasPraktikum[
     skenarioIds.length > 0
       ? supabase
           .from("skenario_praktikum")
-          .select("id, kode_skenario, judul, versi, jenis")
+          .select("id, kode_skenario, judul, versi, jenis, status_rilis")
           .in("id", skenarioIds)
       : Promise.resolve({ data: [] as Record<string, any>[] }),
   ]);
@@ -189,6 +216,7 @@ export async function fetchDaftarTugas(dosenId: string): Promise<TugasPraktikum[
   // Key: `${id_kelas}::${id_skenario}`
   const completedByKey = new Map<string, Set<string>>();
   const reviewByKey = new Map<string, Set<string>>();
+  const startedByKey = new Map<string, Set<string>>();
 
   if (skenarioIds.length > 0 && classOfStudent.size > 0) {
     const studentIds = Array.from(classOfStudent.keys());
@@ -208,6 +236,9 @@ export async function fetchDaftarTugas(dosenId: string): Promise<TugasPraktikum[
       const klsId = classOfStudent.get(s.id_mahasiswa);
       if (!klsId) continue;
       const key = `${klsId}::${s.id_skenario}`;
+
+      if (!startedByKey.has(key)) startedByKey.set(key, new Set());
+      startedByKey.get(key)!.add(s.id_mahasiswa);
 
       if ((COMPLETED_STATUSES as readonly string[]).includes(s.status_evaluasi)) {
         if (!completedByKey.has(key)) completedByKey.set(key, new Set());
@@ -231,13 +262,19 @@ export async function fetchDaftarTugas(dosenId: string): Promise<TugasPraktikum[
     const totalMahasiswa = studentsByClass.get(String(d.id_kelas))?.size ?? 0;
     const selesai = completedByKey.get(key)?.size ?? 0;
     const perluDitinjau = reviewByKey.get(key)?.size ?? 0;
+    const totalSesi = startedByKey.get(key)?.size ?? 0;
+
+    const skenarioStatus = String(sken?.status_rilis || "rilis").toLowerCase();
+    // Jika skenario induknya sudah berstatus 'arsip', otomatis kelompokkan tugas ke 'Diarsipkan'
+    const effectiveStatus: StatusTugas =
+      skenarioStatus === "arsip" ? "Diarsipkan" : ((d.status || "Aktif") as StatusTugas);
 
     return {
       id: String(d.id),
       id_skenario: String(d.id_skenario),
       id_kelas: String(d.id_kelas),
       deadline: String(d.deadline),
-      status: (d.status || "Aktif") as StatusTugas,
+      status: effectiveStatus,
       created_at: String(d.created_at),
       updated_at: d.updated_at ? String(d.updated_at) : undefined,
       skenario: {
@@ -246,6 +283,7 @@ export async function fetchDaftarTugas(dosenId: string): Promise<TugasPraktikum[
         judul: String(sken?.judul || "Skenario Praktikum"),
         versi: String(sken?.versi || "0.1"),
         jenis: String(sken?.jenis || "swamedikasi"),
+        status_rilis: skenarioStatus,
       },
       kelas: {
         id: String(kls?.id || d.id_kelas),
@@ -256,6 +294,7 @@ export async function fetchDaftarTugas(dosenId: string): Promise<TugasPraktikum[
         selesai,
         totalMahasiswa,
         perluDitinjau,
+        totalSesi,
       },
     };
   });
@@ -303,4 +342,48 @@ export async function updateDeadlineTugas(id: string, _dosenId: string, deadline
     .eq("id", id);
 
   if (error) throw new Error("Gagal memperbarui batas waktu tugas.");
+}
+
+// 7. Hapus tugas praktikum secara permanen (hanya jika belum ada mahasiswa yang memulai/menyelesaikan sesi)
+export async function deleteTugas(id: string) {
+  // Verifikasi ulang secara langsung di database sebelum hard delete
+  const { data: tugasRow, error: fetchErr } = await supabase
+    .from("tugas_praktikum")
+    .select("id, id_skenario, id_kelas")
+    .eq("id", id)
+    .maybeSingle();
+
+  if (fetchErr || !tugasRow) {
+    throw new Error("Data tugas praktikum tidak ditemukan.");
+  }
+
+  const { data: mhsRows } = await supabase
+    .from("pengguna")
+    .select("id")
+    .eq("peran", "mahasiswa")
+    .eq("id_kelas", tugasRow.id_kelas);
+
+  const studentIds = ((mhsRows || []) as Array<{ id: string }>).map((m) => m.id).filter(Boolean);
+  if (studentIds.length > 0) {
+    const { data: existingSessions } = await supabase
+      .from("sesi_simulasi")
+      .select("id")
+      .eq("mode", "praktikum")
+      .eq("id_skenario", tugasRow.id_skenario)
+      .in("id_mahasiswa", studentIds)
+      .limit(1);
+
+    if ((existingSessions || []).length > 0) {
+      throw new Error(
+        "Tugas tidak dapat dihapus permanen karena sudah ada mahasiswa yang memulai atau menyelesaikan simulasi. Gunakan fitur Arsipkan Tugas agar riwayat nilai tetap aman.",
+      );
+    }
+  }
+
+  const { error } = await supabase
+    .from("tugas_praktikum")
+    .delete()
+    .eq("id", id);
+
+  if (error) throw new Error("Gagal menghapus tugas praktikum.");
 }

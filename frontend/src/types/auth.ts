@@ -8,5 +8,8 @@ export interface Profile {
   nomor_induk: string;       // Menggantikan identifier
   email: string;
   id_kelas?: string | null;  // Menggantikan classId
+  tanggal_lahir?: string | null;
+  must_change_password?: boolean;
+  is_active?: boolean;
   created_at?: string;       // Timestamp pembuatan akun
 }

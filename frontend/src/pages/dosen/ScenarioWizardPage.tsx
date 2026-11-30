@@ -28,7 +28,7 @@ import { StepIdentitas } from "@/components/dosen/wizard/StepIdentitas";
 import { StepProfil } from "@/components/dosen/wizard/StepProfil";
 import { WizardSidePanel, type Msg } from "@/components/dosen/wizard/WizardSidePanel";
 
-const isEditable = (d: Draft) => STATUS_GROUPS.draf.includes(d.status) && !d.beku;
+const isEditable = (d: Draft) => STATUS_GROUPS.draft.includes(d.status) && !d.beku;
 
 const Notice = ({ children }: { children: React.ReactNode }) => (
   <div className="mx-auto max-w-xl rounded-2xl border border-line bg-white p-8 text-center text-sm shadow-sm">

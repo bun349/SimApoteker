@@ -80,7 +80,7 @@ async function fetchDosenReviewQueueFromSupabase(
     new Set([params.idDosen, params.authUserId].filter((x): x is string => Boolean(x))),
   );
 
-  // 1. Kelas milik dosen (kelas.id_dosen -> pengguna.id)
+  // 1. Kelas milik dosen (kelas.id_dosen + plotting dosen_kelas)
   const { data: kelasData, error: kelasErr } = await supabase
     .from("kelas")
     .select("id, nama_kelas, kode_kelas, id_dosen")
@@ -94,6 +94,35 @@ async function fetchDosenReviewQueueFromSupabase(
   for (const k of kelasRows) {
     if (k.id) kelasMap.set(String(k.id), k);
   }
+
+  try {
+    const { data: dkRows } = await supabase
+      .from("dosen_kelas")
+      .select("id_kelas")
+      .in("id_dosen", dosenCandidates);
+    const plottedIds = Array.from(
+      new Set(
+        ((dkRows || []) as Array<Record<string, any>>)
+          .map((r) => String(r.id_kelas || ""))
+          .filter((id) => id && !kelasMap.has(id)),
+      ),
+    );
+    if (plottedIds.length > 0) {
+      const { data: pkData } = await supabase
+        .from("kelas")
+        .select("id, nama_kelas, kode_kelas, id_dosen")
+        .in("id", plottedIds);
+      for (const k of (pkData || []) as Array<Record<string, any>>) {
+        if (k.id && !kelasMap.has(String(k.id))) {
+          kelasMap.set(String(k.id), k);
+          kelasRows.push(k);
+        }
+      }
+      kelasRows.sort((a, b) => String(a.nama_kelas || "").localeCompare(String(b.nama_kelas || "")));
+    }
+  } catch {
+    // Abaikan jika dosen_kelas tidak dapat dibaca
+  }
   const allKelasIds = Array.from(kelasMap.keys());
 
   // 2. Tugas praktikum untuk kelas milik dosen + dibuat dosen ini
@@ -105,7 +134,6 @@ async function fetchDosenReviewQueueFromSupabase(
         .from("tugas_praktikum")
         .select("id, id_skenario, id_kelas, deadline, status, id_dosen_penugasan, created_at")
         .in("id_kelas", allKelasIds)
-        .neq("status", "Diarsipkan")
         .order("created_at", { ascending: true }),
     );
   }
@@ -115,7 +143,6 @@ async function fetchDosenReviewQueueFromSupabase(
         .from("tugas_praktikum")
         .select("id, id_skenario, id_kelas, deadline, status, id_dosen_penugasan, created_at")
         .in("id_dosen_penugasan", dosenCandidates)
-        .neq("status", "Diarsipkan")
         .order("created_at", { ascending: true }),
     );
   }

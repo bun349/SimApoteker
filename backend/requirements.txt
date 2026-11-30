@@ -6,6 +6,7 @@ google-genai
 groq
 elevenlabs
 librosa
+imageio-ffmpeg
 python-multipart
 python-dotenv
 supabase

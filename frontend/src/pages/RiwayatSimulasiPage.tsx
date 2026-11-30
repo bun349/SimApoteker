@@ -15,7 +15,6 @@ import {
   Search,
   ShieldAlert,
   ShieldCheck,
-  TrendingUp,
 } from "lucide-react";
 import {
   fetchStudentHistoryApi,
@@ -265,20 +264,22 @@ export default function RiwayatSimulasiPage() {
 
       {/* 4 Kartu Ringkasan KPI */}
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <div className="rounded-2xl border border-line bg-white p-5 shadow-sm">
-          <div className="flex items-start justify-between">
-            <p className="text-[10px] font-bold uppercase tracking-wider text-muted">
-              Total Sesi Dijalankan
-            </p>
-            <span className="grid h-8 w-8 place-items-center rounded-lg bg-sky-50 text-navy-800">
-              <ClipboardList size={15} />
-            </span>
-          </div>
-          <div className="mt-2 flex items-baseline gap-1.5">
-            <span className="font-serif text-3xl font-bold text-navy-900">
-              {summary.total_sessions}
-            </span>
-            <span className="text-xs text-muted">Sesi Selesai</span>
+        <div className="flex flex-col justify-between rounded-2xl border border-line bg-white p-5 shadow-sm">
+          <div>
+            <div className="flex items-start justify-between gap-2">
+              <p className="text-[10px] font-bold uppercase tracking-wider text-muted">
+                Total Sesi Dijalankan
+              </p>
+              <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-sky-50 text-navy-800">
+                <ClipboardList size={15} />
+              </span>
+            </div>
+            <div className="mt-2 flex items-baseline gap-1.5">
+              <span className="font-serif text-3xl font-bold tabular-nums text-navy-900">
+                {summary.total_sessions}
+              </span>
+              <span className="text-xs text-muted">Sesi Selesai</span>
+            </div>
           </div>
           <p className="mt-3 text-xs text-muted">
             <b className="text-ink">{summary.mandiri_count}</b> Latihan Mandiri •{" "}
@@ -286,73 +287,75 @@ export default function RiwayatSimulasiPage() {
           </p>
         </div>
 
-        <div className="rounded-2xl border border-line bg-white p-5 shadow-sm">
-          <div className="flex items-start justify-between">
-            <p className="text-[10px] font-bold uppercase tracking-wider text-muted">
-              Rata-rata Nilai Resmi
-            </p>
-            <span className="grid h-8 w-8 place-items-center rounded-lg bg-gold-100 text-amber-800">
-              <Award size={15} />
-            </span>
-          </div>
-          <div className="mt-2 flex items-baseline gap-1.5">
-            <span className="font-serif text-3xl font-bold text-navy-900">
-              {summary.avg_official_score !== null ? summary.avg_official_score.toFixed(1) : "—"}
-            </span>
-            <span className="text-xs text-muted">/ 100</span>
-          </div>
-          <div className="mt-3">
-            <span className="inline-flex items-center gap-1 rounded-md bg-lime-100 px-2 py-0.5 text-[11px] font-semibold text-lime-800">
-              <TrendingUp size={11} />
-              {summary.avg_official_score === null
-                ? "Menunggu Evaluasi"
-                : summary.avg_official_score >= 80
-                  ? "Baik · Kompeten"
-                  : summary.avg_official_score >= 70
-                    ? "Lulus Ambang Batas"
-                    : "Perlu Pembinaan"}
-            </span>
-          </div>
-        </div>
-
-        <div className="rounded-2xl border border-line bg-white p-5 shadow-sm">
-          <div className="flex items-start justify-between">
-            <p className="text-[10px] font-bold uppercase tracking-wider text-muted">
-              Deteksi DDI &amp; Alergi
-            </p>
-            <span className="grid h-8 w-8 place-items-center rounded-lg bg-sky-50 text-navy-800">
-              <ShieldCheck size={15} />
-            </span>
-          </div>
-          <div className="mt-2 flex items-baseline gap-1.5">
-            <span className="font-serif text-3xl font-bold text-navy-900">
-              {summary.avg_ddi_detection !== null ? `${Math.round(summary.avg_ddi_detection)}%` : "—"}
-            </span>
-            {summary.avg_ddi_detection !== null && (
-              <span className="text-xs font-medium text-emerald-700">
-                {summary.avg_ddi_detection >= 85 ? "Optimal" : "Perlu Perhatian"}
+        <div className="flex flex-col justify-between rounded-2xl border border-line bg-white p-5 shadow-sm">
+          <div>
+            <div className="flex items-start justify-between gap-2">
+              <p className="text-[10px] font-bold uppercase tracking-wider text-muted">
+                Rata-rata Nilai Resmi
+              </p>
+              <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-gold-100 text-amber-800">
+                <Award size={15} />
               </span>
-            )}
+            </div>
+            <div className="mt-2 flex items-baseline gap-1.5">
+              <span className="font-serif text-3xl font-bold tabular-nums text-navy-900">
+                {summary.avg_official_score !== null ? summary.avg_official_score.toFixed(1) : "—"}
+              </span>
+              <span className="text-xs text-muted">/ 100</span>
+            </div>
           </div>
-          <p className="mt-3 flex items-center gap-1 text-xs text-emerald-700">
-            <CheckCircle2 size={12} /> Target Fakultas min 85%
+          <p className="mt-3 text-xs text-muted">
+            {summary.avg_official_score !== null
+              ? "Rata-rata skor sesi terevaluasi"
+              : "Belum ada sesi terevaluasi"}
           </p>
         </div>
 
-        <div className="rounded-2xl border border-line bg-white p-5 shadow-sm">
-          <div className="flex items-start justify-between">
-            <p className="text-[10px] font-bold uppercase tracking-wider text-muted">
-              Rata-rata Durasi Sesi
-            </p>
-            <span className="grid h-8 w-8 place-items-center rounded-lg bg-sky-50 text-navy-800">
-              <Clock size={15} />
-            </span>
+        <div className="flex flex-col justify-between rounded-2xl border border-line bg-white p-5 shadow-sm">
+          <div>
+            <div className="flex items-start justify-between gap-2">
+              <p className="text-[10px] font-bold uppercase tracking-wider text-muted">
+                Deteksi DDI &amp; Alergi
+              </p>
+              <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-sky-50 text-navy-800">
+                <ShieldCheck size={15} />
+              </span>
+            </div>
+            <div className="mt-2 flex items-baseline gap-1.5">
+              <span className="font-serif text-3xl font-bold tabular-nums text-navy-900">
+                {summary.avg_ddi_detection !== null ? `${Math.round(summary.avg_ddi_detection)}%` : "—"}
+              </span>
+              {summary.avg_ddi_detection !== null && (
+                <span
+                  className={cn(
+                    "text-xs font-medium",
+                    summary.avg_ddi_detection >= 85 ? "text-emerald-700" : "text-amber-700",
+                  )}
+                >
+                  {summary.avg_ddi_detection >= 85 ? "Optimal" : "Perlu Perhatian"}
+                </span>
+              )}
+            </div>
           </div>
-          <div className="mt-2 flex items-baseline gap-1.5">
-            <span className="font-serif text-3xl font-bold text-navy-900">
-              {formatMmSs(summary.avg_duration_sec)}
-            </span>
-            <span className="text-xs text-muted">Menit</span>
+          <p className="mt-3 text-xs text-muted">Rata-rata deteksi interaksi &amp; alergi</p>
+        </div>
+
+        <div className="flex flex-col justify-between rounded-2xl border border-line bg-white p-5 shadow-sm">
+          <div>
+            <div className="flex items-start justify-between gap-2">
+              <p className="text-[10px] font-bold uppercase tracking-wider text-muted">
+                Rata-rata Durasi Sesi
+              </p>
+              <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-sky-50 text-navy-800">
+                <Clock size={15} />
+              </span>
+            </div>
+            <div className="mt-2 flex items-baseline gap-1.5">
+              <span className="font-serif text-3xl font-bold tabular-nums text-navy-900">
+                {formatMmSs(summary.avg_duration_sec)}
+              </span>
+              <span className="text-xs text-muted">Menit</span>
+            </div>
           </div>
           <p className="mt-3 text-xs text-muted">Rentang optimal konseling KIE</p>
         </div>

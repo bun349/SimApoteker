@@ -1,8 +1,100 @@
 import type { CaseMode } from "@/types/simulation";
 import type { EvaluationStatusEnum, PatientPersonaContext } from "@/types/session";
+import {
+  normalizePatientEmotion,
+  type ElevenLabsAlignment,
+  type PatientEmotion,
+} from "@/lib/avatarVisemes";
 
 const API_BASE =
   (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/+$/, "") || "";
+
+function normalizePersonaContext(raw: unknown): PatientPersonaContext {
+  const ctx = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+  const rawPatient = (
+    ctx.patient && typeof ctx.patient === "object" ? ctx.patient : {}
+  ) as Record<string, unknown>;
+  const rawBrief = (
+    (ctx.briefSummary ?? ctx.brief_summary) &&
+    typeof (ctx.briefSummary ?? ctx.brief_summary) === "object"
+      ? (ctx.briefSummary ?? ctx.brief_summary)
+      : {}
+  ) as Record<string, unknown>;
+
+  const asStr = (val: unknown, fallback = ""): string =>
+    typeof val === "string" ? val : fallback;
+  const asOptStr = (val: unknown): string | undefined =>
+    typeof val === "string" && val.trim() ? val : undefined;
+  const asStrArr = (val: unknown): string[] =>
+    Array.isArray(val) ? val.filter((x): x is string => typeof x === "string") : [];
+
+  return {
+    skenarioId: asStr(ctx.skenarioId ?? ctx.skenario_id),
+    kodeSkenario: asStr(ctx.kodeSkenario ?? ctx.kode_skenario),
+    versi: asStr(ctx.versi),
+    jenis: (asStr(ctx.jenis, "swamedikasi") as PatientPersonaContext["jenis"]),
+    judul: asStr(ctx.judul),
+    openingLine: asStr(ctx.openingLine ?? ctx.opening_line),
+    patient: {
+      nama: asStr(rawPatient.nama, "Pasien"),
+      kategoriUsia: asStr(rawPatient.kategoriUsia ?? rawPatient.kategori_usia, "Dewasa"),
+      jenisKelamin: asStr(rawPatient.jenisKelamin ?? rawPatient.jenis_kelamin, "Tidak disebutkan"),
+      peranKomunikasi: asOptStr(rawPatient.peranKomunikasi ?? rawPatient.peran_komunikasi),
+      gayaBicara: asOptStr(rawPatient.gayaBicara ?? rawPatient.gaya_bicara),
+      literasi: asOptStr(rawPatient.literasi),
+      kategoriKhusus: asStrArr(rawPatient.kategoriKhusus ?? rawPatient.kategori_khusus),
+      riwayatAlergi: asOptStr(rawPatient.riwayatAlergi ?? rawPatient.riwayat_alergi),
+      obatLainSuplemen: asStrArr(rawPatient.obatLainSuplemen ?? rawPatient.obat_lain_suplemen),
+      kondisiPenyerta: asOptStr(rawPatient.kondisiPenyerta ?? rawPatient.kondisi_penyerta),
+    },
+    briefSummary: {
+      statusResep: asOptStr(rawBrief.statusResep ?? rawBrief.status_resep),
+      unitLayanan: asOptStr(rawBrief.unitLayanan ?? rawBrief.unit_layanan),
+      obat: asStrArr(rawBrief.obat),
+      signa: asStrArr(rawBrief.signa),
+      jumlah: asStrArr(rawBrief.jumlah),
+    },
+    patientFacts:
+      (ctx.patientFacts ?? ctx.patient_facts) &&
+      typeof (ctx.patientFacts ?? ctx.patient_facts) === "object"
+        ? ((ctx.patientFacts ?? ctx.patient_facts) as Record<string, string>)
+        : undefined,
+    keyInfoTriggers: Array.isArray(ctx.keyInfoTriggers ?? ctx.key_info_triggers)
+      ? ((ctx.keyInfoTriggers ?? ctx.key_info_triggers) as PatientPersonaContext["keyInfoTriggers"])
+      : undefined,
+    cueTriggers: Array.isArray(ctx.cueTriggers ?? ctx.cue_triggers)
+      ? ((ctx.cueTriggers ?? ctx.cue_triggers) as PatientPersonaContext["cueTriggers"])
+      : undefined,
+    probeTriggers: Array.isArray(ctx.probeTriggers ?? ctx.probe_triggers)
+      ? ((ctx.probeTriggers ?? ctx.probe_triggers) as PatientPersonaContext["probeTriggers"])
+      : undefined,
+    glossary: Array.isArray(ctx.glossary)
+      ? (ctx.glossary as PatientPersonaContext["glossary"])
+      : undefined,
+  };
+}
+
+function normalizeAlignment(raw: unknown): ElevenLabsAlignment | null {
+  if (!raw || typeof raw !== "object") return null;
+  const candidate = raw as Record<string, unknown>;
+  const characters = Array.isArray(candidate.characters) ? candidate.characters : null;
+  const starts = Array.isArray(candidate.character_start_times_seconds)
+    ? candidate.character_start_times_seconds
+    : null;
+  const ends = Array.isArray(candidate.character_end_times_seconds)
+    ? candidate.character_end_times_seconds
+    : null;
+
+  if (!characters || !starts || !ends || characters.length === 0) {
+    return null;
+  }
+
+  return {
+    characters: characters.map((c) => String(c)),
+    character_start_times_seconds: starts.map((n) => Number(n)),
+    character_end_times_seconds: ends.map((n) => Number(n)),
+  };
+}
 
 export interface TurnHistoryPayload {
   role: "student" | "patient";
@@ -32,6 +124,10 @@ export interface StartSimulationApiResponse {
   isResumed?: boolean;
   durasiAktifDetik?: number;
   transcript?: ResumedTranscriptItem[];
+  audioBase64?: string | null;
+  audioMimeType?: string;
+  alignment?: ElevenLabsAlignment | null;
+  emotion?: PatientEmotion;
 }
 
 export interface SendTurnApiResponse {
@@ -44,6 +140,43 @@ export interface SendTurnApiResponse {
   replyText: string;
   studentTurnCount: number;
   createdAt: string;
+  audioBase64?: string | null;
+  audioMimeType?: string;
+  alignment?: ElevenLabsAlignment | null;
+  emotion?: PatientEmotion;
+}
+
+export interface SynthesizeSpeechApiResponse {
+  audioBase64: string | null;
+  audioMimeType: string;
+  alignment: ElevenLabsAlignment | null;
+  emotion: PatientEmotion;
+}
+
+export interface TurnVocalMetrics {
+  sumber_input?: string;
+  audio_valid?: boolean;
+  vad_engine?: string;
+  durasi_audio_detik?: number | null;
+  active_speech_sec?: number | null;
+  silence_sec?: number | null;
+  rasio_jeda_persen?: number | null;
+  jumlah_segmen_aktif?: number;
+  jumlah_suku_kata?: number;
+  laju_bicara_sps?: number | null;
+  wpm?: number | null;
+  mean_pitch_hz?: number | null;
+  mean_energy?: number | null;
+  kekuatan_db?: number | null;
+  rentang_waktu?: string;
+  [key: string]: unknown;
+}
+
+export interface TranscribeSpeechApiResponse {
+  transcript: string;
+  model: string;
+  statusAsrValid: boolean;
+  vocalMetrics: TurnVocalMetrics | null;
 }
 
 export interface FinishChecklistItem {
@@ -96,7 +229,7 @@ export async function startSimulationApi(params: {
     openingTurnId: data.opening_turn_id,
     openingKodeGiliran: data.opening_kode_giliran ?? "PSN-01",
     openingText: data.opening_text,
-    personaContext: data.persona_context,
+    personaContext: normalizePersonaContext(data.persona_context),
     createdAt: data.created_at,
     isResumed: Boolean(data.is_resumed ?? data.isResumed ?? false),
     durasiAktifDetik:
@@ -106,6 +239,10 @@ export async function startSimulationApi(params: {
           ? data.durasiAktifDetik
           : 0,
     transcript: Array.isArray(data.transcript) ? data.transcript : [],
+    audioBase64: typeof data.audio_base64 === "string" ? data.audio_base64 : null,
+    audioMimeType: typeof data.audio_mime_type === "string" ? data.audio_mime_type : "audio/mpeg",
+    alignment: normalizeAlignment(data.alignment),
+    emotion: normalizePatientEmotion(data.emotion) ?? undefined,
   };
 }
 
@@ -116,6 +253,7 @@ export async function sendSimulationTurnApi(params: {
   studentMessage: string;
   waktuMulaiDetik: number;
   statusAsrValid?: boolean;
+  vocalMetrics?: TurnVocalMetrics | null;
   history: TurnHistoryPayload[];
 }): Promise<SendTurnApiResponse> {
   const res = await fetch(`${API_BASE}/api/simulation/turn`, {
@@ -128,6 +266,7 @@ export async function sendSimulationTurnApi(params: {
       student_message: params.studentMessage,
       waktu_mulai_detik: params.waktuMulaiDetik,
       status_asr_valid: params.statusAsrValid ?? true,
+      vocal_metrics: params.vocalMetrics ?? null,
       history: params.history,
     }),
   });
@@ -148,6 +287,75 @@ export async function sendSimulationTurnApi(params: {
     replyText: data.reply_text,
     studentTurnCount: data.student_turn_count,
     createdAt: data.created_at,
+    audioBase64: typeof data.audio_base64 === "string" ? data.audio_base64 : null,
+    audioMimeType: typeof data.audio_mime_type === "string" ? data.audio_mime_type : "audio/mpeg",
+    alignment: normalizeAlignment(data.alignment),
+    emotion: normalizePatientEmotion(data.emotion) ?? undefined,
+  };
+}
+
+export async function synthesizePatientSpeechApi(params: {
+  text: string;
+  voiceId?: string;
+  jenisKelamin?: string;
+  modelId?: string;
+}): Promise<SynthesizeSpeechApiResponse> {
+  const res = await fetch(`${API_BASE}/api/simulation/tts`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      text: params.text,
+      voice_id: params.voiceId,
+      jenis_kelamin: params.jenisKelamin,
+      model_id: params.modelId,
+    }),
+  });
+
+  if (!res.ok) {
+    const err = await res.json().catch(() => null);
+    throw new Error(err?.detail || "Gagal mensintesis suara pasien.");
+  }
+
+  const data = await res.json();
+  return {
+    audioBase64: typeof data.audio_base64 === "string" ? data.audio_base64 : null,
+    audioMimeType: typeof data.audio_mime_type === "string" ? data.audio_mime_type : "audio/mpeg",
+    alignment: normalizeAlignment(data.alignment),
+    emotion: normalizePatientEmotion(data.emotion) ?? "neutral",
+  };
+}
+
+export async function transcribeStudentSpeechApi(params: {
+  audioBlob: Blob;
+  filename?: string;
+  contextHint?: string;
+}): Promise<TranscribeSpeechApiResponse> {
+  const formData = new FormData();
+  const safeName = params.filename || "rekaman.webm";
+  formData.append("file", params.audioBlob, safeName);
+  if (params.contextHint && params.contextHint.trim()) {
+    formData.append("context_hint", params.contextHint.trim());
+  }
+
+  const res = await fetch(`${API_BASE}/api/simulation/stt`, {
+    method: "POST",
+    body: formData,
+  });
+
+  if (!res.ok) {
+    const err = await res.json().catch(() => null);
+    throw new Error(err?.detail || "Gagal mentranskripsi rekaman suara.");
+  }
+
+  const data = await res.json();
+  return {
+    transcript: typeof data.transcript === "string" ? data.transcript : "",
+    model: typeof data.model === "string" ? data.model : "whisper-large-v3-turbo",
+    statusAsrValid: Boolean(data.status_asr_valid ?? Boolean(data.transcript)),
+    vocalMetrics:
+      data.vocal_metrics && typeof data.vocal_metrics === "object"
+        ? (data.vocal_metrics as TurnVocalMetrics)
+        : null,
   };
 }
 

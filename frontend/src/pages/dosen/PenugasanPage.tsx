@@ -6,17 +6,20 @@ import {
   CalendarClock,
   CheckCircle2,
   Loader2,
+  Lock,
   MoreVertical,
   Pencil,
   Plus,
   RotateCcw,
   Search,
+  Trash2,
   X,
 } from "lucide-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuthStore } from "@/store/authStore";
 import {
   createTugas,
+  deleteTugas,
   fetchDaftarTugas,
   fetchKelasDosen,
   fetchSkenarioPraktikum,
@@ -27,7 +30,7 @@ import {
 } from "@/api/penugasan";
 import { cn } from "@/lib/utils";
 
-type StatusTab = "semua" | "Aktif" | "Selesai";
+type StatusTab = "semua" | "Aktif" | "Selesai" | "Diarsipkan";
 
 function formatShortDateTime(iso: string): string {
   const d = new Date(iso);
@@ -84,6 +87,10 @@ export default function PenugasanPage() {
   const [editingTask, setEditingTask] = useState<TugasPraktikum | null>(null);
   const [editDeadlineVal, setEditDeadlineVal] = useState("");
   const [editError, setEditError] = useState<string | null>(null);
+
+  // Modal konfirmasi hapus tugas
+  const [deletingTask, setDeletingTask] = useState<TugasPraktikum | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
 
   // Tutup dropdown aksi (⋮) saat klik di luar atau tekan Escape
   useEffect(() => {
@@ -167,9 +174,27 @@ export default function PenugasanPage() {
     },
   });
 
+  const mutDelete = useMutation({
+    mutationFn: async (id: string) => {
+      await deleteTugas(id);
+    },
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["penugasan"] });
+      setDeletingTask(null);
+      setDeleteError(null);
+    },
+    onError: (err: unknown) => {
+      setDeleteError(err instanceof Error ? err.message : "Gagal menghapus tugas praktikum.");
+    },
+  });
+
   const allTasks = qTugas.data ?? [];
   const visibleTasks = useMemo(
     () => allTasks.filter((t) => t.status !== "Diarsipkan"),
+    [allTasks],
+  );
+  const archivedTasks = useMemo(
+    () => allTasks.filter((t) => t.status === "Diarsipkan"),
     [allTasks],
   );
 
@@ -181,25 +206,32 @@ export default function PenugasanPage() {
       (sum, t) => sum + (t.progress.perluDitinjau > 0 ? t.progress.perluDitinjau : 0),
       0,
     );
-    return { semua: visibleTasks.length, aktif, selesai, perluDitinjau };
-  }, [visibleTasks]);
+    return {
+      semua: visibleTasks.length,
+      aktif,
+      selesai,
+      diarsipkan: archivedTasks.length,
+      perluDitinjau,
+    };
+  }, [visibleTasks, archivedTasks]);
 
   const classOptions = useMemo(() => {
     const map = new Map<string, string>();
     for (const k of qKelas.data ?? []) {
       map.set(k.id, k.nama_kelas);
     }
-    for (const t of visibleTasks) {
+    for (const t of allTasks) {
       if (t.kelas?.id && !map.has(t.kelas.id)) {
         map.set(t.kelas.id, t.kelas.nama_kelas);
       }
     }
     return Array.from(map.entries()).map(([id, nama_kelas]) => ({ id, nama_kelas }));
-  }, [qKelas.data, visibleTasks]);
+  }, [qKelas.data, allTasks]);
 
   const filteredTasks = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return visibleTasks.filter((t) => {
+    const baseList = statusTab === "Diarsipkan" ? archivedTasks : visibleTasks;
+    return baseList.filter((t) => {
       if (statusTab !== "semua" && t.status !== statusTab) return false;
       if (kelasFilter !== "semua" && t.id_kelas !== kelasFilter) return false;
       if (q) {
@@ -216,14 +248,15 @@ export default function PenugasanPage() {
       }
       return true;
     });
-  }, [visibleTasks, statusTab, kelasFilter, search]);
+  }, [visibleTasks, archivedTasks, statusTab, kelasFilter, search]);
 
-  // Kelompokkan daftar berdasarkan status (Aktif terlebih dahulu, lalu Selesai)
+  // Kelompokkan daftar berdasarkan status
   const groupedSections = useMemo(() => {
     const aktifList = filteredTasks.filter((t) => t.status === "Aktif");
     const selesaiList = filteredTasks.filter((t) => t.status === "Selesai");
+    const arsipList = filteredTasks.filter((t) => t.status === "Diarsipkan");
     const groups: Array<{
-      key: "Aktif" | "Selesai";
+      key: "Aktif" | "Selesai" | "Diarsipkan";
       label: string;
       dotCls: string;
       items: TugasPraktikum[];
@@ -243,6 +276,14 @@ export default function PenugasanPage() {
         label: `Selesai · ${selesaiList.length}`,
         dotCls: "bg-slate-400",
         items: selesaiList,
+      });
+    }
+    if (arsipList.length > 0) {
+      groups.push({
+        key: "Diarsipkan",
+        label: `Diarsipkan · ${arsipList.length}`,
+        dotCls: "bg-amber-400",
+        items: arsipList,
       });
     }
     return groups;
@@ -332,6 +373,7 @@ export default function PenugasanPage() {
               { id: "semua", label: "Semua", count: counts.semua },
               { id: "Aktif", label: "Aktif", count: counts.aktif },
               { id: "Selesai", label: "Selesai", count: counts.selesai },
+              { id: "Diarsipkan", label: "Diarsipkan", count: counts.diarsipkan },
             ] as const
           ).map((tab) => {
             const active = statusTab === tab.id;
@@ -417,14 +459,20 @@ export default function PenugasanPage() {
         ) : groupedSections.length === 0 ? (
           <div className="px-6 py-12 text-center">
             <p className="text-sm font-semibold text-ink">
-              {visibleTasks.length === 0
-                ? "Belum ada tugas praktikum yang dibagikan."
-                : "Tidak ada tugas yang cocok dengan filter."}
+              {statusTab === "Diarsipkan"
+                ? archivedTasks.length === 0
+                  ? "Belum ada tugas praktikum yang diarsipkan."
+                  : "Tidak ada tugas arsip yang cocok dengan filter."
+                : visibleTasks.length === 0
+                  ? "Belum ada tugas praktikum yang dibagikan."
+                  : "Tidak ada tugas yang cocok dengan filter."}
             </p>
             <p className="mt-1 text-xs text-muted">
-              {visibleTasks.length === 0
-                ? "Klik + Buat Tugas Baru untuk menjadwalkan skenario ke kelas."
-                : "Ubah pencarian atau pilihan filter untuk melihat tugas lainnya."}
+              {statusTab === "Diarsipkan"
+                ? "Tugas yang Anda arsipkan akan tampil di tab ini dan dapat dipulihkan atau dihapus kapan saja."
+                : visibleTasks.length === 0
+                  ? "Klik + Buat Tugas Baru untuk menjadwalkan skenario ke kelas."
+                  : "Ubah pencarian atau pilihan filter untuk melihat tugas lainnya."}
             </p>
           </div>
         ) : (
@@ -441,9 +489,11 @@ export default function PenugasanPage() {
                 <div className="divide-y divide-line">
                   {group.items.map((t) => {
                     const isActive = t.status === "Aktif";
+                    const isScenarioArchived = t.skenario.status_rilis === "arsip";
                     const isPastDeadline =
                       isActive && new Date(t.deadline).getTime() < Date.now();
                     const needsReview = t.progress.perluDitinjau > 0;
+                    const hasSubmissions = t.progress.totalSesi > 0 || t.progress.selesai > 0;
                     const pct =
                       t.progress.totalMahasiswa > 0
                         ? Math.min(
@@ -554,7 +604,47 @@ export default function PenugasanPage() {
                                   Edit Deadline
                                 </button>
 
-                                {isActive ? (
+                                {t.status === "Diarsipkan" ? (
+                                  isScenarioArchived ? (
+                                    <div
+                                      title="Pulihkan skenario ini dari Bank Kasus terlebih dahulu jika ingin mengaktifkan penugasannya kembali."
+                                      className="flex w-full cursor-not-allowed items-start gap-2 rounded-lg px-3 py-2 text-xs text-muted/80"
+                                    >
+                                      <Lock size={13} className="mt-0.5 shrink-0" />
+                                      <div className="leading-tight">
+                                        <p className="font-medium">Pulihkan ke Aktif</p>
+                                        <p className="mt-0.5 text-[10px]">
+                                          Pulihkan skenario di Bank Kasus dulu
+                                        </p>
+                                      </div>
+                                    </div>
+                                  ) : (
+                                    <>
+                                      <button
+                                        type="button"
+                                        disabled={mutStatus.isPending}
+                                        onClick={() =>
+                                          mutStatus.mutate({ id: t.id, status: "Aktif" })
+                                        }
+                                        className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-xs font-medium text-ink hover:bg-slate-50"
+                                      >
+                                        <RotateCcw size={13} className="text-olive-600" />
+                                        Pulihkan ke Aktif
+                                      </button>
+                                      <button
+                                        type="button"
+                                        disabled={mutStatus.isPending}
+                                        onClick={() =>
+                                          mutStatus.mutate({ id: t.id, status: "Selesai" })
+                                        }
+                                        className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-xs font-medium text-ink hover:bg-slate-50"
+                                      >
+                                        <CheckCircle2 size={13} className="text-muted" />
+                                        Pindah ke Selesai
+                                      </button>
+                                    </>
+                                  )
+                                ) : isActive ? (
                                   <button
                                     type="button"
                                     disabled={mutStatus.isPending}
@@ -582,17 +672,47 @@ export default function PenugasanPage() {
 
                                 <div className="my-1 border-t border-line" />
 
-                                <button
-                                  type="button"
-                                  disabled={mutStatus.isPending}
-                                  onClick={() =>
-                                    mutStatus.mutate({ id: t.id, status: "Diarsipkan" })
-                                  }
-                                  className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-xs font-medium text-red-700 hover:bg-red-50"
-                                >
-                                  <Archive size={13} />
-                                  Arsipkan Tugas
-                                </button>
+                                {t.status !== "Diarsipkan" && (
+                                  <button
+                                    type="button"
+                                    disabled={mutStatus.isPending}
+                                    onClick={() =>
+                                      mutStatus.mutate({ id: t.id, status: "Diarsipkan" })
+                                    }
+                                    className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-xs font-medium text-amber-800 hover:bg-amber-50"
+                                  >
+                                    <Archive size={13} />
+                                    Arsipkan Tugas
+                                  </button>
+                                )}
+
+                                {hasSubmissions ? (
+                                  <div
+                                    title="Tugas sudah memiliki sesi/riwayat nilai mahasiswa sehingga tidak dapat dihapus permanen. Gunakan Arsipkan Tugas."
+                                    className="flex w-full cursor-not-allowed items-start gap-2 rounded-lg px-3 py-2 text-xs text-muted/80"
+                                  >
+                                    <Lock size={13} className="mt-0.5 shrink-0" />
+                                    <div className="leading-tight">
+                                      <p className="font-medium">Hapus Permanen</p>
+                                      <p className="mt-0.5 text-[10px]">
+                                        Terkunci ({t.progress.totalSesi} sesi mahasiswa)
+                                      </p>
+                                    </div>
+                                  </div>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setOpenMenuId(null);
+                                      setDeleteError(null);
+                                      setDeletingTask(t);
+                                    }}
+                                    className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-xs font-medium text-red-700 hover:bg-red-50"
+                                  >
+                                    <Trash2 size={13} />
+                                    Hapus Permanen
+                                  </button>
+                                )}
                               </div>
                             )}
                           </div>
@@ -805,6 +925,81 @@ export default function PenugasanPage() {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL KONFIRMASI HAPUS TUGAS */}
+      {deletingTask && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="delete-tugas-title"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-navy-900/40 p-4 backdrop-blur-[1px]"
+        >
+          <div className="w-full max-w-md rounded-2xl border border-line bg-white p-6 shadow-xl">
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <span className="grid h-9 w-9 place-items-center rounded-lg bg-red-50 text-red-700">
+                  <Trash2 size={18} />
+                </span>
+                <div>
+                  <h3 id="delete-tugas-title" className="text-base font-bold text-navy-900">
+                    Hapus Tugas Praktikum?
+                  </h3>
+                  <p className="text-xs text-muted">
+                    Tindakan ini tidak dapat dibatalkan.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setDeletingTask(null)}
+                className="rounded-lg p-1 text-muted hover:bg-slate-100 hover:text-ink"
+                aria-label="Tutup modal"
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            <div className="mt-4 rounded-xl border border-line bg-cream/70 px-4 py-3 text-xs">
+              <p className="font-bold text-ink">{deletingTask.skenario.judul}</p>
+              <p className="mt-0.5 text-muted">
+                {deletingTask.skenario.kode_skenario} · v{deletingTask.skenario.versi} ·{" "}
+                {deletingTask.kelas.nama_kelas}
+              </p>
+            </div>
+
+            <p className="mt-3 text-xs leading-relaxed text-muted">
+              Belum ada mahasiswa yang memulai simulasi pada tugas ini, sehingga penugasan dapat
+              dihapus secara bersih dari database.
+            </p>
+
+            {deleteError && (
+              <div className="mt-3 rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs text-red-700">
+                {deleteError}
+              </div>
+            )}
+
+            <div className="mt-5 flex justify-end gap-2.5 border-t border-line pt-4">
+              <button
+                type="button"
+                disabled={mutDelete.isPending}
+                onClick={() => setDeletingTask(null)}
+                className="rounded-xl border border-line px-4 py-2 text-xs font-semibold text-muted hover:bg-slate-50"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                disabled={mutDelete.isPending}
+                onClick={() => mutDelete.mutate(deletingTask.id)}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-red-600 px-5 py-2 text-xs font-semibold text-white transition hover:bg-red-700 disabled:opacity-50"
+              >
+                {mutDelete.isPending && <Loader2 size={13} className="animate-spin" />}
+                {mutDelete.isPending ? "Menghapus..." : "Hapus Permanen"}
+              </button>
+            </div>
           </div>
         </div>
       )}

@@ -5,6 +5,7 @@ from pydantic import BaseModel, Field
 
 from app.models.schemas import EvaluationRequest
 from app.repositories.evaluation_repo import SupabaseEvaluationRepository
+from app.services.evaluation.dokumentasi_engine import evaluate_documentation_hybrid
 from app.services.evaluation.konten_klinis import proses_evaluasi_konten
 from app.services.evaluation.scoring_engine import (
     _has_meaningful_json,
@@ -216,12 +217,16 @@ async def get_student_history_endpoint(
 
         official_scores: list[float] = []
         ddi_scores: list[float] = []
+        doc_scores: list[float] = []
         durations: list[int] = []
 
         for x in completed_items:
             dur = int(x.get("durasi_aktif_detik") or 0)
             if dur > 0:
                 durations.append(dur)
+            dscore = x.get("dokumentasi_score")
+            if isinstance(dscore, (int, float)):
+                doc_scores.append(float(dscore))
             rapor = x.get("rapor")
             if isinstance(rapor, dict):
                 score = rapor.get("nilai_resmi_akhir")
@@ -247,6 +252,11 @@ async def get_student_history_endpoint(
         else:
             avg_ddi = None
 
+        avg_dokumentasi = (
+            round(sum(doc_scores) / len(doc_scores), 1)
+            if doc_scores
+            else None
+        )
         avg_duration_sec = int(round(sum(durations) / len(durations))) if durations else 0
 
         return {
@@ -257,6 +267,7 @@ async def get_student_history_endpoint(
                 "praktikum_count": praktikum_count,
                 "avg_official_score": avg_official,
                 "avg_ddi_detection": avg_ddi,
+                "avg_dokumentasi": avg_dokumentasi,
                 "avg_duration_sec": avg_duration_sec,
             },
             "items": items,
@@ -379,3 +390,191 @@ async def put_dosen_rapor_review_endpoint(
     repo: SupabaseEvaluationRepository = Depends(get_evaluation_repo),
 ) -> dict[str, Any]:
     return await _handle_dosen_review_save(session_id, body, repo)
+
+
+# =========================================================================
+# PENILAIAN DOKUMENTASI KEFARMASIAN (TERPISAH DARI RAPOR KIE LISAN)
+# =========================================================================
+async def _resolve_documentation_eval(
+    *,
+    session_id: str,
+    auto_evaluate: bool,
+    force: bool,
+    repo: SupabaseEvaluationRepository,
+) -> dict[str, Any]:
+    bundle = await repo.get_session_bundle(session_id)
+    if not bundle:
+        raise LookupError("Sesi simulasi tidak ditemukan.")
+
+    documentation = bundle.get("documentation")
+    existing_eval, reviewer = await repo.get_documentation_evaluation(session_id)
+
+    # Jika belum diisi mahasiswa, langsung kembalikan status belum_diisi
+    if not documentation:
+        empty_eval = await evaluate_documentation_hybrid(
+            session=bundle["session"],
+            scenario=bundle.get("scenario") or {},
+            transcript_rows=bundle.get("transcript") or [],
+            documentation=None,
+            existing_eval=None,
+        )
+        return {
+            "session_id": session_id,
+            "exists": False,
+            "persisted": True,
+            "documentation": None,
+            "evaluation": empty_eval,
+            "reviewer": None,
+            "scenario": _build_safe_scenario_summary(bundle.get("scenario")),
+        }
+
+    # Jika sudah dievaluasi & bukan force & bukan belum_diisi, kembalikan yang tersimpan
+    if (
+        existing_eval
+        and not force
+        and str(existing_eval.get("status_penilaian") or "") != "belum_diisi"
+    ):
+        return {
+            "session_id": session_id,
+            "exists": True,
+            "persisted": True,
+            "documentation": documentation,
+            "evaluation": existing_eval,
+            "reviewer": reviewer,
+            "scenario": _build_safe_scenario_summary(bundle.get("scenario")),
+        }
+
+    if not auto_evaluate and not force:
+        return {
+            "session_id": session_id,
+            "exists": True,
+            "persisted": existing_eval is not None,
+            "documentation": documentation,
+            "evaluation": existing_eval,
+            "reviewer": reviewer,
+            "scenario": _build_safe_scenario_summary(bundle.get("scenario")),
+        }
+
+    computed = await evaluate_documentation_hybrid(
+        session=bundle["session"],
+        scenario=bundle.get("scenario") or {},
+        transcript_rows=bundle.get("transcript") or [],
+        documentation=documentation,
+        existing_eval=existing_eval,
+    )
+    saved, persisted = await repo.upsert_documentation_evaluation(
+        session_id=session_id,
+        payload=computed,
+    )
+    return {
+        "session_id": session_id,
+        "exists": True,
+        "persisted": persisted,
+        "documentation": documentation,
+        "evaluation": saved,
+        "reviewer": reviewer,
+        "scenario": _build_safe_scenario_summary(bundle.get("scenario")),
+    }
+
+
+@router.get("/dokumentasi/{session_id}", status_code=status.HTTP_200_OK)
+async def get_documentation_evaluation_endpoint(
+    session_id: str,
+    auto_evaluate: bool = Query(default=True),
+    force: bool = Query(default=False),
+    repo: SupabaseEvaluationRepository = Depends(get_evaluation_repo),
+) -> dict[str, Any]:
+    try:
+        return await _resolve_documentation_eval(
+            session_id=session_id,
+            auto_evaluate=auto_evaluate,
+            force=force,
+            repo=repo,
+        )
+    except LookupError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(exc),
+        ) from exc
+    except Exception as exc:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Gagal memuat penilaian dokumentasi ({type(exc).__name__}): {exc}",
+        ) from exc
+
+
+@router.post("/dokumentasi/{session_id}", status_code=status.HTTP_200_OK)
+async def evaluate_documentation_endpoint(
+    session_id: str,
+    force: bool = Query(default=True),
+    repo: SupabaseEvaluationRepository = Depends(get_evaluation_repo),
+) -> dict[str, Any]:
+    try:
+        return await _resolve_documentation_eval(
+            session_id=session_id,
+            auto_evaluate=True,
+            force=force,
+            repo=repo,
+        )
+    except LookupError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(exc),
+        ) from exc
+    except Exception as exc:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Gagal mengevaluasi dokumentasi ({type(exc).__name__}): {exc}",
+        ) from exc
+
+
+class DosenDocReviewSubmitBody(BaseModel):
+    id_dosen: str = Field(..., min_length=1)
+    skor_kelengkapan_dosen: float | None = Field(default=None, ge=0, le=100)
+    skor_akurasi_dosen: float | None = Field(default=None, ge=0, le=100)
+    skor_konsistensi_dosen: float | None = Field(default=None, ge=0, le=100)
+    nilai_resmi_dokumentasi: int = Field(..., ge=0, le=100)
+    catatan_override_butir: list[dict[str, Any]] | None = None
+    komentar_dosen_dokumentasi: str | None = None
+    alasan_perubahan: str | None = None
+
+
+@router.put("/dosen/dokumentasi/{session_id}/review", status_code=status.HTTP_200_OK)
+async def put_dosen_documentation_review_endpoint(
+    session_id: str,
+    body: DosenDocReviewSubmitBody,
+    repo: SupabaseEvaluationRepository = Depends(get_evaluation_repo),
+) -> dict[str, Any]:
+    try:
+        updated = await repo.submit_dosen_documentation_review(
+            session_id=session_id,
+            id_dosen=body.id_dosen,
+            skor_kelengkapan_dosen=body.skor_kelengkapan_dosen,
+            skor_akurasi_dosen=body.skor_akurasi_dosen,
+            skor_konsistensi_dosen=body.skor_konsistensi_dosen,
+            nilai_resmi_dokumentasi=body.nilai_resmi_dokumentasi,
+            catatan_override_butir=body.catatan_override_butir,
+            komentar_dosen_dokumentasi=body.komentar_dosen_dokumentasi,
+            alasan_perubahan=body.alasan_perubahan,
+        )
+        _, reviewer = await repo.get_documentation_evaluation(session_id)
+        return {
+            "session_id": session_id,
+            "evaluation": updated,
+            "reviewer": reviewer,
+        }
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(exc),
+        ) from exc
+    except LookupError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(exc),
+        ) from exc
+    except Exception as exc:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Gagal menyimpan tinjauan dokumentasi dosen ({type(exc).__name__}): {exc}",
+        ) from exc

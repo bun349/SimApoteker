@@ -2,6 +2,7 @@ import { supabase } from "@/lib/supabase";
 import { fetchStudentHistoryApi } from "@/api/evaluation";
 import type {
   CaseCategory,
+  CaseMode,
   DashboardData,
   EvaluationStatus,
   PatientCase,
@@ -15,6 +16,7 @@ interface ScenarioRow {
   versi?: string | null;
   judul?: string | null;
   jenis?: string | null;
+  status_rilis?: string | null;
   mode_rilis?: string[] | null;
   profil_pasien?: Record<string, unknown> | null;
   fokus_kie?: string | null;
@@ -131,7 +133,7 @@ export async function fetchDashboard(): Promise<DashboardData> {
     .select(
       "id, kode_skenario, versi, judul, jenis, mode_rilis, profil_pasien, fokus_kie, instruksi_tugas, data_klinis_khusus, created_at",
     )
-    .eq("status_rilis", "diterbitkan")
+    .eq("status_rilis", "rilis")
     .contains("mode_rilis", ["mandiri"])
     .order("created_at", { ascending: false });
 
@@ -146,7 +148,7 @@ export async function fetchDashboard(): Promise<DashboardData> {
       deadline,
       status,
       skenario:skenario_praktikum (
-        id, kode_skenario, versi, judul, jenis, mode_rilis, profil_pasien, fokus_kie, instruksi_tugas, data_klinis_khusus
+        id, kode_skenario, versi, judul, jenis, status_rilis, mode_rilis, profil_pasien, fokus_kie, instruksi_tugas, data_klinis_khusus
       )
     `)
     .eq("status", "Aktif")
@@ -159,32 +161,77 @@ export async function fetchDashboard(): Promise<DashboardData> {
   const { data: tugasRaw, error: tugasErr } = await tugasQuery;
   if (tugasErr) throw tugasErr;
 
-  // 5. Ambil status selesai praktikum dari sesi_simulasi (langsung Supabase)
-  const { data: completedPracticumRaw, error: completedPracticumErr } = await supabase
-    .from("sesi_simulasi")
-    .select("id_skenario, status_evaluasi")
-    .eq("id_mahasiswa", profil.id)
-    .eq("mode", "praktikum")
-    .in("status_evaluasi", [...PRACTICUM_COMPLETED_STATUSES]);
+  // 5. Ambil status selesai praktikum & sesi berjalan (mandiri/praktikum) dari sesi_simulasi
+  const [completedPracticumRes, activeSessionsRes] = await Promise.all([
+    supabase
+      .from("sesi_simulasi")
+      .select("id_skenario, status_evaluasi")
+      .eq("id_mahasiswa", profil.id)
+      .eq("mode", "praktikum")
+      .in("status_evaluasi", [...PRACTICUM_COMPLETED_STATUSES]),
+    supabase
+      .from("sesi_simulasi")
+      .select("id_skenario, mode, waktu_mulai")
+      .eq("id_mahasiswa", profil.id)
+      .eq("status_evaluasi", "berjalan")
+      .order("waktu_mulai", { ascending: false }),
+  ]);
 
-  if (completedPracticumErr) {
-    console.warn("Gagal memeriksa status selesai praktikum via Supabase:", completedPracticumErr);
+  if (completedPracticumRes.error) {
+    console.warn("Gagal memeriksa status selesai praktikum via Supabase:", completedPracticumRes.error);
+  }
+  if (activeSessionsRes.error) {
+    console.warn("Gagal memeriksa sesi berjalan via Supabase:", activeSessionsRes.error);
   }
 
   const completedPracticumSet = new Set<string>(
-    ((completedPracticumRaw as Array<{ id_skenario?: string | null }> | null) || [])
+    ((completedPracticumRes.data as Array<{ id_skenario?: string | null }> | null) || [])
       .map((row) => row.id_skenario)
       .filter((id): id is string => typeof id === "string" && id.length > 0),
   );
+
+  // Peta sesi berjalan per mode: id_skenario -> timestamp mulai terbaru
+  const activeMandiriStartedAt = new Map<string, number>();
+  const activePraktikumStartedAt = new Map<string, number>();
+  const registerRunning = (modeVal: unknown, skenId: unknown, waktuMulai: unknown) => {
+    if (typeof skenId !== "string" || !skenId) return;
+    const ts = typeof waktuMulai === "string" ? new Date(waktuMulai).getTime() : 0;
+    const safeTs = Number.isFinite(ts) ? ts : 0;
+    if (modeVal === "praktikum") {
+      if (!activePraktikumStartedAt.has(skenId) || safeTs > activePraktikumStartedAt.get(skenId)!) {
+        activePraktikumStartedAt.set(skenId, safeTs);
+      }
+    } else if (modeVal === "mandiri") {
+      if (!activeMandiriStartedAt.has(skenId) || safeTs > activeMandiriStartedAt.get(skenId)!) {
+        activeMandiriStartedAt.set(skenId, safeTs);
+      }
+    }
+  };
+
+  for (const row of (activeSessionsRes.data as Array<{
+    id_skenario?: string | null;
+    mode?: string | null;
+    waktu_mulai?: string | null;
+  }> | null) || []) {
+    registerRunning(row.mode, row.id_skenario, row.waktu_mulai);
+  }
 
   // 6. Ambil Riwayat Sesi & Ringkasan Nilai (Backend API + fallback otomatis Supabase)
   let history: SimulationHistory[] = [];
   let historyTotal = 0;
   let totalSessions = 0;
   let avgPact = 0;
+  let avgKontenKlinis: number | null = null;
+  let avgDokumentasi: number | null = null;
 
   try {
     const histRes = await fetchStudentHistoryApi(profil.id);
+    // Gabungkan sesi berjalan dari backend history (kebal kendala RLS)
+    for (const it of histRes.items) {
+      if (it.status_evaluasi === "berjalan") {
+        registerRunning(it.mode, it.id_skenario, it.waktu_mulai);
+      }
+    }
     const finished = histRes.items.filter((it) => it.status_evaluasi !== "berjalan");
 
     // Gabungkan juga status selesai praktikum dari hasil history agar kebal kendala RLS
@@ -206,8 +253,48 @@ export async function fetchDashboard(): Promise<DashboardData> {
       .filter((v): v is number => typeof v === "number");
     if (komScores.length > 0) {
       avgPact = Number((komScores.reduce((a, b) => a + b, 0) / komScores.length).toFixed(1));
-    } else if (typeof histRes.summary.avg_official_score === "number") {
-      avgPact = histRes.summary.avg_official_score;
+    }
+
+    const kontenScores = finished
+      .map((it) => it.rapor?.skor_konten_tampil)
+      .filter((v): v is number => typeof v === "number");
+    if (kontenScores.length > 0) {
+      avgKontenKlinis = Number(
+        (kontenScores.reduce((a, b) => a + b, 0) / kontenScores.length).toFixed(1),
+      );
+    }
+
+    const docScoresFromApi = finished
+      .map((it) => it.dokumentasi_score)
+      .filter((v): v is number => typeof v === "number");
+    if (docScoresFromApi.length > 0) {
+      avgDokumentasi = Number(
+        (docScoresFromApi.reduce((a, b) => a + b, 0) / docScoresFromApi.length).toFixed(1),
+      );
+    } else if (typeof histRes.summary.avg_dokumentasi === "number") {
+      avgDokumentasi = histRes.summary.avg_dokumentasi;
+    } else if (finished.length > 0) {
+      // Fallback langsung ke tabel penilaian_dokumentasi via Supabase
+      try {
+        const finishedIds = finished.map((it) => it.id);
+        const { data: docEvalRows } = await supabase
+          .from("penilaian_dokumentasi")
+          .select("nilai_resmi_dokumentasi, skor_dokumentasi_tampil")
+          .in("id_sesi", finishedIds);
+        const docScores = ((docEvalRows || []) as Array<Record<string, unknown>>)
+          .map((r) => {
+            const val = r.nilai_resmi_dokumentasi ?? r.skor_dokumentasi_tampil;
+            return typeof val === "number" ? val : null;
+          })
+          .filter((v): v is number => v !== null);
+        if (docScores.length > 0) {
+          avgDokumentasi = Number(
+            (docScores.reduce((a, b) => a + b, 0) / docScores.length).toFixed(1),
+          );
+        }
+      } catch {
+        // Abaikan jika tabel penilaian_dokumentasi belum tersedia
+      }
     }
 
     const mapStatus = (s: string, penanda: string[]): EvaluationStatus => {
@@ -247,41 +334,84 @@ export async function fetchDashboard(): Promise<DashboardData> {
     console.warn("Riwayat dasbor gagal dimuat:", err);
   }
 
-  // Mapping kartu kasus Mandiri & Praktikum
-  const casesMandiri: PatientCase[] = ((mandiriRaw as ScenarioRow[] | null) || []).map((r) => {
-    const kasusText = extractKasus(r);
-    return {
-      id: r.id,
-      category: normalizeCategory(r.jenis),
-      modes: ["mandiri"],
-      estimatedMinutes: "~10 - 15 Menit",
-      patientName: extractNama(r.profil_pasien),
-      patientMeta: extractMeta(r.profil_pasien),
-      diagnosis: kasusText,
-      focus: cleanStr(r.fokus_kie) || cleanStr(r.instruksi_tugas) || "Latihan KIE Mandiri",
-    };
-  });
+  // Mapping & pengurutan kartu kasus Mandiri:
+  // Utamakan yang sedang berjalan sesinya, setelah itu berdasarkan kebaruan skenario (created_at desc)
+  const mandiriRows = (mandiriRaw as Array<ScenarioRow & { created_at?: string | null }> | null) || [];
+  const casesMandiri: PatientCase[] = mandiriRows
+    .map((r) => {
+      const kasusText = extractKasus(r);
+      const hasActiveSession = activeMandiriStartedAt.has(r.id);
+      const createdTs = r.created_at ? new Date(r.created_at).getTime() : 0;
+      return {
+        item: {
+          id: r.id,
+          category: normalizeCategory(r.jenis),
+          modes: ["mandiri"] as CaseMode[],
+          estimatedMinutes: "~10 - 15 Menit",
+          patientName: extractNama(r.profil_pasien),
+          patientMeta: extractMeta(r.profil_pasien),
+          diagnosis: kasusText,
+          focus: cleanStr(r.fokus_kie) || cleanStr(r.instruksi_tugas) || "Latihan KIE Mandiri",
+          hasActiveSession,
+        } satisfies PatientCase,
+        activeTs: activeMandiriStartedAt.get(r.id) ?? -1,
+        createdTs: Number.isFinite(createdTs) ? createdTs : 0,
+      };
+    })
+    .sort((a, b) => {
+      if (a.item.hasActiveSession !== b.item.hasActiveSession) {
+        return a.item.hasActiveSession ? -1 : 1;
+      }
+      if (a.item.hasActiveSession && b.item.hasActiveSession && a.activeTs !== b.activeTs) {
+        return b.activeTs - a.activeTs;
+      }
+      return b.createdTs - a.createdTs;
+    })
+    .map((x) => x.item);
 
+  // Mapping & pengurutan kartu kasus Praktikum:
+  // Utamakan tenggat (deadline terdekat), setelah itu sesi yang sedang berjalan
   const casesPraktikum: PatientCase[] = ((tugasRaw as TugasPraktikumRow[] | null) || [])
     .map((t) => {
       const s = Array.isArray(t.skenario) ? t.skenario[0] : t.skenario;
       if (!s?.id) return null;
+      // Skenario yang sudah diarsipkan/draft tidak muncul di daftar tugas aktif mahasiswa
+      const stRilis = String(s.status_rilis || "rilis").toLowerCase();
+      if (stRilis !== "rilis") return null;
       const kasusText = extractKasus(s);
+      const isCompleted = completedPracticumSet.has(s.id);
+      const hasActiveSession = !isCompleted && activePraktikumStartedAt.has(s.id);
+      const deadlineTs = t.deadline ? new Date(t.deadline).getTime() : Number.POSITIVE_INFINITY;
       return {
-        id: s.id,
-        tugasId: t.id,
-        category: normalizeCategory(s.jenis),
-        modes: ["praktikum"],
-        estimatedMinutes: "~15 - 20 Menit",
-        patientName: extractNama(s.profil_pasien),
-        patientMeta: extractMeta(s.profil_pasien),
-        diagnosis: kasusText,
-        focus: cleanStr(s.fokus_kie) || cleanStr(s.instruksi_tugas) || "Ujian Praktikum KIE",
-        deadline: t.deadline ?? undefined,
-        isPracticumCompleted: completedPracticumSet.has(s.id),
-      } as PatientCase;
+        item: {
+          id: s.id,
+          tugasId: t.id,
+          category: normalizeCategory(s.jenis),
+          modes: ["praktikum"] as CaseMode[],
+          estimatedMinutes: "~15 - 20 Menit",
+          patientName: extractNama(s.profil_pasien),
+          patientMeta: extractMeta(s.profil_pasien),
+          diagnosis: kasusText,
+          focus: cleanStr(s.fokus_kie) || cleanStr(s.instruksi_tugas) || "Ujian Praktikum KIE",
+          deadline: t.deadline ?? undefined,
+          isPracticumCompleted: isCompleted,
+          hasActiveSession,
+        } satisfies PatientCase,
+        deadlineTs: Number.isFinite(deadlineTs) ? deadlineTs : Number.POSITIVE_INFINITY,
+        activeTs: activePraktikumStartedAt.get(s.id) ?? -1,
+      };
     })
-    .filter((item): item is PatientCase => item !== null);
+    .filter((entry): entry is NonNullable<typeof entry> => entry !== null)
+    .sort((a, b) => {
+      if (a.deadlineTs !== b.deadlineTs) {
+        return a.deadlineTs - b.deadlineTs;
+      }
+      if (a.item.hasActiveSession !== b.item.hasActiveSession) {
+        return a.item.hasActiveSession ? -1 : 1;
+      }
+      return b.activeTs - a.activeTs;
+    })
+    .map((x) => x.item);
 
   const allCases = [...casesPraktikum, ...casesMandiri];
 
@@ -298,12 +428,14 @@ export async function fetchDashboard(): Promise<DashboardData> {
     id: profil.id,
     name: profil.nama_lengkap,
     nim: profil.nomor_induk,
-    role: "Mahasiswa / Praktikan",
+    role: "Mahasiswa",
     academicYear: "2026/2027",
     block: namaKelas,
     supervisor: supervisorName,
     totalSessions,
     avgPact,
+    avgKontenKlinis,
+    avgDokumentasi,
     activeMode: casesPraktikum.length > 0 ? "practicum" : "self",
     mandatoryTasks: casesPraktikum.length,
     nearestDeadline,

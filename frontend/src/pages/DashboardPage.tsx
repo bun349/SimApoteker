@@ -56,10 +56,14 @@ export default function DashboardPage() {
   const displayedCases = activeCases.slice(0, MAX_DASHBOARD_CASES);
   const firstName = student.name.split(",")[0].split(" ").slice(0, 2).join(" ");
   const pactPercent = Math.max(0, Math.min(100, student.avgPact));
+  const kontenPercent =
+    student.avgKontenKlinis != null ? Math.max(0, Math.min(100, student.avgKontenKlinis)) : 0;
+  const dokPercent =
+    student.avgDokumentasi != null ? Math.max(0, Math.min(100, student.avgDokumentasi)) : 0;
 
   return (
     <div className="mx-auto w-full max-w-6xl space-y-8 pb-8">
-      <header className="flex flex-wrap items-end justify-between gap-4 border-b border-line pb-6">
+      <header className="flex flex-col gap-5 border-b border-line pb-6 lg:flex-row lg:items-end lg:justify-between">
         <div>
           <p className="text-xs font-semibold text-olive-600">
             TA {student.academicYear} · {student.block}
@@ -72,25 +76,63 @@ export default function DashboardPage() {
           </div>
         </div>
 
-        <div className="flex gap-3">
-          <div className="min-w-[132px] rounded-xl border border-line bg-white px-4 py-3">
-            <div className="text-xs text-muted">Total Sesi</div>
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+          <div className="min-w-[124px] rounded-xl border border-line bg-white px-4 py-3">
+            <div className="text-xs font-medium text-muted">Total Sesi</div>
             <div className="mt-0.5 text-2xl font-bold tabular-nums text-ink">
               {student.totalSessions}{" "}
               <span className="text-xs font-normal text-muted">selesai</span>
             </div>
+            <p className="mt-1.5 text-[11px] text-muted">Simulasi tuntas</p>
           </div>
 
-          <div className="min-w-[152px] rounded-xl border border-line bg-white px-4 py-3">
-            <div className="text-xs text-muted">Rata-rata PaCT</div>
+          <div className="min-w-[136px] rounded-xl border border-line bg-white px-4 py-3">
+            <div className="flex items-center justify-between gap-1 text-xs">
+              <span className="font-medium text-muted">PaCT</span>
+              <span className="text-[10px] text-muted">Komunikasi</span>
+            </div>
             <div className="mt-0.5 text-2xl font-bold tabular-nums text-ink">
-              {student.avgPact.toFixed(1)}{" "}
+              {student.totalSessions > 0 ? student.avgPact.toFixed(1) : "—"}{" "}
               <span className="text-xs font-normal text-muted">/ 100</span>
             </div>
             <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
               <div
                 className="h-full rounded-full bg-olive-600 transition-all"
-                style={{ width: `${pactPercent}%` }}
+                style={{ width: `${student.totalSessions > 0 ? pactPercent : 0}%` }}
+              />
+            </div>
+          </div>
+
+          <div className="min-w-[136px] rounded-xl border border-line bg-white px-4 py-3">
+            <div className="flex items-center justify-between gap-1 text-xs">
+              <span className="font-medium text-muted">Konten Klinis</span>
+              <span className="text-[10px] text-muted">Terapi</span>
+            </div>
+            <div className="mt-0.5 text-2xl font-bold tabular-nums text-ink">
+              {student.avgKontenKlinis != null ? student.avgKontenKlinis.toFixed(1) : "—"}{" "}
+              <span className="text-xs font-normal text-muted">/ 100</span>
+            </div>
+            <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
+              <div
+                className="h-full rounded-full bg-navy-900 transition-all"
+                style={{ width: `${kontenPercent}%` }}
+              />
+            </div>
+          </div>
+
+          <div className="min-w-[136px] rounded-xl border border-line bg-white px-4 py-3">
+            <div className="flex items-center justify-between gap-1 text-xs">
+              <span className="font-medium text-muted">Dokumentasi</span>
+              <span className="text-[10px] text-muted">Form 5 &amp; 7</span>
+            </div>
+            <div className="mt-0.5 text-2xl font-bold tabular-nums text-ink">
+              {student.avgDokumentasi != null ? student.avgDokumentasi.toFixed(1) : "—"}{" "}
+              <span className="text-xs font-normal text-muted">/ 100</span>
+            </div>
+            <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
+              <div
+                className="h-full rounded-full bg-gold-400 transition-all"
+                style={{ width: `${dokPercent}%` }}
               />
             </div>
           </div>

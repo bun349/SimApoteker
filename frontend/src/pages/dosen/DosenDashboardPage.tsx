@@ -656,7 +656,7 @@ export default function DosenDashboardPage() {
         ) : (
           <div className="mt-4 grid gap-3.5 sm:grid-cols-2 lg:grid-cols-4">
             {data!.quickScenarios.map((sc) => {
-              const isDraft = sc.status_rilis === "draf";
+              const isDraft = sc.status_rilis === "draft";
               return (
                 <div
                   key={sc.id}

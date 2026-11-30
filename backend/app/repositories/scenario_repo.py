@@ -21,7 +21,7 @@ class SupabaseSimulationRepository:
                 "konfigurasi_pemicu, kamus_tambahan, mode_rilis"
             )
             .eq("id", skenario_id)
-            .eq("status_rilis", "diterbitkan")
+            .eq("status_rilis", "rilis")
             .limit(1)
             .execute()
         )
@@ -56,16 +56,35 @@ class SupabaseSimulationRepository:
         student_row: dict[str, Any],
         patient_row: dict[str, Any],
     ) -> tuple[dict[str, Any], dict[str, Any]]:
-        res = (
-            self.db.table("transkrip_dialog")
-            .insert([student_row, patient_row])
-            .execute()
-        )
+        has_fitur_vokal = "fitur_vokal" in student_row
+        try:
+            res = (
+                self.db.table("transkrip_dialog")
+                .insert([student_row, patient_row])
+                .execute()
+            )
+        except Exception as exc:
+            err_msg = str(exc).lower()
+            if has_fitur_vokal and ("fitur_vokal" in err_msg or "column" in err_msg or "schema" in err_msg):
+                logger.warning(
+                    "Kolom fitur_vokal belum tersedia di transkrip_dialog (%s). "
+                    "Menyimpan giliran tanpa fitur_vokal; jalankan migrations/add_fitur_vokal_transkrip.sql.",
+                    exc,
+                )
+                fallback_student = {k: v for k, v in student_row.items() if k != "fitur_vokal"}
+                res = (
+                    self.db.table("transkrip_dialog")
+                    .insert([fallback_student, patient_row])
+                    .execute()
+                )
+            else:
+                raise
+
         inserted = res.data or []
         if len(inserted) < 2:
             raise RuntimeError("Gagal menyimpan giliran percakapan ke transkrip_dialog.")
 
-        # Sinkronkan jumlah giliran mahasiswa secara real-time di sesi_simulasi
+        # Sinkronkan jumlah giliran mahasiswa & segmen vokal valid di sesi_simulasi
         try:
             mhs_num = int(student_row.get("nomor_giliran_pembicara") or 0)
             if mhs_num > 0:
@@ -73,6 +92,25 @@ class SupabaseSimulationRepository:
                 update_fields: dict[str, Any] = {"jumlah_giliran_mahasiswa": mhs_num}
                 if valid_flag:
                     update_fields["jumlah_giliran_valid"] = mhs_num
+
+                fv = student_row.get("fitur_vokal")
+                if isinstance(fv, dict) and fv.get("audio_valid") is True:
+                    cur_sess = (
+                        self.db.table("sesi_simulasi")
+                        .select("jumlah_segmen_vokal_valid")
+                        .eq("id", session_id)
+                        .limit(1)
+                        .execute()
+                    )
+                    cur_count = 0
+                    if cur_sess.data:
+                        cur_count = int(cur_sess.data[0].get("jumlah_segmen_vokal_valid") or 0)
+                    next_vocal_count = cur_count + 1
+                    update_fields["jumlah_segmen_vokal_valid"] = next_vocal_count
+                    update_fields["persentase_audio_valid"] = round(
+                        min(100.0, (next_vocal_count / float(mhs_num)) * 100.0), 1
+                    )
+
                 self.db.table("sesi_simulasi").update(update_fields).eq("id", session_id).execute()
         except Exception as exc:
             logger.debug("Sinkronisasi jumlah giliran pada sesi_simulasi dilewati: %s", exc)

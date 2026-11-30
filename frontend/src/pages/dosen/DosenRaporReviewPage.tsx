@@ -6,7 +6,6 @@ import {
   ArrowLeft,
   Calendar,
   CheckCircle2,
-  ClipboardCheck,
   Clock,
   FileText,
   Flag,
@@ -26,13 +25,13 @@ import {
 } from "lucide-react";
 import {
   fetchSessionRaporApi,
-  type DocumentationRecord,
   type RaporBundleResponse,
   type StatusRapor,
 } from "@/api/evaluation";
 import { submitDosenReviewApi } from "@/api/antrean";
 import { TranscriptDrawer } from "@/components/rapor/TranscriptDrawer";
 import { VocalChart } from "@/components/rapor/VocalChart";
+import { DocumentationEvaluationPanel } from "@/components/rapor/DocumentationEvaluationPanel";
 import { formatMmSs } from "@/hooks/useSimulationSession";
 import { useAuthStore } from "@/store/authStore";
 import { cn } from "@/lib/utils";
@@ -57,41 +56,6 @@ const OVERRIDE_TARGET_PRESETS = [
   "Penalti Kesalahan Kritis",
   "Dokumentasi Konseling",
 ] as const;
-
-const DOC_FIELDS: Array<{
-  key: keyof DocumentationRecord;
-  label: string;
-  section: string;
-  optional?: boolean;
-}> = [
-  { key: "nama_pasien", label: "Nama Pasien / Pendamping", section: "1. Identitas Pasien & Dokter" },
-  { key: "usia_pasien", label: "Usia / Kategori Usia", section: "1. Identitas Pasien & Dokter" },
-  { key: "jenis_kelamin", label: "Jenis Kelamin", section: "1. Identitas Pasien & Dokter" },
-  {
-    key: "nama_dokter",
-    label: "Nama Dokter (Opsional)",
-    section: "1. Identitas Pasien & Dokter",
-    optional: true,
-  },
-  { key: "keluhan_diagnosa", label: "Keluhan Utama / Diagnosa", section: "2. Asesmen & Keluhan" },
-  { key: "riwayat_alergi", label: "Riwayat Alergi Obat", section: "2. Asesmen & Keluhan" },
-  { key: "obat_lain_penyerta", label: "Obat Lain / Kondisi Penyerta", section: "2. Asesmen & Keluhan" },
-  {
-    key: "nama_obat_dosis",
-    label: "Nama Obat, Dosis & Aturan Pakai",
-    section: "3. Terapi & Rekomendasi Obat",
-  },
-  {
-    key: "instruksi_khusus",
-    label: "Instruksi Khusus & Penyimpanan",
-    section: "3. Terapi & Rekomendasi Obat",
-  },
-  {
-    key: "edukasi_tindak_lanjut",
-    label: "Edukasi & Rencana Tindak Lanjut",
-    section: "4. Edukasi & Tindak Lanjut",
-  },
-];
 
 const STATUS_BADGE: Record<
   StatusRapor,
@@ -432,7 +396,7 @@ export default function DosenRaporReviewPage() {
     );
   }
 
-  const { rapor, session, scenario, student, reviewer, documentation, transcript } = bundle;
+  const { rapor, session, scenario, student, reviewer, transcript } = bundle;
   const statusMeta = STATUS_BADGE[rapor.status_rapor] || STATUS_BADGE.otomatis;
   const StatusIcon = statusMeta.icon;
 
@@ -495,13 +459,6 @@ export default function DosenRaporReviewPage() {
   const fbKuat = rapor.umpan_balik_rapor?.find((f) => f.kategori === "kekuatan_utama");
   const fbPerbaikan = rapor.umpan_balik_rapor?.find((f) => f.kategori === "area_perbaikan");
   const fbSaran = rapor.umpan_balik_rapor?.find((f) => f.kategori === "saran_praktik");
-
-  const requiredDocFields = DOC_FIELDS.filter((f) => !f.optional);
-  const filledRequiredDoc = documentation
-    ? requiredDocFields.filter((f) => String(documentation[f.key] ?? "").trim().length > 0).length
-    : 0;
-  const docCompleteness = Math.round((filledRequiredDoc / requiredDocFields.length) * 100);
-  const docSections = Array.from(new Set(DOC_FIELDS.map((f) => f.section)));
 
   const auditLogs = rapor.log_audit_sistem || [];
 
@@ -1226,7 +1183,7 @@ export default function DosenRaporReviewPage() {
                     Pengamatan Vokal Praktikan (Formatif · Non-Nilai)
                   </h2>
                   <p className="text-xs text-muted">
-                    Catatan pendukung prosodi suara (WPM, pitch Hz, intensitas dB).
+                    Catatan pendukung prosodi intra-sesi (laju bicara suku kata/detik, nada F₀ Hz, dan energi RMS).
                   </p>
                 </div>
               </div>
@@ -1238,70 +1195,13 @@ export default function DosenRaporReviewPage() {
             </div>
           )}
 
-          {/* TAB 5: DOKUMENTASI KONSELING */}
+          {/* TAB 5: DOKUMENTASI KONSELING & PENILAIAN 3 PILAR + ANTI-FABRIKASI */}
           {activeTab === "dokumentasi" && (
-            <div className="rounded-2xl border border-line bg-white p-5">
-              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-4">
-                <div className="flex items-center gap-2.5">
-                  <ClipboardCheck size={17} className="text-navy-900" />
-                  <div>
-                    <h2 className="text-sm font-bold text-navy-900">
-                      Dokumentasi Konseling (Formulir 5 &amp; 7 Permenkes 73/2016)
-                    </h2>
-                    <p className="text-xs text-muted">
-                      Bandingkan isian mahasiswa dengan bukti percakapan pada transkrip.
-                    </p>
-                  </div>
-                </div>
-                {documentation && (
-                  <div className="flex items-center gap-2 text-xs">
-                    <span className="rounded-lg bg-olive-100 px-2.5 py-1 font-bold text-olive-700 tabular-nums">
-                      Kelengkapan {docCompleteness}%
-                    </span>
-                    <span className="rounded-lg bg-slate-100 px-2.5 py-1 font-medium text-muted tabular-nums">
-                      {formatMmSs(documentation.durasi_pengisian_detik || 0)}
-                    </span>
-                  </div>
-                )}
-              </div>
-
-              {!documentation ? (
-                <p className="py-10 text-center text-xs text-muted">
-                  Mahasiswa belum mengisi formulir dokumentasi konseling untuk sesi ini.
-                </p>
-              ) : (
-                <div className="mt-4 space-y-4">
-                  {docSections.map((sec) => (
-                    <div key={sec} className="rounded-xl border border-line bg-cream/50 p-4">
-                      <h3 className="text-xs font-bold text-navy-900">{sec}</h3>
-                      <div className="mt-2.5 divide-y divide-line">
-                        {DOC_FIELDS.filter((f) => f.section === sec).map((f) => {
-                          const val = String(documentation[f.key] ?? "").trim();
-                          return (
-                            <div
-                              key={f.key}
-                              className="flex flex-col gap-1 py-2.5 first:pt-0 last:pb-0 sm:flex-row sm:justify-between sm:gap-4"
-                            >
-                              <span className="text-xs font-medium text-muted sm:w-52 sm:shrink-0">
-                                {f.label}
-                              </span>
-                              <span
-                                className={cn(
-                                  "flex-1 whitespace-pre-wrap text-xs",
-                                  val ? "text-ink" : "italic text-muted",
-                                )}
-                              >
-                                {val || (f.optional ? "Tidak diisi (opsional)" : "Kosong")}
-                              </span>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
+            <DocumentationEvaluationPanel
+              sessionId={session.id}
+              isDosenView={true}
+              compact={true}
+            />
           )}
 
           {/* TAB 6: LOG AUDIT SISTEM */}
