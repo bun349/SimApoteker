@@ -1,0 +1,16 @@
+venv/
+.venv/
+__pycache__/
+*.py[cod]
+*$py.class
+.env
+.env.*
+tests/
+htmlcov/
+.coverage
+.coverage.*
+.pytest_cache/
+cekmodel.py
+*.log
+.git/
+.gitignore
