@@ -158,6 +158,76 @@ class SupabaseEvaluationRepository:
             except Exception as exc:
                 logger.debug("Gagal membaca identitas dosen peninjau %s: %s", reviewer_id, exc)
 
+        # Data penugasan praktikum terkait (untuk batas tenggat, durasi, & konfigurasi penalti dosen)
+        tugas: dict[str, Any] | None = None
+        if str(session.get("mode") or "").lower() == "praktikum" and skenario_id and student_id:
+            kelas_candidates: list[str] = []
+            if student and student.get("id_kelas"):
+                kelas_candidates.append(str(student["id_kelas"]))
+            try:
+                ak_res = (
+                    self.db.table("anggota_kelas")
+                    .select("id_kelas")
+                    .eq("id_mahasiswa", student_id)
+                    .limit(20)
+                    .execute()
+                )
+                for row in ak_res.data or []:
+                    kid = str(row.get("id_kelas") or "").strip()
+                    if kid and kid not in kelas_candidates:
+                        kelas_candidates.append(kid)
+            except Exception:
+                pass
+
+            if kelas_candidates:
+                try:
+                    t_res = (
+                        self.db.table("tugas_praktikum")
+                        .select(
+                            "id, deadline, status, izinkan_terlambat, "
+                            "penalti_terlambat, penalti_overtime_simulasi, penalti_overtime_dokumentasi, "
+                            "maks_durasi_simulasi_menit, maks_durasi_dokumentasi_menit"
+                        )
+                        .in_("id_kelas", kelas_candidates)
+                        .eq("id_skenario", skenario_id)
+                        .neq("status", "Diarsipkan")
+                        .order("deadline", desc=True, nullsfirst=False)
+                        .limit(1)
+                        .execute()
+                    )
+                    tugas = (t_res.data or [None])[0]
+                    if not tugas:
+                        # Fallback historis bila tugas sudah diarsipkan agar konfigurasi durasi/penalti tetap utuh
+                        t_arch = (
+                            self.db.table("tugas_praktikum")
+                            .select(
+                                "id, deadline, status, izinkan_terlambat, "
+                                "penalti_terlambat, penalti_overtime_simulasi, penalti_overtime_dokumentasi, "
+                                "maks_durasi_simulasi_menit, maks_durasi_dokumentasi_menit"
+                            )
+                            .in_("id_kelas", kelas_candidates)
+                            .eq("id_skenario", skenario_id)
+                            .order("deadline", desc=True, nullsfirst=False)
+                            .limit(1)
+                            .execute()
+                        )
+                        tugas = (t_arch.data or [None])[0]
+                except Exception:
+                    try:
+                        t_res2 = (
+                            self.db.table("tugas_praktikum")
+                            .select("id, deadline, status")
+                            .in_("id_kelas", kelas_candidates)
+                            .eq("id_skenario", skenario_id)
+                            .neq("status", "Diarsipkan")
+                            .order("deadline", desc=True, nullsfirst=False)
+                            .limit(1)
+                            .execute()
+                        )
+                        tugas = (t_res2.data or [None])[0]
+                    except Exception as exc:
+                        logger.debug("Gagal membaca tugas_praktikum untuk sesi %s: %s", session_id, exc)
+
         return {
             "session": session,
             "scenario": scenario,
@@ -167,6 +237,7 @@ class SupabaseEvaluationRepository:
             "kamus_umum": kamus_umum,
             "student": student,
             "reviewer": reviewer,
+            "tugas": tugas,
         }
 
     async def get_session_bundle(self, session_id: str) -> dict[str, Any] | None:
@@ -183,8 +254,24 @@ class SupabaseEvaluationRepository:
         record["id_sesi"] = session_id
         record["updated_at"] = datetime.now(timezone.utc).isoformat()
 
-        # Pertahankan override dosen jika rapor sebelumnya sudah ditinjau dosen
-        if existing_rapor and existing_rapor.get("is_overridden"):
+        # Pertahankan override dosen & jejak audit [TINJAUAN DOSEN] jika rapor sebelumnya sudah ditinjau dosen
+        if existing_rapor and isinstance(existing_rapor.get("log_audit_sistem"), list):
+            prior_dosen_logs = [
+                str(entry)
+                for entry in existing_rapor["log_audit_sistem"]
+                if "[TINJAUAN DOSEN]" in str(entry)
+            ]
+            if prior_dosen_logs:
+                cur_logs = list(record.get("log_audit_sistem") or [])
+                for entry in prior_dosen_logs:
+                    if entry not in cur_logs:
+                        cur_logs.append(entry)
+                record["log_audit_sistem"] = cur_logs
+
+        if existing_rapor and (
+            existing_rapor.get("is_overridden")
+            or str(existing_rapor.get("status_rapor") or "") == "selesai_ditinjau"
+        ):
             record["status_rapor"] = "selesai_ditinjau"
             if existing_rapor.get("nilai_resmi_akhir") is not None:
                 record["nilai_resmi_akhir"] = existing_rapor["nilai_resmi_akhir"]
@@ -202,16 +289,34 @@ class SupabaseEvaluationRepository:
         status_sesi = _RAPOR_TO_SESSION_STATUS.get(status_rapor, "selesai_otomatis")
         meta = saved_rapor.get("metadata_evaluasi") if isinstance(saved_rapor.get("metadata_evaluasi"), dict) else {}
         alasan_tinjau = list(meta.get("alasan_tinjau_dosen") or [])
+        penanda_sesi = list(meta.get("penanda_sesi") or [])
         perlu_tinjau = status_rapor == "perlu_ditinjau_dosen"
 
+        session_sync_payload: dict[str, Any] = {
+            "status_evaluasi": status_sesi,
+            "perlu_ditinjau_dosen": perlu_tinjau,
+            "alasan_tinjau_dosen": alasan_tinjau,
+        }
+        # Pertahankan penanda penyelesaian dari finish_service (mis. ada_penilaian_terlewat) saat menyinkronkan penanda_khusus
         try:
-            self.db.table("sesi_simulasi").update(
-                {
-                    "status_evaluasi": status_sesi,
-                    "perlu_ditinjau_dosen": perlu_tinjau,
-                    "alasan_tinjau_dosen": alasan_tinjau,
-                }
-            ).eq("id", session_id).execute()
+            cur_s = (
+                self.db.table("sesi_simulasi")
+                .select("penanda_khusus")
+                .eq("id", session_id)
+                .limit(1)
+                .execute()
+            )
+            existing_flags = list(((cur_s.data or [{}])[0]).get("penanda_khusus") or [])
+        except Exception:
+            existing_flags = []
+        preserved_finish_flags = [
+            f for f in existing_flags if str(f) == "ada_penilaian_terlewat"
+        ]
+        merged_flags = list(dict.fromkeys([*preserved_finish_flags, *penanda_sesi]))
+        session_sync_payload["penanda_khusus"] = merged_flags
+
+        try:
+            self.db.table("sesi_simulasi").update(session_sync_payload).eq("id", session_id).execute()
         except Exception as exc:
             logger.warning("Sinkronisasi sesi_simulasi untuk %s dilewati: %s", session_id, exc)
 
@@ -237,24 +342,13 @@ class SupabaseEvaluationRepository:
             .select("id, status_evaluasi, waktu_selesai, waktu_mulai")
             .eq("id_mahasiswa", id_mahasiswa)
             .neq("status_evaluasi", "berjalan")
-            .order("waktu_selesai", desc=True)
+            .order("waktu_selesai", desc=True, nullsfirst=False)
+            .order("waktu_mulai", desc=True, nullsfirst=False)
             .limit(1)
             .execute()
         )
         rows = res.data or []
-        if rows:
-            return str(rows[0]["id"])
-
-        fallback = (
-            self.db.table("sesi_simulasi")
-            .select("id")
-            .eq("id_mahasiswa", id_mahasiswa)
-            .order("waktu_mulai", desc=True)
-            .limit(1)
-            .execute()
-        )
-        fb_rows = fallback.data or []
-        return str(fb_rows[0]["id"]) if fb_rows else None
+        return str(rows[0]["id"]) if rows else None
 
     async def get_latest_session_id_for_student(self, id_mahasiswa: str) -> str | None:
         return await asyncio.to_thread(self._get_latest_session_id_sync, id_mahasiswa)
@@ -294,18 +388,21 @@ class SupabaseEvaluationRepository:
 
         rapor_map: dict[str, dict[str, Any]] = {}
         if session_ids:
-            rapor_res = (
-                self.db.table("rapor_penilaian")
-                .select(
-                    "id_sesi, skor_komunikasi_tampil, skor_konten_tampil, "
-                    "skor_penanganan_ddi, nilai_gabungan_sistem_tampil, "
-                    "nilai_resmi_akhir, is_overridden, status_rapor"
+            for idx in range(0, len(session_ids), 100):
+                chunk = session_ids[idx : idx + 100]
+                rapor_res = (
+                    self.db.table("rapor_penilaian")
+                    .select(
+                        "id_sesi, skor_komunikasi_tampil, skor_konten_tampil, "
+                        "skor_komunikasi_dosen, skor_konten_dosen, "
+                        "skor_penanganan_ddi, nilai_gabungan_sistem_tampil, "
+                        "nilai_resmi_akhir, is_overridden, status_rapor"
+                    )
+                    .in_("id_sesi", chunk)
+                    .execute()
                 )
-                .in_("id_sesi", session_ids)
-                .execute()
-            )
-            for row in rapor_res.data or []:
-                rapor_map[str(row["id_sesi"])] = row
+                for row in rapor_res.data or []:
+                    rapor_map[str(row["id_sesi"])] = row
 
         # Hitung giliran mahasiswa dari transkrip_dialog untuk sesi yang counter-nya masih 0
         zero_turn_sids = [
@@ -316,36 +413,40 @@ class SupabaseEvaluationRepository:
         transcript_turn_counts: dict[str, int] = {}
         if zero_turn_sids:
             try:
-                t_res = (
-                    self.db.table("transkrip_dialog")
-                    .select("id_sesi, pembicara")
-                    .in_("id_sesi", zero_turn_sids)
-                    .eq("pembicara", "mahasiswa")
-                    .execute()
-                )
-                for tr in t_res.data or []:
-                    tsid = str(tr.get("id_sesi") or "")
-                    if tsid:
-                        transcript_turn_counts[tsid] = transcript_turn_counts.get(tsid, 0) + 1
+                for idx in range(0, len(zero_turn_sids), 100):
+                    chunk = zero_turn_sids[idx : idx + 100]
+                    t_res = (
+                        self.db.table("transkrip_dialog")
+                        .select("id_sesi, pembicara")
+                        .in_("id_sesi", chunk)
+                        .eq("pembicara", "mahasiswa")
+                        .execute()
+                    )
+                    for tr in t_res.data or []:
+                        tsid = str(tr.get("id_sesi") or "")
+                        if tsid:
+                            transcript_turn_counts[tsid] = transcript_turn_counts.get(tsid, 0) + 1
             except Exception as exc:
                 logger.debug("Gagal menghitung fallback jumlah giliran dari transkrip: %s", exc)
 
         doc_score_map: dict[str, float] = {}
         if session_ids:
             try:
-                d_res = (
-                    self.db.table("penilaian_dokumentasi")
-                    .select("id_sesi, nilai_resmi_dokumentasi, skor_dokumentasi_tampil")
-                    .in_("id_sesi", session_ids)
-                    .execute()
-                )
-                for dr in d_res.data or []:
-                    dsid = str(dr.get("id_sesi") or "")
-                    dval = dr.get("nilai_resmi_dokumentasi")
-                    if dval is None:
-                        dval = dr.get("skor_dokumentasi_tampil")
-                    if dsid and isinstance(dval, (int, float)):
-                        doc_score_map[dsid] = float(dval)
+                for idx in range(0, len(session_ids), 100):
+                    chunk = session_ids[idx : idx + 100]
+                    d_res = (
+                        self.db.table("penilaian_dokumentasi")
+                        .select("id_sesi, nilai_resmi_dokumentasi, skor_dokumentasi_tampil")
+                        .in_("id_sesi", chunk)
+                        .execute()
+                    )
+                    for dr in d_res.data or []:
+                        dsid = str(dr.get("id_sesi") or "")
+                        dval = dr.get("nilai_resmi_dokumentasi")
+                        if dval is None:
+                            dval = dr.get("skor_dokumentasi_tampil")
+                        if dsid and isinstance(dval, (int, float)):
+                            doc_score_map[dsid] = float(dval)
             except Exception as exc:
                 logger.debug("Gagal membaca penilaian_dokumentasi pada riwayat: %s", exc)
 
@@ -410,6 +511,7 @@ class SupabaseEvaluationRepository:
         id_tugas: str | None = None,
         status_filter: str | None = None,
         search: str | None = None,
+        only_active_classes: bool = False,
     ) -> dict[str, Any]:
         def _to_float(val: Any) -> float | None:
             if val is None or isinstance(val, bool):
@@ -452,15 +554,34 @@ class SupabaseEvaluationRepository:
 
         dosen_id_candidates = [x for x in dict.fromkeys([dosen_pengguna_id, dosen_auth_id, id_dosen]) if x]
 
+        def _is_kelas_active(row: dict[str, Any]) -> bool:
+            st = str(row.get("status") or "").strip().lower()
+            if st in {"aktif", "arsip"}:
+                return st == "aktif"
+            return row.get("is_active") is not False
+
         # 1. Ambil seluruh kelas milik dosen ini (kelas.id_dosen + plotting dosen_kelas)
-        kelas_res = (
-            self.db.table("kelas")
-            .select("id, nama_kelas, kode_kelas, id_dosen")
-            .in_("id_dosen", dosen_id_candidates)
-            .order("nama_kelas", desc=False)
-            .execute()
-        )
-        kelas_rows = list(kelas_res.data or [])
+        try:
+            kelas_res = (
+                self.db.table("kelas")
+                .select("id, nama_kelas, kode_kelas, id_dosen, status, is_active")
+                .in_("id_dosen", dosen_id_candidates)
+                .order("nama_kelas", desc=False)
+                .execute()
+            )
+        except Exception:
+            kelas_res = (
+                self.db.table("kelas")
+                .select("id, nama_kelas, kode_kelas, id_dosen, is_active")
+                .in_("id_dosen", dosen_id_candidates)
+                .order("nama_kelas", desc=False)
+                .execute()
+            )
+        kelas_rows = [
+            k
+            for k in (kelas_res.data or [])
+            if (not only_active_classes or _is_kelas_active(k))
+        ]
         kelas_map: dict[str, dict[str, Any]] = {str(k["id"]): k for k in kelas_rows if k.get("id")}
         try:
             dk_res = (
@@ -475,14 +596,26 @@ class SupabaseEvaluationRepository:
                 if r.get("id_kelas") and str(r["id_kelas"]) not in kelas_map
             ]
             if plotted_kelas_ids:
-                pk_res = (
-                    self.db.table("kelas")
-                    .select("id, nama_kelas, kode_kelas, id_dosen")
-                    .in_("id", list(dict.fromkeys(plotted_kelas_ids)))
-                    .execute()
-                )
+                try:
+                    pk_res = (
+                        self.db.table("kelas")
+                        .select("id, nama_kelas, kode_kelas, id_dosen, status, is_active")
+                        .in_("id", list(dict.fromkeys(plotted_kelas_ids)))
+                        .execute()
+                    )
+                except Exception:
+                    pk_res = (
+                        self.db.table("kelas")
+                        .select("id, nama_kelas, kode_kelas, id_dosen, is_active")
+                        .in_("id", list(dict.fromkeys(plotted_kelas_ids)))
+                        .execute()
+                    )
                 for k in pk_res.data or []:
-                    if k.get("id") and str(k["id"]) not in kelas_map:
+                    if (
+                        k.get("id")
+                        and str(k["id"]) not in kelas_map
+                        and (not only_active_classes or _is_kelas_active(k))
+                    ):
                         kelas_map[str(k["id"])] = k
                         kelas_rows.append(k)
                 kelas_rows.sort(key=lambda x: str(x.get("nama_kelas") or ""))
@@ -531,23 +664,36 @@ class SupabaseEvaluationRepository:
             )
         )
         if missing_kelas_ids:
-            mk_res = (
-                self.db.table("kelas")
-                .select("id, nama_kelas, kode_kelas, id_dosen")
-                .in_("id", missing_kelas_ids)
-                .execute()
-            )
+            try:
+                mk_res = (
+                    self.db.table("kelas")
+                    .select("id, nama_kelas, kode_kelas, id_dosen, status, is_active")
+                    .in_("id", missing_kelas_ids)
+                    .execute()
+                )
+            except Exception:
+                mk_res = (
+                    self.db.table("kelas")
+                    .select("id, nama_kelas, kode_kelas, id_dosen, is_active")
+                    .in_("id", missing_kelas_ids)
+                    .execute()
+                )
             for k in mk_res.data or []:
-                if k.get("id"):
+                if k.get("id") and (not only_active_classes or _is_kelas_active(k)):
                     kelas_map[str(k["id"])] = k
                     kelas_rows.append(k)
-            for mk_id in missing_kelas_ids:
-                if mk_id not in kelas_map:
-                    fallback_k = {"id": mk_id, "nama_kelas": "Kelas", "kode_kelas": None, "id_dosen": None}
-                    kelas_map[mk_id] = fallback_k
-                    kelas_rows.append(fallback_k)
+            if not only_active_classes:
+                for mk_id in missing_kelas_ids:
+                    if mk_id not in kelas_map:
+                        fallback_k = {"id": mk_id, "nama_kelas": "Kelas", "kode_kelas": None, "id_dosen": None}
+                        kelas_map[mk_id] = fallback_k
+                        kelas_rows.append(fallback_k)
             kelas_rows.sort(key=lambda x: str(x.get("nama_kelas") or ""))
             all_kelas_ids = list(kelas_map.keys())
+        if only_active_classes:
+            tugas_rows_raw = [
+                t for t in tugas_rows_raw if not t.get("id_kelas") or str(t["id_kelas"]) in kelas_map
+            ]
 
         # Ambil metadata skenario secara terpisah (hindari kegagalan PostgREST nested embed)
         sken_ids_from_tugas = list(
@@ -584,23 +730,35 @@ class SupabaseEvaluationRepository:
                 "status": str(t.get("status") or "Aktif"),
             })
 
-        # Tentukan cakupan kelas & tugas aktif sesuai filter
+        # Tentukan cakupan kelas & tugas aktif sesuai filter (ketat: filter di luar cakupan tidak melebar ke semua kelas)
+        requested_tugas = bool(id_tugas and id_tugas != "semua")
+        requested_kelas = bool(id_kelas and id_kelas != "semua")
         selected_tugas_obj = (
             next((t for t in all_tugas if t["id_tugas"] == id_tugas), None)
-            if id_tugas and id_tugas != "semua"
+            if requested_tugas
             else None
         )
 
-        active_kelas_ids = (
-            [id_kelas]
-            if id_kelas and id_kelas != "semua" and id_kelas in kelas_map
-            else ([selected_tugas_obj["id_kelas"]] if selected_tugas_obj and selected_tugas_obj["id_kelas"] in kelas_map else all_kelas_ids)
-        )
+        if requested_kelas:
+            active_kelas_ids = [id_kelas] if id_kelas in kelas_map else []
+        elif requested_tugas:
+            if selected_tugas_obj and selected_tugas_obj["id_kelas"] in kelas_map:
+                active_kelas_ids = [selected_tugas_obj["id_kelas"]]
+            elif selected_tugas_obj and not selected_tugas_obj["id_kelas"]:
+                active_kelas_ids = all_kelas_ids
+            else:
+                active_kelas_ids = []
+        else:
+            active_kelas_ids = all_kelas_ids
 
-        if selected_tugas_obj:
-            active_tugas = [selected_tugas_obj]
-        elif id_kelas and id_kelas != "semua" and id_kelas in kelas_map:
-            active_tugas = [t for t in all_tugas if t["id_kelas"] == id_kelas or not t["id_kelas"]]
+        if requested_tugas:
+            active_tugas = [selected_tugas_obj] if selected_tugas_obj else []
+        elif requested_kelas:
+            active_tugas = (
+                [t for t in all_tugas if t["id_kelas"] == id_kelas or not t["id_kelas"]]
+                if id_kelas in kelas_map
+                else []
+            )
         else:
             active_tugas = list(all_tugas)
 
@@ -622,9 +780,10 @@ class SupabaseEvaluationRepository:
                     "status": t["status"],
                 })
 
-        # 3. Ambil seluruh mahasiswa pada cakupan kelas aktif
+        # 3. Ambil seluruh mahasiswa pada cakupan kelas aktif (union pengguna.id_kelas dan anggota_kelas)
         student_rows: list[dict[str, Any]] = []
         if active_kelas_ids:
+            student_by_id: dict[str, dict[str, Any]] = {}
             mhs_res = (
                 self.db.table("pengguna")
                 .select("id, nama_lengkap, nomor_induk, email, id_kelas")
@@ -633,7 +792,47 @@ class SupabaseEvaluationRepository:
                 .order("nama_lengkap", desc=False)
                 .execute()
             )
-            student_rows = list(mhs_res.data or [])
+            for row in mhs_res.data or []:
+                if row.get("id"):
+                    student_by_id[str(row["id"])] = dict(row)
+
+            try:
+                ak_res = (
+                    self.db.table("anggota_kelas")
+                    .select("id_mahasiswa, id_kelas")
+                    .in_("id_kelas", active_kelas_ids)
+                    .execute()
+                )
+                extra_ak_map: dict[str, str] = {}
+                for ar in ak_res.data or []:
+                    mid = str(ar.get("id_mahasiswa") or "").strip()
+                    kid = str(ar.get("id_kelas") or "").strip()
+                    if mid and mid not in student_by_id:
+                        extra_ak_map[mid] = kid
+                extra_ids = list(extra_ak_map.keys())
+                for i in range(0, len(extra_ids), 100):
+                    chunk = extra_ids[i : i + 100]
+                    ex_mhs = (
+                        self.db.table("pengguna")
+                        .select("id, nama_lengkap, nomor_induk, email, id_kelas")
+                        .eq("peran", "mahasiswa")
+                        .in_("id", chunk)
+                        .execute()
+                    )
+                    for row in ex_mhs.data or []:
+                        mid = str(row.get("id") or "")
+                        if mid and mid not in student_by_id:
+                            merged = dict(row)
+                            if not merged.get("id_kelas") or str(merged.get("id_kelas")) not in active_kelas_ids:
+                                merged["id_kelas"] = extra_ak_map.get(mid)
+                            student_by_id[mid] = merged
+            except Exception:
+                pass
+
+            student_rows = sorted(
+                student_by_id.values(),
+                key=lambda r: str(r.get("nama_lengkap") or "").lower(),
+            )
 
         student_ids = [str(m["id"]) for m in student_rows if m.get("id")]
         active_skenario_ids = [c["id_skenario"] for c in task_columns if c.get("id_skenario")]
@@ -1004,6 +1203,8 @@ class SupabaseEvaluationRepository:
             for kk in kk_items:
                 if not isinstance(kk, dict):
                     continue
+                if bool(kk.get("dikoreksi")):
+                    continue
                 code = str(kk.get("id") or kk.get("kode") or "KK")
                 title = str(kk.get("judul") or kk.get("deskripsi") or code)
                 ekey = f"KK::{code}::{title}"
@@ -1073,7 +1274,10 @@ class SupabaseEvaluationRepository:
             else None
         )
 
-        denom_eval = max(len(evaluated_student_ids), 1)
+        radar_student_universe = set(evaluated_student_ids)
+        for item in error_students_map.values():
+            radar_student_universe.update(item["students"])
+        denom_eval = max(len(radar_student_universe), 1)
         radar_list = sorted(
             (
                 {
@@ -1082,7 +1286,7 @@ class SupabaseEvaluationRepository:
                     "kategori": item["kategori"],
                     "tipe": item["tipe"],
                     "jumlah_praktikan": len(item["students"]),
-                    "persentase": round((len(item["students"]) / denom_eval) * 100.0, 1),
+                    "persentase": min(100.0, round((len(item["students"]) / denom_eval) * 100.0, 1)),
                 }
                 for item in error_students_map.values()
             ),
@@ -1113,6 +1317,8 @@ class SupabaseEvaluationRepository:
                         "id": str(k["id"]),
                         "nama_kelas": str(k.get("nama_kelas") or "Kelas"),
                         "kode_kelas": k.get("kode_kelas"),
+                        "status": k.get("status"),
+                        "is_active": k.get("is_active"),
                     }
                     for k in kelas_rows
                 ],
@@ -1135,6 +1341,7 @@ class SupabaseEvaluationRepository:
         id_tugas: str | None = None,
         status_filter: str | None = None,
         search: str | None = None,
+        only_active_classes: bool = False,
     ) -> dict[str, Any]:
         return await asyncio.to_thread(
             self._get_dosen_recap_sync,
@@ -1143,6 +1350,7 @@ class SupabaseEvaluationRepository:
             id_tugas=id_tugas,
             status_filter=status_filter,
             search=search,
+            only_active_classes=only_active_classes,
         )
 
     def _get_dosen_review_queue_sync(
@@ -1194,15 +1402,30 @@ class SupabaseEvaluationRepository:
 
         dosen_id_candidates = [x for x in dict.fromkeys([dosen_pengguna_id, dosen_auth_id, id_dosen]) if x]
 
-        # 1. Kelas milik dosen (kelas.id_dosen + plotting dosen_kelas)
-        kelas_res = (
-            self.db.table("kelas")
-            .select("id, nama_kelas, kode_kelas, id_dosen")
-            .in_("id_dosen", dosen_id_candidates)
-            .order("nama_kelas", desc=False)
-            .execute()
-        )
-        kelas_rows = list(kelas_res.data or [])
+        def _is_kelas_active(row: dict[str, Any]) -> bool:
+            st = str(row.get("status") or "").strip().lower()
+            if st in {"aktif", "arsip"}:
+                return st == "aktif"
+            return row.get("is_active") is not False
+
+        # 1. Kelas aktif milik dosen (kelas.id_dosen + plotting dosen_kelas); kelas arsip tidak masuk antrean aktif
+        try:
+            kelas_res = (
+                self.db.table("kelas")
+                .select("id, nama_kelas, kode_kelas, id_dosen, status, is_active")
+                .in_("id_dosen", dosen_id_candidates)
+                .order("nama_kelas", desc=False)
+                .execute()
+            )
+        except Exception:
+            kelas_res = (
+                self.db.table("kelas")
+                .select("id, nama_kelas, kode_kelas, id_dosen, is_active")
+                .in_("id_dosen", dosen_id_candidates)
+                .order("nama_kelas", desc=False)
+                .execute()
+            )
+        kelas_rows = [k for k in (kelas_res.data or []) if _is_kelas_active(k)]
         kelas_map: dict[str, dict[str, Any]] = {str(k["id"]): k for k in kelas_rows if k.get("id")}
         try:
             dk_res = (
@@ -1217,14 +1440,22 @@ class SupabaseEvaluationRepository:
                 if r.get("id_kelas") and str(r["id_kelas"]) not in kelas_map
             ]
             if plotted_kelas_ids:
-                pk_res = (
-                    self.db.table("kelas")
-                    .select("id, nama_kelas, kode_kelas, id_dosen")
-                    .in_("id", list(dict.fromkeys(plotted_kelas_ids)))
-                    .execute()
-                )
+                try:
+                    pk_res = (
+                        self.db.table("kelas")
+                        .select("id, nama_kelas, kode_kelas, id_dosen, status, is_active")
+                        .in_("id", list(dict.fromkeys(plotted_kelas_ids)))
+                        .execute()
+                    )
+                except Exception:
+                    pk_res = (
+                        self.db.table("kelas")
+                        .select("id, nama_kelas, kode_kelas, id_dosen, is_active")
+                        .in_("id", list(dict.fromkeys(plotted_kelas_ids)))
+                        .execute()
+                    )
                 for k in pk_res.data or []:
-                    if k.get("id") and str(k["id"]) not in kelas_map:
+                    if k.get("id") and _is_kelas_active(k) and str(k["id"]) not in kelas_map:
                         kelas_map[str(k["id"])] = k
                         kelas_rows.append(k)
                 kelas_rows.sort(key=lambda x: str(x.get("nama_kelas") or ""))
@@ -1232,7 +1463,7 @@ class SupabaseEvaluationRepository:
             logger.debug("Lookup dosen_kelas pada antrean dilewati: %s", exc)
         all_kelas_ids = list(kelas_map.keys())
 
-        # 2. Tugas praktikum untuk kelas milik dosen + dibuat dosen ini (termasuk arsip agar sesi yang perlu ditinjau tetap terbaca)
+        # 2. Tugas praktikum untuk kelas aktif milik dosen + dibuat dosen ini
         tugas_by_id: dict[str, dict[str, Any]] = {}
         if all_kelas_ids:
             t_res_k = (
@@ -1263,25 +1494,38 @@ class SupabaseEvaluationRepository:
             key=lambda x: str(x.get("created_at") or ""),
         )
 
-        # Pastikan semua kelas dari tugas ada di kelas_map
+        # Pastikan hanya kelas aktif dari tugas yang masuk ke kelas_map
         missing_kelas_ids = [
             str(t["id_kelas"])
             for t in tugas_rows_raw
             if t.get("id_kelas") and str(t["id_kelas"]) not in kelas_map
         ]
         if missing_kelas_ids:
-            mk_res = (
-                self.db.table("kelas")
-                .select("id, nama_kelas, kode_kelas, id_dosen")
-                .in_("id", list(dict.fromkeys(missing_kelas_ids)))
-                .execute()
-            )
+            try:
+                mk_res = (
+                    self.db.table("kelas")
+                    .select("id, nama_kelas, kode_kelas, id_dosen, status, is_active")
+                    .in_("id", list(dict.fromkeys(missing_kelas_ids)))
+                    .execute()
+                )
+            except Exception:
+                mk_res = (
+                    self.db.table("kelas")
+                    .select("id, nama_kelas, kode_kelas, id_dosen, is_active")
+                    .in_("id", list(dict.fromkeys(missing_kelas_ids)))
+                    .execute()
+                )
             for k in mk_res.data or []:
-                if k.get("id"):
+                if k.get("id") and _is_kelas_active(k):
                     kelas_map[str(k["id"])] = k
                     kelas_rows.append(k)
             kelas_rows.sort(key=lambda x: str(x.get("nama_kelas") or ""))
             all_kelas_ids = list(kelas_map.keys())
+
+        # Kecualikan tugas milik kelas arsip dari antrean aktif
+        tugas_rows_raw = [
+            t for t in tugas_rows_raw if not t.get("id_kelas") or str(t["id_kelas"]) in kelas_map
+        ]
 
         # Metadata skenario
         sken_ids = list(
@@ -1321,21 +1565,30 @@ class SupabaseEvaluationRepository:
             all_tugas.append(item)
             tugas_by_kelas_sken[(kls_id, sk_id)] = item
 
+        requested_tugas = bool(id_tugas and id_tugas != "semua")
+        requested_kelas = bool(id_kelas and id_kelas != "semua")
         selected_tugas_obj = (
             next((t for t in all_tugas if t["id_tugas"] == id_tugas), None)
-            if id_tugas and id_tugas != "semua"
+            if requested_tugas
             else None
         )
 
-        active_kelas_ids = (
-            [id_kelas]
-            if id_kelas and id_kelas != "semua" and id_kelas in kelas_map
-            else ([selected_tugas_obj["id_kelas"]] if selected_tugas_obj and selected_tugas_obj["id_kelas"] in kelas_map else all_kelas_ids)
-        )
+        if requested_kelas:
+            active_kelas_ids = [id_kelas] if id_kelas in kelas_map else []
+        elif requested_tugas:
+            if selected_tugas_obj and selected_tugas_obj["id_kelas"] in kelas_map:
+                active_kelas_ids = [selected_tugas_obj["id_kelas"]]
+            elif selected_tugas_obj and not selected_tugas_obj["id_kelas"]:
+                active_kelas_ids = all_kelas_ids
+            else:
+                active_kelas_ids = []
+        else:
+            active_kelas_ids = all_kelas_ids
 
-        # 3. Mahasiswa pada kelas aktif
+        # 3. Mahasiswa pada kelas aktif (union pengguna.id_kelas dan anggota_kelas)
         student_rows: list[dict[str, Any]] = []
         if active_kelas_ids:
+            student_by_id: dict[str, dict[str, Any]] = {}
             mhs_res = (
                 self.db.table("pengguna")
                 .select("id, nama_lengkap, nomor_induk, email, id_kelas")
@@ -1343,29 +1596,70 @@ class SupabaseEvaluationRepository:
                 .in_("id_kelas", active_kelas_ids)
                 .execute()
             )
-            student_rows = list(mhs_res.data or [])
+            for row in mhs_res.data or []:
+                if row.get("id"):
+                    student_by_id[str(row["id"])] = dict(row)
+
+            try:
+                ak_res = (
+                    self.db.table("anggota_kelas")
+                    .select("id_mahasiswa, id_kelas")
+                    .in_("id_kelas", active_kelas_ids)
+                    .execute()
+                )
+                extra_ak_map: dict[str, str] = {}
+                for ar in ak_res.data or []:
+                    mid = str(ar.get("id_mahasiswa") or "").strip()
+                    kid = str(ar.get("id_kelas") or "").strip()
+                    if mid and mid not in student_by_id:
+                        extra_ak_map[mid] = kid
+                extra_ids = list(extra_ak_map.keys())
+                for i in range(0, len(extra_ids), 100):
+                    chunk = extra_ids[i : i + 100]
+                    ex_mhs = (
+                        self.db.table("pengguna")
+                        .select("id, nama_lengkap, nomor_induk, email, id_kelas")
+                        .eq("peran", "mahasiswa")
+                        .in_("id", chunk)
+                        .execute()
+                    )
+                    for row in ex_mhs.data or []:
+                        mid = str(row.get("id") or "")
+                        if mid and mid not in student_by_id:
+                            merged = dict(row)
+                            if not merged.get("id_kelas") or str(merged.get("id_kelas")) not in active_kelas_ids:
+                                merged["id_kelas"] = extra_ak_map.get(mid)
+                            student_by_id[mid] = merged
+            except Exception:
+                pass
+
+            student_rows = list(student_by_id.values())
 
         student_map = {str(m["id"]): m for m in student_rows if m.get("id")}
         student_ids = list(student_map.keys())
 
-        # 4. Ambil seluruh sesi praktikum mahasiswa yang belum selesai_ditinjau & masih perlu tinjauan
+        # 4. Ambil seluruh sesi praktikum mahasiswa yang sudah selesai (termasuk selesai_ditinjau bila dokumentasinya masih perlu tinjauan)
         sessions_raw: list[dict[str, Any]] = []
         if student_ids:
-            sess_q = (
-                self.db.table("sesi_simulasi")
-                .select(
-                    "id, kode_sesi, id_mahasiswa, id_skenario, mode, "
-                    "jumlah_giliran_mahasiswa, jumlah_giliran_valid, "
-                    "status_evaluasi, perlu_ditinjau_dosen, alasan_tinjau_dosen, penanda_khusus, "
-                    "waktu_mulai, waktu_selesai, durasi_aktif_detik"
+            for chunk_start in range(0, len(student_ids), 100):
+                chunk_ids = student_ids[chunk_start : chunk_start + 100]
+                sess_q = (
+                    self.db.table("sesi_simulasi")
+                    .select(
+                        "id, kode_sesi, id_mahasiswa, id_skenario, mode, "
+                        "jumlah_giliran_mahasiswa, jumlah_giliran_valid, "
+                        "status_evaluasi, perlu_ditinjau_dosen, alasan_tinjau_dosen, penanda_khusus, "
+                        "waktu_mulai, waktu_selesai, durasi_aktif_detik"
+                    )
+                    .eq("mode", "praktikum")
+                    .neq("status_evaluasi", "berjalan")
+                    .in_("id_mahasiswa", chunk_ids)
+                    .order("waktu_selesai", desc=True, nullsfirst=False)
+                    .limit(5000)
                 )
-                .eq("mode", "praktikum")
-                .in_("id_mahasiswa", student_ids)
-                .order("waktu_selesai", desc=True)
-            )
-            if selected_tugas_obj:
-                sess_q = sess_q.eq("id_skenario", selected_tugas_obj["id_skenario"])
-            sessions_raw = list(sess_q.execute().data or [])
+                if selected_tugas_obj:
+                    sess_q = sess_q.eq("id_skenario", selected_tugas_obj["id_skenario"])
+                sessions_raw.extend(list(sess_q.execute().data or []))
 
         # Lengkapi skenario yang mungkin tidak ada di tugas_praktikum
         extra_sken_ids = [
@@ -1384,27 +1678,45 @@ class SupabaseEvaluationRepository:
                 if sc.get("id"):
                     skenario_map[str(sc["id"])] = sc
 
-        # 5. Ambil rapor_penilaian untuk seluruh sesi praktikum tersebut
+        # 5. Ambil rapor_penilaian & penilaian_dokumentasi untuk seluruh sesi praktikum tersebut (chunk per 100)
         sess_ids = [str(s["id"]) for s in sessions_raw if s.get("id")]
         rapor_map: dict[str, dict[str, Any]] = {}
+        doc_eval_map: dict[str, dict[str, Any]] = {}
         if sess_ids:
-            rp_res = (
-                self.db.table("rapor_penilaian")
-                .select(
-                    "id_sesi, skor_komunikasi_tampil, skor_komunikasi_mentah, "
-                    "skor_konten_tampil, skor_konten_mentah, "
-                    "nilai_gabungan_sistem_tampil, nilai_gabungan_sistem_mentah, "
-                    "nilai_resmi_akhir, detail_kesalahan_kritis, detail_butir_konten, "
-                    "status_rapor, metadata_evaluasi"
+            for chunk_start in range(0, len(sess_ids), 100):
+                chunk_sids = sess_ids[chunk_start : chunk_start + 100]
+                rp_res = (
+                    self.db.table("rapor_penilaian")
+                    .select(
+                        "id_sesi, skor_komunikasi_tampil, skor_komunikasi_mentah, "
+                        "skor_konten_tampil, skor_konten_mentah, "
+                        "nilai_gabungan_sistem_tampil, nilai_gabungan_sistem_mentah, "
+                        "nilai_resmi_akhir, detail_kesalahan_kritis, detail_butir_konten, "
+                        "status_rapor, metadata_evaluasi"
+                    )
+                    .in_("id_sesi", chunk_sids)
+                    .execute()
                 )
-                .in_("id_sesi", sess_ids)
-                .execute()
-            )
-            for rp in rp_res.data or []:
-                if rp.get("id_sesi"):
-                    rapor_map[str(rp["id_sesi"])] = rp
+                for rp in rp_res.data or []:
+                    if rp.get("id_sesi"):
+                        rapor_map[str(rp["id_sesi"])] = rp
+                try:
+                    de_res = (
+                        self.db.table("penilaian_dokumentasi")
+                        .select(
+                            "id_sesi, status_penilaian, skor_dokumentasi_tampil, "
+                            "nilai_resmi_dokumentasi, detail_konsistensi_fabrikasi, metadata_evaluasi"
+                        )
+                        .in_("id_sesi", chunk_sids)
+                        .execute()
+                    )
+                    for de in de_res.data or []:
+                        if de.get("id_sesi"):
+                            doc_eval_map[str(de["id_sesi"])] = de
+                except Exception as exc:
+                    logger.debug("Lookup penilaian_dokumentasi untuk antrean dilewati: %s", exc)
 
-        # 6. Filter hanya sesi yang perlu ditinjau dosen (Inbox Zero)
+        # 6. Filter hanya sesi yang perlu ditinjau dosen (rapor lisan dan/atau dokumentasi)
         search_q = (search or "").strip().lower()
         queue_items: list[dict[str, Any]] = []
 
@@ -1413,18 +1725,21 @@ class SupabaseEvaluationRepository:
             st_eval = str(s.get("status_evaluasi") or "berjalan")
             rp = rapor_map.get(sid)
             rp_st = str((rp or {}).get("status_rapor") or "")
+            doc_ev = doc_eval_map.get(sid)
+            doc_st = str((doc_ev or {}).get("status_penilaian") or "")
 
-            if st_eval == "selesai_ditinjau" or rp_st == "selesai_ditinjau":
-                continue
             if st_eval == "berjalan":
                 continue
 
-            needs_review = (
+            oral_done = st_eval == "selesai_ditinjau" or rp_st == "selesai_ditinjau"
+            needs_oral_review = (not oral_done) and (
                 st_eval == "perlu_ditinjau_dosen"
                 or rp_st == "perlu_ditinjau_dosen"
                 or (bool(s.get("perlu_ditinjau_dosen")) and rp_st != "otomatis")
             )
-            if not needs_review:
+            needs_doc_review = doc_st == "perlu_ditinjau_dosen"
+
+            if not needs_oral_review and not needs_doc_review:
                 continue
 
             mid = str(s.get("id_mahasiswa") or "")
@@ -1441,7 +1756,7 @@ class SupabaseEvaluationRepository:
             sc = skenario_map.get(sk_id, {})
             matched_tugas = tugas_by_kelas_sken.get((kls_id, sk_id))
 
-            # Tentukan pemicu tinjauan dan prioritas (1: kritis, 2: koreksi terlambat/penanda, 3: butir ambigu/lainnya)
+            # Tentukan pemicu tinjauan dan prioritas (1: kritis/fabrikasi, 2: koreksi terlambat/penanda/doc fallback, 3: butir ambigu/lainnya)
             kk_obj = (rp or {}).get("detail_kesalahan_kritis")
             kk_items = (
                 kk_obj.get("items") or []
@@ -1454,7 +1769,13 @@ class SupabaseEvaluationRepository:
             ]
             late_kk = [
                 kk for kk in active_kk
-                if "terlambat" in str(kk.get("status_koreksi") or "").lower()
+                if any(
+                    kw in str(kk.get("status_koreksi") or "").lower()
+                    for kw in ("terlambat", "terlalu lambat")
+                )
+            ]
+            uncorrected_critical_kk = [
+                kk for kk in active_kk if kk not in late_kk
             ]
 
             butir_obj = (rp or {}).get("detail_butir_konten")
@@ -1468,14 +1789,60 @@ class SupabaseEvaluationRepository:
                 if isinstance(b, dict) and bool(b.get("ambigu"))
             ]
 
-            alasan_list: list[str] = list(s.get("alasan_tinjau_dosen") or [])
+            alasan_list: list[str] = list(s.get("alasan_tinjau_dosen") or []) if needs_oral_review else []
             meta_eval = (rp or {}).get("metadata_evaluasi")
-            if isinstance(meta_eval, dict) and isinstance(meta_eval.get("alasan_tinjau_dosen"), list):
+            if needs_oral_review and isinstance(meta_eval, dict) and isinstance(meta_eval.get("alasan_tinjau_dosen"), list):
                 for a in meta_eval["alasan_tinjau_dosen"]:
                     if str(a) not in alasan_list:
                         alasan_list.append(str(a))
 
-            if late_kk:
+            # Analisis temuan dokumentasi bila dokumentasi perlu ditinjau dosen
+            doc_findings_raw = (doc_ev or {}).get("detail_konsistensi_fabrikasi")
+            doc_findings = doc_findings_raw if isinstance(doc_findings_raw, list) else []
+            doc_fab = [f for f in doc_findings if isinstance(f, dict) and str(f.get("jenis") or "") == "fabrikasi"]
+            doc_clin_err = [f for f in doc_findings if isinstance(f, dict) and str(f.get("jenis") or "") == "kesalahan_klinis"]
+            doc_meta = (doc_ev or {}).get("metadata_evaluasi") if isinstance((doc_ev or {}).get("metadata_evaluasi"), dict) else {}
+            doc_fallback = bool(doc_meta.get("fallback_used"))
+
+            if needs_doc_review:
+                if doc_fab:
+                    doc_reason = str(doc_fab[0].get("alasan") or "Terdeteksi indikasi fabrikasi pada formulir dokumentasi.")
+                elif doc_clin_err:
+                    doc_reason = str(doc_clin_err[0].get("alasan") or "Terdeteksi kesalahan klinis tertulis pada formulir dokumentasi.")
+                elif doc_fallback:
+                    doc_reason = "Penilaian dokumentasi menggunakan cadangan sementara sehingga perlu diperiksa dosen."
+                else:
+                    doc_reason = "Formulir dokumentasi perlu verifikasi dosen sebelum nilai resmi ditetapkan."
+                if doc_reason not in alasan_list:
+                    alasan_list.append(doc_reason)
+
+            if needs_oral_review and uncorrected_critical_kk:
+                first = uncorrected_critical_kk[0]
+                priority_rank = 1
+                prioritas = "tinggi"
+                kk_judul = str(first.get("judul") or "").strip()
+                pemicu_judul = f"Kesalahan kritis: {kk_judul[:55]}" if kk_judul else "Kesalahan kritis terdeteksi"
+                pemicu_deskripsi = str(
+                    first.get("deskripsi")
+                    or first.get("judul")
+                    or "Terdeteksi kesalahan klinis kritis yang memerlukan verifikasi dosen."
+                )
+            elif needs_doc_review and (doc_fab or doc_clin_err) and not needs_oral_review:
+                priority_rank = 1
+                prioritas = "tinggi"
+                if doc_fab:
+                    pemicu_judul = "Ketidaksesuaian catatan dokumentasi"
+                    pemicu_deskripsi = str(
+                        doc_fab[0].get("alasan")
+                        or "Terdapat catatan pada dokumentasi yang tidak ditemukan pada percakapan."
+                    )
+                else:
+                    pemicu_judul = "Kesalahan klinis dokumentasi"
+                    pemicu_deskripsi = str(
+                        doc_clin_err[0].get("alasan")
+                        or "Terdapat kesalahan klinis tertulis pada formulir dokumentasi."
+                    )
+            elif needs_oral_review and late_kk:
                 first = late_kk[0]
                 priority_rank = 2
                 prioritas = "sedang"
@@ -1486,25 +1853,18 @@ class SupabaseEvaluationRepository:
                     or first.get("judul")
                     or "Koreksi dilakukan melewati batas toleransi giliran."
                 )
-            elif active_kk:
-                first = active_kk[0]
-                priority_rank = 1
-                prioritas = "tinggi"
-                kk_code = str(first.get("id") or first.get("kode") or "KK")
-                pemicu_judul = f"Kesalahan kritis {kk_code}"
-                pemicu_deskripsi = str(
-                    first.get("deskripsi")
-                    or first.get("judul")
-                    or "Terdeteksi kesalahan klinis kritis yang memerlukan verifikasi dosen."
-                )
-            elif ambig_items:
+            elif needs_doc_review and not needs_oral_review:
+                priority_rank = 2
+                prioritas = "sedang"
+                pemicu_judul = "Dokumentasi perlu ditinjau"
+                pemicu_deskripsi = alasan_list[-1] if alasan_list else "Penilaian dokumentasi memerlukan verifikasi dosen."
+            elif needs_oral_review and ambig_items:
                 first = ambig_items[0]
                 priority_rank = 3
                 prioritas = "rendah"
-                b_code = str(first.get("kode") or "K")
-                b_param = str(first.get("parameter") or "butir klinis")
-                pemicu_judul = "Butir kritis ambigu"
-                pemicu_deskripsi = f"Butir {b_code} ({b_param}) perlu verifikasi dosen."
+                b_param = str(first.get("parameter") or "poin klinis penting")
+                pemicu_judul = "Poin klinis perlu dipastikan"
+                pemicu_deskripsi = f"Poin klinis ({b_param}) perlu verifikasi langsung dosen."
             elif alasan_list:
                 priority_rank = 2 if any("kritis" in a.lower() for a in alasan_list) else 3
                 prioritas = "sedang" if priority_rank == 2 else "rendah"
@@ -1516,18 +1876,28 @@ class SupabaseEvaluationRepository:
                 pemicu_judul = "Verifikasi manual diperlukan"
                 pemicu_deskripsi = "Sesi ditandai perlu ditinjau sebelum nilai resmi diterbitkan."
 
+            if needs_oral_review and needs_doc_review:
+                pemicu_judul = f"{pemicu_judul} + Dokumentasi"
+
+            ns_tampil = _to_int((rp or {}).get("nilai_gabungan_sistem_tampil"))
             nilai_sistem = (
-                _to_int((rp or {}).get("nilai_gabungan_sistem_tampil"))
-                or _to_int((rp or {}).get("nilai_gabungan_sistem_mentah"))
+                ns_tampil
+                if ns_tampil is not None
+                else _to_int((rp or {}).get("nilai_gabungan_sistem_mentah"))
             )
+            sk_tampil = _to_int((rp or {}).get("skor_komunikasi_tampil"))
             skor_kom = (
-                _to_int((rp or {}).get("skor_komunikasi_tampil"))
-                or _to_int((rp or {}).get("skor_komunikasi_mentah"))
+                sk_tampil
+                if sk_tampil is not None
+                else _to_int((rp or {}).get("skor_komunikasi_mentah"))
             )
+            skon_tampil = _to_int((rp or {}).get("skor_konten_tampil"))
             skor_kon = (
-                _to_int((rp or {}).get("skor_konten_tampil"))
-                or _to_int((rp or {}).get("skor_konten_mentah"))
+                skon_tampil
+                if skon_tampil is not None
+                else _to_int((rp or {}).get("skor_konten_mentah"))
             )
+            nilai_doc_sistem = _to_int((doc_ev or {}).get("skor_dokumentasi_tampil"))
 
             queue_items.append({
                 "id_sesi": sid,
@@ -1544,7 +1914,12 @@ class SupabaseEvaluationRepository:
                 "judul_skenario": str(sc.get("judul") or "Skenario Praktikum"),
                 "jenis_skenario": str(sc.get("jenis") or "swamedikasi"),
                 "waktu_selesai": s.get("waktu_selesai") or s.get("waktu_mulai"),
-                "nilai_sistem": nilai_sistem,
+                "nilai_sistem": (
+                    nilai_doc_sistem
+                    if (needs_doc_review and not needs_oral_review)
+                    else (nilai_sistem if nilai_sistem is not None else nilai_doc_sistem)
+                ),
+                "nilai_dokumentasi": nilai_doc_sistem,
                 "skor_komunikasi": skor_kom,
                 "skor_konten": skor_kon,
                 "prioritas": prioritas,
@@ -1552,7 +1927,10 @@ class SupabaseEvaluationRepository:
                 "pemicu_judul": pemicu_judul,
                 "pemicu_deskripsi": pemicu_deskripsi,
                 "alasan_tinjau_dosen": alasan_list,
-                "jumlah_kesalahan_kritis": len(active_kk),
+                "jumlah_kesalahan_kritis": len(active_kk) + len(doc_fab) + len(doc_clin_err),
+                "needs_oral_review": needs_oral_review,
+                "needs_doc_review": needs_doc_review,
+                "target_tab": "dokumentasi" if (needs_doc_review and not needs_oral_review) else "klinis",
             })
 
         queue_items.sort(
@@ -1570,6 +1948,8 @@ class SupabaseEvaluationRepository:
                         "id": str(k["id"]),
                         "nama_kelas": str(k.get("nama_kelas") or "Kelas"),
                         "kode_kelas": k.get("kode_kelas"),
+                        "status": k.get("status"),
+                        "is_active": k.get("is_active"),
                     }
                     for k in kelas_rows
                 ],
@@ -1706,7 +2086,7 @@ class SupabaseEvaluationRepository:
 
         # Pastikan kolom nilai sistem (nilai_gabungan_sistem_*, skor_komunikasi_tampil, skor_konten_tampil) TIDAK disentuh
         update_rapor: dict[str, Any] = {
-            "is_overridden": True,
+            "is_overridden": bool(is_overridden),
             "id_dosen_peninjau": dosen_pengguna_id,
             "skor_komunikasi_dosen": skor_komunikasi_dosen,
             "skor_konten_dosen": skor_konten_dosen,
@@ -1732,6 +2112,33 @@ class SupabaseEvaluationRepository:
             "status_evaluasi": "selesai_ditinjau",
             "perlu_ditinjau_dosen": False,
         }).eq("id", session_id).execute()
+
+        # Catat juga ke tabel public.log_audit agar terekam di Log Audit Admin
+        try:
+            from app.repositories.admin_repo import record_admin_log
+
+            record_admin_log(
+                db=self.db,
+                actor_id=dosen_pengguna_id,
+                entitas="rapor_penilaian",
+                entitas_id=session_id,
+                action="override_nilai",
+                title="Penetapan / Override Nilai Rapor",
+                detail=(
+                    f"Nilai resmi rapor: {prev_label} -> {int(nilai_resmi_akhir)}"
+                    + (f" ({clean_alasan[:140]})" if clean_alasan else "")
+                ),
+                actor_name=dosen_nama,
+                actor_email="",
+                meta={
+                    "session_id": session_id,
+                    "is_overridden": bool(is_overridden),
+                    "nilai_sebelumnya": prev_official,
+                    "nilai_resmi_akhir": int(nilai_resmi_akhir),
+                },
+            )
+        except Exception:
+            pass
 
         return rp_res.data[0]
 
@@ -1882,6 +2289,7 @@ class SupabaseEvaluationRepository:
         *,
         session_id: str,
         id_dosen: str,
+        is_overridden: bool | None = None,
         skor_kelengkapan_dosen: float | None = None,
         skor_akurasi_dosen: float | None = None,
         skor_konsistensi_dosen: float | None = None,
@@ -1953,12 +2361,40 @@ class SupabaseEvaluationRepository:
         logs = list(existing.get("log_audit_sistem") or [])
         logs.append(audit_entry)
 
+        sys_score = existing.get("skor_dokumentasi_tampil")
+        sys_rounded = int(round(float(sys_score))) if sys_score is not None else None
+
+        def _pillar_differs(submitted: float | None, sys_val: Any) -> bool:
+            if submitted is None:
+                return False
+            if sys_val is None:
+                return True
+            try:
+                return abs(float(submitted) - float(sys_val)) >= 0.5
+            except (TypeError, ValueError):
+                return True
+
+        kel_changed = _pillar_differs(skor_kelengkapan_dosen, existing.get("skor_kelengkapan"))
+        aku_changed = _pillar_differs(skor_akurasi_dosen, existing.get("skor_akurasi_klinis"))
+        kon_changed = _pillar_differs(skor_konsistensi_dosen, existing.get("skor_konsistensi_transkrip"))
+        final_changed = sys_rounded is not None and int(nilai_resmi_dokumentasi) != sys_rounded
+        any_score_changed = final_changed or kel_changed or aku_changed or kon_changed
+
+        computed_overridden = (
+            bool(is_overridden) if is_overridden is not None else any_score_changed
+        )
+
+        # Hanya simpan kolom *_dosen bila nilainya benar-benar diubah agar badge "Dosen: XX" tidak muncul palsu saat menyetujui nilai sistem
+        saved_kel_dosen = skor_kelengkapan_dosen if kel_changed else None
+        saved_aku_dosen = skor_akurasi_dosen if aku_changed else None
+        saved_kon_dosen = skor_konsistensi_dosen if kon_changed else None
+
         # Nilai asli sistem (skor_dokumentasi_mentah/tampil & 3 pilar sistem) TIDAK ditimpa
         update_payload: dict[str, Any] = {
-            "is_overridden": True,
-            "skor_kelengkapan_dosen": skor_kelengkapan_dosen,
-            "skor_akurasi_dosen": skor_akurasi_dosen,
-            "skor_konsistensi_dosen": skor_konsistensi_dosen,
+            "is_overridden": computed_overridden,
+            "skor_kelengkapan_dosen": saved_kel_dosen,
+            "skor_akurasi_dosen": saved_aku_dosen,
+            "skor_konsistensi_dosen": saved_kon_dosen,
             "nilai_resmi_dokumentasi": int(nilai_resmi_dokumentasi),
             "catatan_override_butir": (
                 catatan_override_butir
@@ -1982,6 +2418,34 @@ class SupabaseEvaluationRepository:
         )
         if not (upd_res.data or []):
             raise LookupError("Gagal memperbarui penilaian dokumentasi.")
+
+        # Catat juga ke public.log_audit agar terekam di Log Audit Admin
+        try:
+            from app.repositories.admin_repo import record_admin_log
+
+            record_admin_log(
+                db=self.db,
+                actor_id=id_dosen,
+                entitas="rapor_penilaian",
+                entitas_id=session_id,
+                action="override_dokumentasi",
+                title="Penetapan / Override Nilai Dokumentasi",
+                detail=(
+                    f"Nilai resmi dokumentasi: {prev_val if prev_val is not None else '—'} -> {int(nilai_resmi_dokumentasi)}"
+                    + (f" ({clean_reason[:140]})" if clean_reason else "")
+                ),
+                actor_name=dosen_nama,
+                actor_email="",
+                meta={
+                    "session_id": session_id,
+                    "is_overridden": computed_overridden,
+                    "nilai_sebelumnya": prev_val,
+                    "nilai_resmi_dokumentasi": int(nilai_resmi_dokumentasi),
+                },
+            )
+        except Exception:
+            pass
+
         return upd_res.data[0]
 
     async def submit_dosen_documentation_review(
@@ -1989,6 +2453,7 @@ class SupabaseEvaluationRepository:
         *,
         session_id: str,
         id_dosen: str,
+        is_overridden: bool | None = None,
         skor_kelengkapan_dosen: float | None = None,
         skor_akurasi_dosen: float | None = None,
         skor_konsistensi_dosen: float | None = None,
@@ -2001,6 +2466,7 @@ class SupabaseEvaluationRepository:
             self._submit_dosen_doc_review_sync,
             session_id=session_id,
             id_dosen=id_dosen,
+            is_overridden=is_overridden,
             skor_kelengkapan_dosen=skor_kelengkapan_dosen,
             skor_akurasi_dosen=skor_akurasi_dosen,
             skor_konsistensi_dosen=skor_konsistensi_dosen,

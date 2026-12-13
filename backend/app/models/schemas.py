@@ -1,18 +1,6 @@
 from datetime import datetime
-from typing import Any, List, Literal, Optional
+from typing import Any, Literal, Optional
 from pydantic import BaseModel, Field
-
-
-class TranscriptTurn(BaseModel):
-    giliran: int
-    pembicara: str
-    teks: str
-
-
-class EvaluationRequest(BaseModel):
-    id_sesi: str
-    id_skenario: str
-    transkrip: List[TranscriptTurn]
 
 
 ModeSesi = Literal["mandiri", "praktikum"]
@@ -31,6 +19,11 @@ PatientEmotion = Literal[
 ]
 StatusEvaluasi = Literal[
     "berjalan",
+    "selesai_otomatis",
+    "perlu_ditinjau_dosen",
+    "selesai_ditinjau",
+    "tidak_cukup_data",
+    "tidak_dapat_dinilai",
     "selesai otomatis",
     "perlu ditinjau dosen",
     "selesai ditinjau",
@@ -45,6 +38,14 @@ class ElevenLabsAlignmentSchema(BaseModel):
     character_end_times_seconds: list[float] = Field(default_factory=list)
 
 
+class EmotionSegmentSchema(BaseModel):
+    text: str
+    emotion: PatientEmotion = "neutral"
+    intensity: float = Field(default=0.75, ge=0.0, le=1.0)
+    char_start: int = Field(default=0, ge=0)
+    char_end: int = Field(default=0, ge=0)
+
+
 class SynthesizeSpeechRequest(BaseModel):
     text: str = Field(min_length=1, max_length=2500)
     voice_id: Optional[str] = None
@@ -57,6 +58,7 @@ class SynthesizeSpeechResponse(BaseModel):
     audio_mime_type: str = "audio/mpeg"
     alignment: Optional[ElevenLabsAlignmentSchema] = None
     emotion: PatientEmotion = "neutral"
+    emotion_segments: list[EmotionSegmentSchema] = Field(default_factory=list)
 
 
 class TranscribeSpeechResponse(BaseModel):
@@ -64,6 +66,7 @@ class TranscribeSpeechResponse(BaseModel):
     model: str = "whisper-large-v3-turbo"
     status_asr_valid: bool = True
     vocal_metrics: Optional[dict[str, Any]] = None
+    stt_receipt_id: Optional[str] = None
 
 
 class SafePatientInfo(BaseModel):
@@ -134,6 +137,7 @@ class SimulationTurnRequest(BaseModel):
     waktu_mulai_detik: int = Field(default=0, ge=0)
     status_asr_valid: bool = True
     vocal_metrics: Optional[dict[str, Any]] = None
+    stt_receipt_id: Optional[str] = None
     history: list[TurnHistoryItem] = Field(default_factory=list)
 
 
@@ -151,19 +155,16 @@ class SimulationTurnResponse(BaseModel):
     audio_mime_type: str = "audio/mpeg"
     alignment: Optional[ElevenLabsAlignmentSchema] = None
     emotion: PatientEmotion = "neutral"
+    emotion_segments: list[EmotionSegmentSchema] = Field(default_factory=list)
 
 
-class FinishSimulationRequest(BaseModel):
-    session_id: str
-    skenario_id: str
-    mode: ModeSesi
-    reason: Literal["completed", "timeout", "aborted"] = "completed"
-
-
-class FinishSimulationResponse(BaseModel):
-    session_id: str
-    status_evaluasi: StatusEvaluasi
-    ended_at: datetime
+class MandiriTimerConfig(BaseModel):
+    batas_waktu_aktif: bool = True
+    maks_durasi_simulasi_menit: int = Field(default=10, ge=1, le=60)
+    maks_durasi_dokumentasi_menit: int = Field(default=3, ge=1, le=30)
+    penalti_aktif: bool = True
+    penalti_overtime_simulasi: int = Field(default=3, ge=0, le=20)
+    penalti_overtime_dokumentasi: int = Field(default=3, ge=0, le=20)
 
 
 class StartSimulationRequest(BaseModel):
@@ -171,6 +172,7 @@ class StartSimulationRequest(BaseModel):
     mode: ModeSesi
     id_mahasiswa: str
     waktu_mulai_detik: int = Field(default=0, ge=0)
+    konfigurasi_waktu: Optional[MandiriTimerConfig] = None
 
 
 class ResumedTranscriptItem(BaseModel):
@@ -188,9 +190,9 @@ class StartSimulationResponse(BaseModel):
     skenario_id: str
     mode: ModeSesi
     status_evaluasi: StatusEvaluasi
-    opening_turn_id: str
-    opening_kode_giliran: str = "PSN-01"
-    opening_text: str
+    opening_turn_id: str = ""
+    opening_kode_giliran: str = ""
+    opening_text: str = ""
     persona_context: PatientPersonaContext
     created_at: datetime
     is_resumed: bool = False
@@ -200,6 +202,8 @@ class StartSimulationResponse(BaseModel):
     audio_mime_type: str = "audio/mpeg"
     alignment: Optional[ElevenLabsAlignmentSchema] = None
     emotion: PatientEmotion = "neutral"
+    emotion_segments: list[EmotionSegmentSchema] = Field(default_factory=list)
+    konfigurasi_waktu: Optional[dict[str, Any]] = None
 
 
 class FinishChecklistItem(BaseModel):
@@ -211,7 +215,7 @@ class FinishChecklistItem(BaseModel):
 class SimulationFinishRequest(BaseModel):
     session_id: str
     skenario_id: str
-    durasi_detik: int = 0
+    durasi_detik: int = Field(default=0, ge=0)
     mode: str | None = None
     force_finish: bool = False
     discard_on_force_finish: bool = False
@@ -232,17 +236,17 @@ class SimulationFinishResponse(BaseModel):
 
 
 class SaveDocumentationRequest(BaseModel):
-    nama_pasien: str = Field(default="")
-    usia_pasien: str = Field(default="")
-    jenis_kelamin: str = Field(default="")
-    nama_dokter: str = Field(default="")
-    keluhan_diagnosa: str = Field(default="")
-    riwayat_alergi: str = Field(default="")
-    obat_lain_penyerta: str = Field(default="")
-    nama_obat_dosis: str = Field(default="")
-    instruksi_khusus: str = Field(default="")
-    edukasi_tindak_lanjut: str = Field(default="")
-    durasi_pengisian_detik: int = Field(default=0, ge=0)
+    nama_pasien: str = Field(default="", max_length=200)
+    usia_pasien: str = Field(default="", max_length=120)
+    jenis_kelamin: str = Field(default="", max_length=60)
+    nama_dokter: str = Field(default="", max_length=200)
+    keluhan_diagnosa: str = Field(default="", max_length=2000)
+    riwayat_alergi: str = Field(default="", max_length=1500)
+    obat_lain_penyerta: str = Field(default="", max_length=1500)
+    nama_obat_dosis: str = Field(default="", max_length=2500)
+    instruksi_khusus: str = Field(default="", max_length=2500)
+    edukasi_tindak_lanjut: str = Field(default="", max_length=3000)
+    durasi_pengisian_detik: int = Field(default=0, ge=0, le=86400)
     waktu_habis: bool = Field(default=False)
 
 

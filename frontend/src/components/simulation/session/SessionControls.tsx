@@ -1,12 +1,15 @@
-import { Info, Loader2, Lock, Mic, Square } from "lucide-react";
+import { Info, Loader2, Lock, Mic, Square, Trash2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { CaseMode } from "@/types/simulation";
 
 interface Props {
   recording: boolean;
   isTranscribing?: boolean;
+  isSending?: boolean;
   recordTime: string;
+  audioLevel?: number;
   canFinish: boolean;
+  studentTurnCount?: number;
   mode?: CaseMode;
   isFinishing?: boolean;
   isSessionFinished?: boolean;
@@ -14,13 +17,17 @@ interface Props {
   onToggleRecord: () => void;
   onCancelRecord: () => void;
   onFinish: () => void;
+  onDiscardZeroTurn?: () => void;
 }
 
 export function SessionControls({
   recording,
   isTranscribing = false,
+  isSending = false,
   recordTime,
+  audioLevel = 0,
   canFinish,
+  studentTurnCount = 0,
   mode = "mandiri",
   isFinishing = false,
   isSessionFinished = false,
@@ -28,11 +35,25 @@ export function SessionControls({
   onToggleRecord,
   onCancelRecord,
   onFinish,
+  onDiscardZeroTurn,
 }: Props) {
-  const allowClickWhenIncomplete = mode === "mandiri" && !isSessionFinished;
+  // Pada Mode Mandiri saat 0 giliran, "Selesaikan Sesi" dinonaktifkan dan diarahkan ke "Batalkan / Hapus Sesi"
+  const allowClickWhenIncomplete = mode === "mandiri" && studentTurnCount >= 1 && !isSessionFinished;
+  const isVoiceBusy = isTranscribing || isSending;
   const isFinishDisabled =
-    isSessionFinished || isFinishing || (!canFinish && !allowClickWhenIncomplete);
-  const showLockIcon = !canFinish && mode === "praktikum" && !isSessionFinished;
+    isSessionFinished ||
+    isFinishing ||
+    isVoiceBusy ||
+    recording ||
+    (!canFinish && !allowClickWhenIncomplete);
+  const showLockIcon = !canFinish && !allowClickWhenIncomplete && !isSessionFinished;
+  const showZeroTurnDiscard =
+    mode === "mandiri" &&
+    studentTurnCount === 0 &&
+    !isSessionFinished &&
+    !recording &&
+    Boolean(onDiscardZeroTurn);
+  const isMicDisabled = isSessionFinished || isFinishing || isVoiceBusy;
 
   return (
     <footer className="rounded-xl border border-line bg-white px-5 py-3.5">
@@ -45,6 +66,21 @@ export function SessionControls({
             >
               <span className="h-2 w-2 animate-pulse rounded-full bg-red-600" />
               Merekam {recordTime}
+              <span
+                aria-hidden="true"
+                className="ml-0.5 inline-flex h-3.5 items-end gap-0.5"
+              >
+                {[0.45, 0.9, 1, 0.6].map((weight, idx) => {
+                  const pct = Math.max(20, Math.min(100, Math.round(audioLevel * weight * 100)));
+                  return (
+                    <span
+                      key={idx}
+                      style={{ height: `${pct}%` }}
+                      className="w-0.5 rounded-full bg-red-600 transition-[height] duration-75"
+                    />
+                  );
+                })}
+              </span>
             </span>
           )}
           {!recording && isTranscribing && (
@@ -53,7 +89,16 @@ export function SessionControls({
               className="inline-flex items-center gap-2 whitespace-nowrap rounded-lg border border-sky-200 bg-sky-50 px-3 py-1.5 text-xs font-semibold text-sky-800"
             >
               <Loader2 size={13} className="animate-spin" />
-              Mentranskripsi suara...
+              Mentranskripsi &amp; mengirim...
+            </span>
+          )}
+          {!recording && !isTranscribing && isSending && (
+            <span
+              role="status"
+              className="inline-flex items-center gap-2 whitespace-nowrap rounded-lg border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-800"
+            >
+              <Loader2 size={13} className="animate-spin" />
+              Menunggu respons pasien...
             </span>
           )}
         </div>
@@ -61,7 +106,7 @@ export function SessionControls({
         <button
           type="button"
           onClick={onToggleRecord}
-          disabled={isSessionFinished || isFinishing || isTranscribing}
+          disabled={isMicDisabled}
           aria-pressed={recording}
           className={cn(
             "inline-flex w-full min-w-64 items-center justify-center gap-3 rounded-full px-5 py-2.5 text-sm font-semibold transition active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-50 lg:w-auto",
@@ -76,7 +121,7 @@ export function SessionControls({
               recording ? "bg-white text-red-600" : "bg-white/15 text-white",
             )}
           >
-            {isTranscribing ? (
+            {isVoiceBusy ? (
               <Loader2 size={17} className="animate-spin" />
             ) : recording ? (
               <Square size={15} fill="currentColor" />
@@ -87,13 +132,21 @@ export function SessionControls({
           <span className="text-left leading-tight">
             <span className="block">
               {isTranscribing
-                ? "Mentranskripsi..."
-                : recording
-                  ? "Selesai & Transkripsi"
-                  : "Tekan untuk Bicara"}
+                ? "Memproses suara..."
+                : isSending
+                  ? "Mengirim ke pasien..."
+                  : recording
+                    ? "Selesai & Kirim"
+                    : "Tekan untuk Bicara"}
             </span>
             <span className="block text-[11px] font-normal text-white/75">
-              {isTranscribing ? "Memproses audio dengan Whisper" : "atau tahan Space"}
+              {isTranscribing
+                ? "Otomatis terkirim setelah selesai"
+                : isSending
+                  ? "Pasien sedang menyiapkan jawaban"
+                  : recording
+                    ? "Lepas Space atau klik untuk kirim"
+                    : "atau tahan Space untuk bicara"}
             </span>
           </span>
         </button>
@@ -108,6 +161,16 @@ export function SessionControls({
                 className="flex-1 whitespace-nowrap rounded-lg border border-line bg-white px-4 py-2 text-xs font-medium text-muted hover:bg-slate-50 hover:text-ink disabled:opacity-50 lg:flex-none"
               >
                 Batalkan
+              </button>
+            )}
+            {showZeroTurnDiscard && (
+              <button
+                type="button"
+                onClick={onDiscardZeroTurn}
+                disabled={isFinishing || isVoiceBusy}
+                className="inline-flex flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-rose-200 bg-rose-50 px-3.5 py-2 text-xs font-semibold text-rose-700 transition hover:bg-rose-100 disabled:opacity-50 lg:flex-none"
+              >
+                <Trash2 size={13} /> Batalkan / Hapus Sesi
               </button>
             )}
             <button

@@ -60,8 +60,8 @@ export default function BankKasusPage() {
       
       if (items.length === 1 && page > 1) setPage(page - 1);
     },
-    onError: (err: any) => {
-      alert(err.message);
+    onError: () => {
+      // Ditampilkan pada banner pesan error global di bawah daftar kartu
     },
   });
 
@@ -74,11 +74,11 @@ export default function BankKasusPage() {
           </p>
           <h1 className="mt-2 font-serif text-3xl font-bold">Bank Kasus & Studio Skenario</h1>
           <p className="mt-1 max-w-xl text-sm text-muted">
-            Kelola modul skenario praktikum farmasi klinis dan susun kasus interaktif baru dengan
-            panduan wizard terstruktur.
+            Kelola daftar skenario kasus dan buat skenario baru untuk mahasiswa.
           </p>
         </div>
         <Link
+          data-tour="bank-header"
           to="/dosen/kasus/baru"
           className="inline-flex items-center gap-2 whitespace-nowrap rounded-xl bg-gold-400 px-5 py-3 text-sm font-bold text-navy-900 shadow-md hover:brightness-95"
         >
@@ -87,7 +87,7 @@ export default function BankKasusPage() {
       </header>
 
       {/* Pencarian & filter */}
-      <section className="rounded-2xl border border-line bg-white p-4 shadow-sm">
+      <section data-tour="bank-filter" className="rounded-2xl border border-line bg-white p-4 shadow-sm">
         <div className="flex flex-wrap items-center gap-3">
           <label className="relative min-w-60 flex-1">
             <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted" />
@@ -105,7 +105,7 @@ export default function BankKasusPage() {
             aria-label="Filter kategori"
             className={select}
           >
-            <option value="semua">Semua Kategori ({counts.data?.total ?? 0})</option>
+            <option value="semua">Semua Kategori ({counts.data?.[tab] ?? 0})</option>
             {Object.keys(JENIS_META).map((k) => (
               <option key={k} value={k}>{jenisMeta(k).label}</option>
             ))}
@@ -158,7 +158,7 @@ export default function BankKasusPage() {
           className="inline-flex items-center gap-2 whitespace-nowrap rounded-lg border border-line bg-white px-4 py-2 text-xs font-medium hover:bg-cream"
         >
           {list.isFetching ? <RefreshCw size={14} className="animate-spin" /> : <ShieldCheck size={14} className="text-lime-700" />}
-          Sinkronisasi Modul Praktikum Terkini
+          Muat Ulang Daftar
         </button>
       </div>
 
@@ -188,7 +188,7 @@ export default function BankKasusPage() {
       )}
 
       {items.length > 0 && (
-        <div className={cn("grid gap-5 md:grid-cols-2 xl:grid-cols-3", list.isPlaceholderData && "opacity-60 transition")}>
+        <div data-tour="bank-grid" className={cn("grid gap-5 md:grid-cols-2 xl:grid-cols-3", list.isPlaceholderData && "opacity-60 transition")}>
           {items.map((s) => (
             <SkenarioCard
               key={s.id}
@@ -208,8 +208,12 @@ export default function BankKasusPage() {
 
       {/* Pesan Error Global */}
       {(change.isError || deleteMutation.isError) && (
-        <div role="alert" className="rounded-lg bg-red-50 px-4 py-3 text-xs text-red-700">
-          Gagal memproses aksi skenario. Coba lagi.
+        <div role="alert" className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-xs text-red-700">
+          {deleteMutation.error instanceof Error
+            ? deleteMutation.error.message
+            : change.error instanceof Error
+              ? change.error.message
+              : "Gagal memproses aksi skenario. Coba lagi."}
         </div>
       )}
 

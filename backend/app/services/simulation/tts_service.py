@@ -1,25 +1,111 @@
 import asyncio
 import logging
+import re
+import time
 from dataclasses import dataclass
 from typing import Any
 
+from elevenlabs import VoiceSettings
 from elevenlabs.client import AsyncElevenLabs
 
 from app.core.config import settings
+from app.core.latency import elapsed_ms_since, log_provider_latency
 
 logger = logging.getLogger(__name__)
 
-# Model multibahasa yang mendukung Bahasa Indonesia secara baik
+# Model multibahasa ekspresif yang mendukung Bahasa Indonesia secara alami
 _FALLBACK_TTS_MODELS: tuple[str, ...] = (
+    "eleven_v3",
     "eleven_multilingual_v2",
     "eleven_flash_v2_5",
     "eleven_turbo_v2_5",
 )
 
-# Hanya model v2.5 yang menerima parameter `language_code` pada API ElevenLabs
+# Model yang menerima parameter `language_code` pada API ElevenLabs
 _LANGUAGE_CODE_MODELS: frozenset[str] = frozenset(
-    {"eleven_flash_v2_5", "eleven_turbo_v2_5"}
+    {"eleven_v3", "eleven_flash_v2_5", "eleven_turbo_v2_5"}
 )
+
+# Model v3 tidak mendukung parameter `speed` maupun `use_speaker_boost`
+_V3_MODELS: frozenset[str] = frozenset({"eleven_v3"})
+
+# Preset prosodi per emosi agar intonasi percakapan Bahasa Indonesia terdengar alami & tidak robotik:
+# - stability lebih rendah (0.28–0.40) -> variasi naik-turun nada lebih hidup
+# - style lebih terasa (0.18–0.38) -> ekspresi percakapan lebih manusiawi
+# - speed dijaga >= 0.99 pada v2/v2.5 agar tidak muncul artefak peregangan suara yang robotik
+_EMOTION_VOICE_PROFILES: dict[str, dict[str, float]] = {
+    "neutral":   {"stability": 0.40, "similarity_boost": 0.75, "style": 0.18, "speed": 1.00},
+    "anxious":   {"stability": 0.30, "similarity_boost": 0.75, "style": 0.30, "speed": 1.03},
+    "confused":  {"stability": 0.32, "similarity_boost": 0.75, "style": 0.28, "speed": 1.00},
+    "pain":      {"stability": 0.30, "similarity_boost": 0.75, "style": 0.34, "speed": 0.99},
+    "relieved":  {"stability": 0.38, "similarity_boost": 0.75, "style": 0.24, "speed": 1.00},
+    "sad":       {"stability": 0.33, "similarity_boost": 0.75, "style": 0.30, "speed": 0.99},
+    "angry":     {"stability": 0.28, "similarity_boost": 0.75, "style": 0.38, "speed": 1.04},
+    "surprised": {"stability": 0.28, "similarity_boost": 0.75, "style": 0.36, "speed": 1.03},
+    "skeptical": {"stability": 0.34, "similarity_boost": 0.75, "style": 0.26, "speed": 1.00},
+    "disgust":   {"stability": 0.32, "similarity_boost": 0.75, "style": 0.30, "speed": 1.00},
+}
+
+
+def _is_male_gender(jenis_kelamin: str | None) -> bool:
+    gender = (jenis_kelamin or "").strip().lower()
+    if not gender:
+        return False
+    if gender in {"p", "f", "w", "perempuan", "wanita", "female", "cewek"}:
+        return False
+    if any(m in gender for m in ("perempuan", "wanita", "female", "cewek")):
+        return False
+    if gender in {"l", "m", "laki-laki", "laki laki", "pria", "male", "cowok"}:
+        return True
+    return bool(re.search(r"\b(?:laki|pria|male|cowok)\b", gender))
+
+
+def resolve_voice_settings(
+    emotion: str | None = None,
+    intensity: float | None = None,
+    *,
+    is_male: bool = False,
+    model_id: str | None = None,
+) -> VoiceSettings:
+    key = (emotion or "neutral").strip().lower()
+    neutral = _EMOTION_VOICE_PROFILES["neutral"]
+    target = _EMOTION_VOICE_PROFILES.get(key, neutral)
+
+    # Interpolasi lembut antara profil netral dan profil emosi berdasarkan intensity (0..1)
+    blend = 1.0 if intensity is None else max(0.35, min(1.0, float(intensity)))
+    if key == "neutral":
+        blend = 1.0
+
+    def _lerp(a: float, b: float, t: float) -> float:
+        return a + (b - a) * t
+
+    stability = _lerp(neutral["stability"], target["stability"], blend)
+    similarity_boost = _lerp(neutral["similarity_boost"], target["similarity_boost"], blend)
+    style = _lerp(neutral["style"], target["style"], blend)
+    speed = _lerp(neutral["speed"], target["speed"], blend)
+
+    # Suara pria pada ElevenLabs cenderung lebih datar/kaku pada stability sedang,
+    # sehingga diberi rentang nada lebih dinamis dan ekspresi sedikit lebih tinggi
+    if is_male:
+        stability = max(0.24, stability - 0.06)
+        style = min(0.45, style + 0.08)
+        speed = max(1.00, speed)
+
+    normalized_model = (model_id or "").strip().lower()
+    if normalized_model in _V3_MODELS:
+        return VoiceSettings(
+            stability=round(stability, 3),
+            similarity_boost=round(similarity_boost, 3),
+            style=round(style, 3),
+        )
+
+    return VoiceSettings(
+        stability=round(stability, 3),
+        similarity_boost=round(similarity_boost, 3),
+        style=round(style, 3),
+        use_speaker_boost=True,
+        speed=round(speed, 3),
+    )
 
 
 @dataclass(slots=True)
@@ -107,7 +193,7 @@ class ElevenLabsTTSService:
             api_key if api_key is not None else settings.resolved_elevenlabs_api_key
         ).strip()
         self.default_model_id = (
-            default_model_id or settings.ELEVENLABS_MODEL_ID or "eleven_multilingual_v2"
+            default_model_id or settings.ELEVENLABS_MODEL_ID or "eleven_v3"
         ).strip()
         self.timeout_seconds = timeout_seconds
         self._client: AsyncElevenLabs | None = (
@@ -125,12 +211,19 @@ class ElevenLabsTTSService:
         if voice_id and voice_id.strip():
             return voice_id.strip()
 
+        clean_gender = (jenis_kelamin or "").strip()
+        if _is_male_gender(clean_gender):
+            return settings.ELEVENLABS_MALE_VOICE_ID.strip()
+
+        clean_low = clean_gender.lower()
+        if clean_low and (
+            clean_low == "p"
+            or any(kw in clean_low for kw in ("perempuan", "wanita", "female", "ibu", "mbak", "nyonya"))
+        ):
+            return settings.ELEVENLABS_FEMALE_VOICE_ID.strip()
+
         if settings.ELEVENLABS_VOICE_ID.strip():
             return settings.ELEVENLABS_VOICE_ID.strip()
-
-        gender = (jenis_kelamin or "").strip().lower()
-        if gender in {"laki-laki", "laki laki", "pria", "male", "l", "m"}:
-            return settings.ELEVENLABS_MALE_VOICE_ID.strip()
 
         # Default ke suara wanita sesuai avatar brunette.glb
         return settings.ELEVENLABS_FEMALE_VOICE_ID.strip()
@@ -142,6 +235,9 @@ class ElevenLabsTTSService:
         voice_id: str | None = None,
         jenis_kelamin: str | None = None,
         model_id: str | None = None,
+        emotion: str | None = None,
+        emotion_intensity: float | None = None,
+        previous_text: str | None = None,
     ) -> TTSResult:
         clean_text = (text or "").strip()
         if not clean_text:
@@ -162,15 +258,29 @@ class ElevenLabsTTSService:
             voice_id=voice_id,
             jenis_kelamin=jenis_kelamin,
         )
+        is_male = _is_male_gender(jenis_kelamin) or (
+            chosen_voice == settings.ELEVENLABS_MALE_VOICE_ID.strip()
+        )
+        clean_prev = (previous_text or "").strip()[:240] or None
         models_to_try = _dedupe_models(model_id or self.default_model_id)
 
         for candidate_model in models_to_try:
+            attempt_start = time.perf_counter()
+            voice_settings = resolve_voice_settings(
+                emotion,
+                intensity=emotion_intensity,
+                is_male=is_male,
+                model_id=candidate_model,
+            )
             kwargs: dict[str, Any] = {
                 "voice_id": chosen_voice,
                 "text": clean_text,
                 "model_id": candidate_model,
                 "output_format": "mp3_44100_128",
+                "voice_settings": voice_settings,
             }
+            if clean_prev:
+                kwargs["previous_text"] = clean_prev
             if candidate_model in _LANGUAGE_CODE_MODELS:
                 kwargs["language_code"] = "id"
 
@@ -181,25 +291,57 @@ class ElevenLabsTTSService:
                 )
                 audio_b64 = getattr(response, "audio_base_64", None)
                 if not audio_b64:
+                    log_provider_latency(
+                        "ELEVENLABS",
+                        elapsed_ms_since(attempt_start),
+                        status="KOSONG",
+                        level="warning",
+                        model=candidate_model,
+                        teks=f"{len(clean_text)} karakter",
+                    )
                     logger.warning(
                         "ElevenLabs (%s) mengembalikan audio kosong.", candidate_model
                     )
                     continue
 
                 alignment = _extract_alignment(response)
+                log_provider_latency(
+                    "ELEVENLABS",
+                    elapsed_ms_since(attempt_start),
+                    status="OK",
+                    model=candidate_model,
+                    teks=f"{len(clean_text)} karakter",
+                    audio=f"{len(str(audio_b64)) / 1024.0:.1f} KB",
+                )
                 return TTSResult(
                     audio_base64=str(audio_b64),
                     audio_mime_type="audio/mpeg",
                     alignment=alignment,
                 )
             except asyncio.TimeoutError:
+                log_provider_latency(
+                    "ELEVENLABS",
+                    elapsed_ms_since(attempt_start),
+                    status="TIMEOUT",
+                    level="warning",
+                    model=candidate_model,
+                    teks=f"{len(clean_text)} karakter",
+                )
                 logger.warning(
-                    "ElevenLabs TTS timeout (>%.1fs) pada model '%s'.",
+                    "ElevenLabs TTS timeout (>%.1fs) pada model '%s'; mencoba model fallback.",
                     self.timeout_seconds,
                     candidate_model,
                 )
-                break
+                continue
             except Exception as exc:
+                log_provider_latency(
+                    "ELEVENLABS",
+                    elapsed_ms_since(attempt_start),
+                    status=f"ERROR ({type(exc).__name__})",
+                    level="warning",
+                    model=candidate_model,
+                    teks=f"{len(clean_text)} karakter",
+                )
                 err_text = str(exc).lower()
                 # Jika masalah autentikasi / kuota habis, tidak perlu retry model lain
                 if any(

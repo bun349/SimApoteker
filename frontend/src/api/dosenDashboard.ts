@@ -1,4 +1,5 @@
 import { supabase } from "@/lib/supabase";
+import { formatPlainReviewReason } from "@/lib/raporFormatters";
 import { fetchDosenRecapApi, type DosenRecapResponse } from "@/api/rekap";
 import { fetchDosenReviewQueueApi } from "@/api/antrean";
 
@@ -22,6 +23,7 @@ export interface DashboardSessionSnippet {
   waktu_selesai: string | null;
   nilai_sistem: number | null;
   nilai_resmi: number | null;
+  target_tab?: "klinis" | "dokumentasi";
   is_overridden: boolean;
   status_ui: DashboardSessionStatus;
   diagnostik: string;
@@ -75,17 +77,16 @@ export async function fetchDosenDashboardData(params: {
 }): Promise<DosenDashboardData> {
   const { idDosen, authUserId } = params;
 
-  // 1. Ambil rekap kelas & antrean secara paralel (menggunakan endpoint backend + fallback Supabase)
+  // 1. Ambil rekap kelas aktif & antrean secara paralel (menggunakan endpoint backend + fallback Supabase)
   const [recap, queueRes, skenarioRes, kamusRes] = await Promise.all([
-    fetchDosenRecapApi({ idDosen, authUserId }),
+    fetchDosenRecapApi({ idDosen, authUserId, onlyActiveClasses: true }),
     fetchDosenReviewQueueApi({ idDosen, authUserId }),
     supabase
       .from("skenario_praktikum")
       .select("id, kode_skenario, versi, judul, jenis, status_rilis, updated_at, created_at")
       .eq("id_dosen_penyusun", idDosen)
       .neq("status_rilis", "arsip")
-      .order("updated_at", { ascending: false })
-      .limit(40),
+      .order("updated_at", { ascending: false }),
     supabase
       .from("kamus_istilah_umum")
       .select("id", { count: "exact", head: true })
@@ -126,13 +127,19 @@ export async function fetchDosenDashboardData(params: {
     ]),
   );
 
-  // Bila daftar studentMap masih kosong namun ada kelas, coba ambil mahasiswa langsung
+  // Bila daftar studentMap masih kosong namun ada kelas, coba ambil mahasiswa langsung (union anggota_kelas)
   if (studentMap.size === 0 && kelasIds.length > 0) {
-    const { data: mhsRows } = await supabase
-      .from("pengguna")
-      .select("id, nama_lengkap, nomor_induk, id_kelas")
-      .eq("peran", "mahasiswa")
-      .in("id_kelas", kelasIds);
+    const [{ data: mhsRows }, { data: akRows }] = await Promise.all([
+      supabase
+        .from("pengguna")
+        .select("id, nama_lengkap, nomor_induk, id_kelas")
+        .eq("peran", "mahasiswa")
+        .in("id_kelas", kelasIds),
+      supabase
+        .from("anggota_kelas")
+        .select("id_mahasiswa, id_kelas")
+        .in("id_kelas", kelasIds),
+    ]);
     for (const m of (mhsRows || []) as Array<Record<string, any>>) {
       if (!m.id) continue;
       const kId = String(m.id_kelas || "");
@@ -143,6 +150,27 @@ export async function fetchDosenDashboardData(params: {
         nama_kelas: kelasMap.get(kId) || "-",
       });
     }
+    const extraAkIds = ((akRows || []) as Array<{ id_mahasiswa: string; id_kelas: string }>).filter(
+      (r) => r.id_mahasiswa && !studentMap.has(String(r.id_mahasiswa)),
+    );
+    if (extraAkIds.length > 0) {
+      const akClassMap = new Map(extraAkIds.map((r) => [String(r.id_mahasiswa), String(r.id_kelas)]));
+      const { data: exMhs } = await supabase
+        .from("pengguna")
+        .select("id, nama_lengkap, nomor_induk, id_kelas")
+        .eq("peran", "mahasiswa")
+        .in("id", Array.from(akClassMap.keys()).slice(0, 100));
+      for (const m of (exMhs || []) as Array<Record<string, any>>) {
+        if (!m.id) continue;
+        const kId = akClassMap.get(String(m.id)) || String(m.id_kelas || "");
+        studentMap.set(String(m.id), {
+          nama_lengkap: String(m.nama_lengkap || "Mahasiswa"),
+          nomor_induk: String(m.nomor_induk || "-"),
+          id_kelas: kId,
+          nama_kelas: kelasMap.get(kId) || "-",
+        });
+      }
+    }
   }
 
   const studentIds = Array.from(studentMap.keys());
@@ -151,18 +179,32 @@ export async function fetchDosenDashboardData(params: {
   let recentSessions: DashboardSessionSnippet[] = [];
 
   if (studentIds.length > 0) {
-    const { data: sessRows } = await supabase
-      .from("sesi_simulasi")
-      .select(
-        "id, kode_sesi, id_mahasiswa, id_skenario, status_evaluasi, perlu_ditinjau_dosen, alasan_tinjau_dosen, waktu_mulai, waktu_selesai",
-      )
-      .eq("mode", "praktikum")
-      .neq("status_evaluasi", "berjalan")
-      .in("id_mahasiswa", studentIds)
-      .order("waktu_selesai", { ascending: false })
-      .limit(30);
+    const sessionsAcc: Array<Record<string, any>> = [];
+    const CHUNK = 100;
+    for (let i = 0; i < studentIds.length; i += CHUNK) {
+      const stuChunk = studentIds.slice(i, i + CHUNK);
+      const { data: sessRows } = await supabase
+        .from("sesi_simulasi")
+        .select(
+          "id, kode_sesi, id_mahasiswa, id_skenario, status_evaluasi, perlu_ditinjau_dosen, alasan_tinjau_dosen, waktu_mulai, waktu_selesai",
+        )
+        .eq("mode", "praktikum")
+        .neq("status_evaluasi", "berjalan")
+        .in("id_mahasiswa", stuChunk)
+        .order("waktu_selesai", { ascending: false, nullsFirst: false })
+        .limit(30);
+      if (sessRows?.length) {
+        sessionsAcc.push(...(sessRows as Array<Record<string, any>>));
+      }
+    }
 
-    const sessions = (sessRows || []) as Array<Record<string, any>>;
+    const sessions = sessionsAcc
+      .sort((a, b) =>
+        String(b.waktu_selesai || b.waktu_mulai || "").localeCompare(
+          String(a.waktu_selesai || a.waktu_mulai || ""),
+        ),
+      )
+      .slice(0, 30);
     const sessIds = sessions.map((s) => String(s.id)).filter(Boolean);
     const skenIds = Array.from(
       new Set(sessions.map((s) => String(s.id_skenario || "")).filter(Boolean)),
@@ -207,10 +249,12 @@ export async function fetchDosenDashboardData(params: {
       const rpSt = String(rp?.status_rapor || "");
 
       let statusUi: DashboardSessionStatus = "selesai";
-      if (stEval === "selesai_ditinjau" || rpSt === "selesai_ditinjau") {
+      if (qMatch) {
+        // Jika masih ada di antrean tinjauan (termasuk dokumentasi perlu ditinjau meski lisan selesai), tetap tampilkan "Perlu Ditinjau"
+        statusUi = "perlu_ditinjau";
+      } else if (stEval === "selesai_ditinjau" || rpSt === "selesai_ditinjau") {
         statusUi = "selesai";
       } else if (
-        qMatch ||
         stEval === "perlu_ditinjau_dosen" ||
         rpSt === "perlu_ditinjau_dosen" ||
         (Boolean(s.perlu_ditinjau_dosen) && rpSt !== "otomatis")
@@ -241,8 +285,8 @@ export async function fetchDosenDashboardData(params: {
           activeKkCount > 0
             ? `${activeKkCount} kesalahan kritis terdeteksi`
             : Array.isArray(s.alasan_tinjau_dosen) && s.alasan_tinjau_dosen[0]
-              ? String(s.alasan_tinjau_dosen[0])
-              : "Perlu verifikasi manual";
+              ? formatPlainReviewReason(String(s.alasan_tinjau_dosen[0]))
+              : "Perlu pemeriksaan dosen";
       } else if (statusUi === "tidak_cukup_data") {
         diagnostik = "Giliran valid belum mencukupi";
       } else if (rp?.is_overridden || stEval === "selesai_ditinjau") {
@@ -270,6 +314,7 @@ export async function fetchDosenDashboardData(params: {
         waktu_selesai: (s.waktu_selesai || s.waktu_mulai)
           ? String(s.waktu_selesai || s.waktu_mulai)
           : null,
+        target_tab: qMatch?.target_tab === "dokumentasi" ? ("dokumentasi" as const) : ("klinis" as const),
         nilai_sistem: nilaiSistem,
         nilai_resmi: nilaiResmi,
         is_overridden: Boolean(rp?.is_overridden),

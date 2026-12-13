@@ -181,7 +181,7 @@ export function usePatientAudio(resetKey?: string | null) {
    * meskipun browser memblokir suara).
    */
   const playTextLipSync = useCallback(
-    (text: string, options?: { useBrowserTts?: boolean }) => {
+    (text: string, options?: { useBrowserTts?: boolean; jenisKelamin?: string | null }) => {
       stopAudio();
       const clean = (text || "").trim();
       if (!clean || !mountedRef.current) return;
@@ -222,20 +222,53 @@ export function usePatientAudio(resetKey?: string | null) {
         "speechSynthesis" in window
       ) {
         try {
-          const utterance = new SpeechSynthesisUtterance(clean);
-          utterance.lang = "id-ID";
-          utterance.rate = 1.02;
-          const voices = window.speechSynthesis.getVoices();
-          const idVoice =
-            voices.find((v) => v.lang.toLowerCase().startsWith("id") && /female|wanita|gadis|damayanti/i.test(v.name)) ||
-            voices.find((v) => v.lang.toLowerCase().startsWith("id"));
-          if (idVoice) {
-            utterance.voice = idVoice;
-          }
-          utterance.onend = () => {
-            finishPlayback();
+          const speakWithVoices = (voices: SpeechSynthesisVoice[]) => {
+            if (!mountedRef.current || syntheticHandleRef.current !== handle) return;
+            const utterance = new SpeechSynthesisUtterance(clean);
+            utterance.lang = "id-ID";
+            utterance.rate = 1.02;
+            const rawGender = (options?.jenisKelamin || "").trim().toLowerCase();
+            const isFemale = /perempuan|wanita|female/.test(rawGender) || rawGender === "p";
+            const isMale =
+              !isFemale &&
+              (/\bmale\b|laki|pria/.test(rawGender) || rawGender === "l");
+            const idVoices = voices.filter((v) => v.lang.toLowerCase().startsWith("id"));
+            const idVoice = isMale
+              ? idVoices.find(
+                  (v) =>
+                    !/female|wanita|gadis|damayanti/i.test(v.name) &&
+                    /\bmale\b|pria|laki|ardhi|budi|andika/i.test(v.name),
+                ) || idVoices[0]
+              : idVoices.find((v) => /female|wanita|gadis|damayanti/i.test(v.name)) ||
+                idVoices[0];
+            if (idVoice) {
+              utterance.voice = idVoice;
+            }
+            utterance.onend = () => {
+              finishPlayback();
+            };
+            window.speechSynthesis.speak(utterance);
           };
-          window.speechSynthesis.speak(utterance);
+
+          const initialVoices = window.speechSynthesis.getVoices();
+          if (initialVoices.length > 0) {
+            speakWithVoices(initialVoices);
+          } else {
+            let spoken = false;
+            const onVoicesChanged = () => {
+              if (spoken) return;
+              spoken = true;
+              window.speechSynthesis.removeEventListener?.("voiceschanged", onVoicesChanged);
+              speakWithVoices(window.speechSynthesis.getVoices());
+            };
+            window.speechSynthesis.addEventListener?.("voiceschanged", onVoicesChanged);
+            window.setTimeout(() => {
+              if (spoken) return;
+              spoken = true;
+              window.speechSynthesis.removeEventListener?.("voiceschanged", onVoicesChanged);
+              speakWithVoices(window.speechSynthesis.getVoices());
+            }, 250);
+          }
         } catch {
           // Tetap lanjutkan lip-sync visual bila Web Speech API tidak didukung
         }

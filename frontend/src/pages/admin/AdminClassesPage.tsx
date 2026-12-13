@@ -3,46 +3,89 @@ import { useSearchParams } from "react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertCircle,
+  Archive,
   Building2,
   Calendar,
   CheckCircle2,
   Loader2,
+  Lock,
   Pencil,
   Plus,
+  RotateCcw,
   Search,
+  Trash2,
   UserCheck,
   Users,
   X,
 } from "lucide-react";
 import {
   createAdminClassApi,
+  deleteAdminClassApi,
   fetchAdminClassesApi,
   plotAdminClassLecturersApi,
+  toggleAdminClassStatusApi,
   updateAdminClassApi,
   updateAdminClassMembersApi,
   type AdminClassItem,
 } from "@/api/admin";
 import { cn } from "@/lib/utils";
 
+/** Format otomatis kode kelas: [Kelas][Tahun], contoh "Kelas A" + "2026/2027" -> "A2026". */
+function generateClassCode(namaKelas: string, tahunAjaran: string): string {
+  const cleanNama = namaKelas.trim();
+  const cleanTa = tahunAjaran.trim();
+  if (!cleanNama) return "";
+
+  const yearMatch = cleanTa.match(/\b(\d{4})\b/);
+  const yearPart = yearMatch ? yearMatch[1] : String(new Date().getFullYear());
+
+  const kelasMatch = cleanNama.match(/\bkelas\s+([a-z0-9]{1,6})\b/i);
+  let classPart = "";
+  if (kelasMatch) {
+    classPart = kelasMatch[1].toUpperCase();
+  } else {
+    const tokens = cleanNama.match(/[a-z0-9]+/gi) ?? [];
+    if (tokens.length > 0 && tokens[tokens.length - 1].length <= 4) {
+      classPart = tokens[tokens.length - 1].toUpperCase();
+    } else {
+      classPart = cleanNama.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 12);
+    }
+  }
+
+  classPart = (classPart || "KLS").slice(0, Math.max(1, 20 - yearPart.length));
+  return `${classPart}${yearPart}`;
+}
+
 export default function AdminClassesPage() {
   const qc = useQueryClient();
   const [sp, setSp] = useSearchParams();
 
   const [yearFilter, setYearFilter] = useState("semua");
-  const [statusFilter, setStatusFilter] = useState("semua");
+  const [statusFilter, setStatusFilter] = useState("aktif");
   const [search, setSearch] = useState("");
   const [toast, setToast] = useState<{ type: "ok" | "err"; msg: string } | null>(null);
+  const [statusBusyId, setStatusBusyId] = useState<string | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<AdminClassItem | null>(null);
+  const [deleteBusy, setDeleteBusy] = useState(false);
+  const [deleteErr, setDeleteErr] = useState<string | null>(null);
 
   // Create / Edit class modal
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [editTarget, setEditTarget] = useState<AdminClassItem | null>(null);
   const [fNama, setFNama] = useState("");
-  const [fKode, setFKode] = useState("");
   const [fTahun, setFTahun] = useState("2026/2027");
+  const [fKode, setFKode] = useState("");
+  const [fKodeCustom, setFKodeCustom] = useState(false);
   const [fActive, setFActive] = useState(true);
   const [fInitialDosen, setFInitialDosen] = useState("");
   const [fSaving, setFSaving] = useState(false);
   const [fErr, setFErr] = useState<string | null>(null);
+
+  const autoKodeKelas = useMemo(
+    () => generateClassCode(fNama, fTahun) || (editTarget?.kode_kelas ?? ""),
+    [fNama, fTahun, editTarget],
+  );
+  const effectiveKodeKelas = (fKodeCustom ? fKode : autoKodeKelas).trim().toUpperCase();
 
   // Plotting dosen modal
   const [plotTarget, setPlotTarget] = useState<AdminClassItem | null>(null);
@@ -58,15 +101,6 @@ export default function AdminClassesPage() {
   const [membersSaving, setMembersSaving] = useState(false);
   const [membersErr, setMembersErr] = useState<string | null>(null);
 
-  useEffect(() => {
-    if (sp.get("aksi") === "baru") {
-      setShowCreateModal(true);
-      const next = new URLSearchParams(sp);
-      next.delete("aksi");
-      setSp(next, { replace: true });
-    }
-  }, [sp, setSp]);
-
   const qClasses = useQuery({
     queryKey: ["admin", "classes"],
     queryFn: fetchAdminClassesApi,
@@ -79,12 +113,38 @@ export default function AdminClassesPage() {
 
   const activePeriod = years[0] || "2026/2027";
 
+  useEffect(() => {
+    if (sp.get("aksi") === "baru") {
+      setEditTarget(null);
+      setFNama("");
+      setFTahun(activePeriod);
+      setFKode("");
+      setFKodeCustom(false);
+      setFActive(true);
+      setFInitialDosen("");
+      setFErr(null);
+      setShowCreateModal(true);
+      const next = new URLSearchParams(sp);
+      next.delete("aksi");
+      setSp(next, { replace: true });
+    }
+  }, [sp, setSp, activePeriod]);
+
+  const isClassActive = (c: AdminClassItem) => (c.status ? c.status === "aktif" : c.is_active);
+
+  const statusCounts = useMemo(() => {
+    const aktif = classes.filter(isClassActive).length;
+    const arsip = classes.length - aktif;
+    return { semua: classes.length, aktif, arsip };
+  }, [classes]);
+
   const filteredClasses = useMemo(() => {
     const q = search.trim().toLowerCase();
     return classes.filter((c) => {
+      const act = isClassActive(c);
       if (yearFilter !== "semua" && c.tahun_ajaran !== yearFilter) return false;
-      if (statusFilter === "aktif" && !c.is_active) return false;
-      if (statusFilter === "nonaktif" && c.is_active) return false;
+      if (statusFilter === "aktif" && !act) return false;
+      if (statusFilter === "arsip" && act) return false;
       if (q) {
         const hay = `${c.nama_kelas} ${c.kode_kelas} ${c.tahun_ajaran}`.toLowerCase();
         if (!hay.includes(q)) return false;
@@ -92,6 +152,58 @@ export default function AdminClassesPage() {
       return true;
     });
   }, [classes, yearFilter, statusFilter, search]);
+
+  const handleToggleArchive = async (c: AdminClassItem) => {
+    const currentlyActive = isClassActive(c);
+    const nextStatus = currentlyActive ? "arsip" : "aktif";
+    if (
+      currentlyActive &&
+      !window.confirm(
+        `Arsipkan kelas ${c.nama_kelas} (${c.kode_kelas})?\n\nAkun mahasiswa tetap aktif untuk melihat riwayat rapor dan dokumentasi lama, tetapi tidak dapat mengerjakan praktikum baru di kelas ini sampai dipindahkan ke kelas aktif.`,
+      )
+    ) {
+      return;
+    }
+    setStatusBusyId(c.id);
+    setToast(null);
+    try {
+      await toggleAdminClassStatusApi(c.id, nextStatus);
+      await invalidateAll();
+      setToast({
+        type: "ok",
+        msg:
+          nextStatus === "arsip"
+            ? `Kelas ${c.nama_kelas} (${c.kode_kelas}) dipindahkan ke Arsip.`
+            : `Kelas ${c.nama_kelas} (${c.kode_kelas}) dipulihkan menjadi Aktif.`,
+      });
+    } catch (err) {
+      setToast({
+        type: "err",
+        msg: err instanceof Error ? err.message : "Gagal mengubah status kelas.",
+      });
+    } finally {
+      setStatusBusyId(null);
+    }
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!deleteTarget) return;
+    setDeleteErr(null);
+    setDeleteBusy(true);
+    try {
+      await deleteAdminClassApi(deleteTarget.id);
+      await invalidateAll();
+      setToast({
+        type: "ok",
+        msg: `Kelas kosong ${deleteTarget.nama_kelas} (${deleteTarget.kode_kelas}) berhasil dihapus.`,
+      });
+      setDeleteTarget(null);
+    } catch (err) {
+      setDeleteErr(err instanceof Error ? err.message : "Gagal menghapus kelas.");
+    } finally {
+      setDeleteBusy(false);
+    }
+  };
 
   const invalidateAll = async () => {
     await Promise.all([
@@ -105,8 +217,9 @@ export default function AdminClassesPage() {
   const openCreate = () => {
     setEditTarget(null);
     setFNama("");
-    setFKode("");
     setFTahun(activePeriod);
+    setFKode("");
+    setFKodeCustom(false);
     setFActive(true);
     setFInitialDosen("");
     setFErr(null);
@@ -116,8 +229,10 @@ export default function AdminClassesPage() {
   const openEdit = (c: AdminClassItem) => {
     setEditTarget(c);
     setFNama(c.nama_kelas);
-    setFKode(c.kode_kelas);
     setFTahun(c.tahun_ajaran);
+    setFKode(c.kode_kelas || "");
+    const suggested = generateClassCode(c.nama_kelas, c.tahun_ajaran);
+    setFKodeCustom(Boolean(c.kode_kelas && c.kode_kelas !== suggested));
     setFActive(c.is_active);
     setFErr(null);
     setShowCreateModal(true);
@@ -126,8 +241,8 @@ export default function AdminClassesPage() {
   const handleSaveClass = async (e: FormEvent) => {
     e.preventDefault();
     setFErr(null);
-    if (!fNama.trim() || !fKode.trim()) {
-      setFErr("Nama kelas dan kode kelas wajib diisi.");
+    if (!fNama.trim() || !effectiveKodeKelas) {
+      setFErr("Nama kelas, tahun ajaran, dan kode kelas wajib diisi.");
       return;
     }
     setFSaving(true);
@@ -135,20 +250,28 @@ export default function AdminClassesPage() {
       if (editTarget) {
         await updateAdminClassApi(editTarget.id, {
           nama_kelas: fNama.trim(),
-          kode_kelas: fKode.trim().toUpperCase(),
+          kode_kelas: effectiveKodeKelas,
           tahun_ajaran: fTahun.trim() || "2026/2027",
           is_active: fActive,
+          status: fActive ? "aktif" : "arsip",
         });
-        setToast({ type: "ok", msg: `Kelas ${fNama.trim()} berhasil diperbarui.` });
+        setToast({
+          type: "ok",
+          msg: `Kelas ${fNama.trim()} (${effectiveKodeKelas}) berhasil diperbarui.`,
+        });
       } else {
         await createAdminClassApi({
           nama_kelas: fNama.trim(),
-          kode_kelas: fKode.trim().toUpperCase(),
+          kode_kelas: effectiveKodeKelas,
           tahun_ajaran: fTahun.trim() || "2026/2027",
           is_active: fActive,
+          status: fActive ? "aktif" : "arsip",
           lecturers: fInitialDosen ? [{ id_dosen: fInitialDosen, peran: "dosen" }] : [],
         });
-        setToast({ type: "ok", msg: `Kelas ${fNama.trim()} berhasil dibuat.` });
+        setToast({
+          type: "ok",
+          msg: `Kelas ${fNama.trim()} (${effectiveKodeKelas}) berhasil dibuat.`,
+        });
       }
       await invalidateAll();
       setShowCreateModal(false);
@@ -245,18 +368,17 @@ export default function AdminClassesPage() {
         <div>
           <p className="text-xs font-medium text-muted">
             Portal Administrator VIKIE /{" "}
-            <span className="font-semibold text-olive-600">Tahun Ajaran, Blok &amp; Kelas</span>
+            <span className="font-semibold text-olive-600">Kelas &amp; Tahun Ajaran</span>
           </p>
           <h1 className="mt-1.5 text-2xl font-bold text-navy-900 sm:text-3xl">
             Manajemen Kelas &amp; Plotting Dosen
           </h1>
           <p className="mt-1 text-sm text-muted">
-            Kelola struktur kelas per tahun ajaran, tetapkan dosen pengampu, dan atur keanggotaan
-            mahasiswa secara massal.
+            Kelola kelas per tahun ajaran, atur dosen pengampu, dan masukkan mahasiswa ke kelas.
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
+        <div data-tour="admin-classes-actions" className="flex flex-wrap items-center gap-2.5">
           <span className="inline-flex items-center gap-1.5 rounded-xl border border-olive-600/25 bg-olive-100/70 px-3.5 py-2 text-xs font-semibold text-olive-700">
             <Calendar size={14} /> T.A. Aktif: {activePeriod}
           </span>
@@ -293,7 +415,7 @@ export default function AdminClassesPage() {
       <section className="rounded-2xl border border-line bg-white p-4">
         <div className="grid gap-3 md:grid-cols-[1.5fr_1fr_1fr]">
           <div>
-            <label className="mb-1.5 block text-xs font-semibold text-muted">Cari Kelas / Blok</label>
+            <label className="mb-1.5 block text-xs font-semibold text-muted">Cari Kelas</label>
             <div className="relative">
               <Search
                 size={15}
@@ -332,9 +454,9 @@ export default function AdminClassesPage() {
               onChange={(e) => setStatusFilter(e.target.value)}
               className="w-full rounded-xl border border-line bg-cream px-3.5 py-2.5 text-sm font-medium text-ink outline-none focus:border-navy-900 focus:bg-white"
             >
-              <option value="semua">Semua Status</option>
-              <option value="aktif">Aktif</option>
-              <option value="nonaktif">Nonaktif / Arsip</option>
+              <option value="aktif">Aktif ({statusCounts.aktif})</option>
+              <option value="arsip">Arsip ({statusCounts.arsip})</option>
+              <option value="semua">Semua Status ({statusCounts.semua})</option>
             </select>
           </div>
         </div>
@@ -364,13 +486,20 @@ export default function AdminClassesPage() {
           </button>
         </div>
       ) : (
-        <div className="grid gap-4 md:grid-cols-2">
-          {filteredClasses.map((c) => (
+        <div data-tour="admin-classes-grid" className="grid gap-4 md:grid-cols-2">
+          {filteredClasses.map((c) => {
+            const active = isClassActive(c);
+            const canDelete =
+              typeof c.can_delete === "boolean"
+                ? c.can_delete
+                : c.member_count === 0 && c.lecturers.length === 0 && (c.tugas_count ?? 0) === 0;
+            const busyStatus = statusBusyId === c.id;
+            return (
             <article
               key={c.id}
               className={cn(
                 "flex flex-col justify-between rounded-2xl border border-line bg-white p-5 transition",
-                !c.is_active && "opacity-70",
+                !active && "opacity-75",
               )}
             >
               <div>
@@ -386,25 +515,69 @@ export default function AdminClassesPage() {
                       <span
                         className={cn(
                           "rounded-full px-2 py-0.5 text-[10px] font-semibold",
-                          c.is_active
+                          active
                             ? "bg-olive-100 text-olive-700"
-                            : "bg-slate-200 text-slate-600",
+                            : "bg-amber-100 text-amber-800",
                         )}
                       >
-                        {c.is_active ? "Aktif" : "Nonaktif"}
+                        {active ? "Aktif" : "Arsip"}
                       </span>
                     </div>
                     <h2 className="mt-2 text-base font-bold text-navy-900">{c.nama_kelas}</h2>
                   </div>
 
-                  <button
-                    type="button"
-                    onClick={() => openEdit(c)}
-                    title="Edit informasi kelas"
-                    className="rounded-lg border border-line p-2 text-muted transition hover:bg-slate-50 hover:text-navy-900"
-                  >
-                    <Pencil size={14} />
-                  </button>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => openEdit(c)}
+                      title="Edit kelas"
+                      className="rounded-lg border border-line p-2 text-muted transition hover:bg-slate-50 hover:text-navy-900"
+                    >
+                      <Pencil size={14} />
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busyStatus}
+                      onClick={() => void handleToggleArchive(c)}
+                      title={active ? "Arsipkan kelas" : "Pulihkan ke Aktif"}
+                      className={cn(
+                        "inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-[11px] font-semibold transition disabled:opacity-50",
+                        active
+                          ? "border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100"
+                          : "border-olive-600/30 bg-olive-100/70 text-olive-700 hover:bg-olive-100",
+                      )}
+                    >
+                      {busyStatus ? (
+                        <Loader2 size={12} className="animate-spin" />
+                      ) : active ? (
+                        <Archive size={12} />
+                      ) : (
+                        <RotateCcw size={12} />
+                      )}
+                      {active ? "Arsipkan" : "Pulihkan"}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!canDelete}
+                      onClick={() => {
+                        setDeleteErr(null);
+                        setDeleteTarget(c);
+                      }}
+                      title={
+                        canDelete
+                          ? "Hapus permanen (kelas masih kosong)"
+                          : "Tidak dapat dihapus karena masih memiliki mahasiswa, dosen, atau tugas praktikum. Gunakan Arsipkan."
+                      }
+                      className={cn(
+                        "rounded-lg border p-2 transition",
+                        canDelete
+                          ? "border-red-200 bg-red-50 text-red-700 hover:bg-red-100"
+                          : "cursor-not-allowed border-line bg-slate-50 text-slate-300",
+                      )}
+                    >
+                      {canDelete ? <Trash2 size={14} /> : <Lock size={14} />}
+                    </button>
+                  </div>
                 </div>
 
                 {/* Dosen Kelas */}
@@ -454,7 +627,8 @@ export default function AdminClassesPage() {
                 </div>
               </div>
             </article>
-          ))}
+            );
+          })}
         </div>
       )}
 
@@ -466,7 +640,7 @@ export default function AdminClassesPage() {
           <div className="w-full max-w-md overflow-hidden rounded-2xl border border-line bg-white shadow-xl">
             <div className="flex items-center justify-between border-b border-line px-6 py-4">
               <h2 className="text-base font-bold text-navy-900">
-                {editTarget ? "Edit Informasi Kelas" : "Buat Kelas / Blok Baru"}
+                {editTarget ? "Edit Informasi Kelas" : "Buat Kelas Baru"}
               </h2>
               <button
                 type="button"
@@ -479,29 +653,18 @@ export default function AdminClassesPage() {
 
             <form onSubmit={handleSaveClass} className="space-y-4 p-6">
               <div>
-                <label className="block text-xs font-semibold text-ink">Nama Kelas / Blok *</label>
+                <label className="block text-xs font-semibold text-ink">Nama Kelas *</label>
                 <input
                   type="text"
                   required
                   value={fNama}
                   onChange={(e) => setFNama(e.target.value)}
-                  placeholder="Contoh: Blok Farmasi Komunitas — Kelas A"
+                  placeholder="Contoh: Kelas A"
                   className="mt-1 w-full rounded-xl border border-line bg-cream px-3.5 py-2.5 text-sm text-ink outline-none focus:border-navy-900 focus:bg-white"
                 />
               </div>
 
               <div className="grid gap-3 sm:grid-cols-2">
-                <div>
-                  <label className="block text-xs font-semibold text-ink">Kode Kelas *</label>
-                  <input
-                    type="text"
-                    required
-                    value={fKode}
-                    onChange={(e) => setFKode(e.target.value.toUpperCase())}
-                    placeholder="KLS-A"
-                    className="mt-1 w-full rounded-xl border border-line bg-cream px-3.5 py-2.5 font-mono text-sm text-ink outline-none focus:border-navy-900 focus:bg-white"
-                  />
-                </div>
                 <div>
                   <label className="block text-xs font-semibold text-ink">Tahun Ajaran *</label>
                   <input
@@ -509,11 +672,32 @@ export default function AdminClassesPage() {
                     required
                     value={fTahun}
                     onChange={(e) => setFTahun(e.target.value)}
-                    placeholder="2026/2027 Ganjil"
+                    placeholder="2026/2027"
                     className="mt-1 w-full rounded-xl border border-line bg-cream px-3.5 py-2.5 text-sm text-ink outline-none focus:border-navy-900 focus:bg-white"
                   />
                 </div>
+                <div>
+                  <label className="block text-xs font-semibold text-ink">
+                    Kode Kelas <span className="font-normal text-muted">(Dapat diubah)</span>
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    maxLength={20}
+                    value={fKodeCustom ? fKode : autoKodeKelas}
+                    onChange={(e) => {
+                      const val = e.target.value.toUpperCase().replace(/[^A-Z0-9_-]/g, "").slice(0, 20);
+                      setFKode(val);
+                      setFKodeCustom(true);
+                    }}
+                    placeholder="A2026"
+                    className="mt-1 w-full rounded-xl border border-line bg-cream px-3.5 py-2.5 font-mono text-sm font-bold text-navy-900 outline-none focus:border-navy-900 focus:bg-white"
+                  />
+                </div>
               </div>
+              <p className="-mt-2 text-[11px] text-muted">
+                Kode kelas disarankan otomatis (<span className="font-mono font-semibold text-ink">{autoKodeKelas || "A2026"}</span>), namun dapat diubah manual bila terjadi bentrok kode.
+              </p>
 
               {!editTarget && (
                 <div>
@@ -529,6 +713,7 @@ export default function AdminClassesPage() {
                     {dosenOptions.map((d) => (
                       <option key={d.id} value={d.id}>
                         {d.nama_lengkap} ({d.nomor_induk})
+                        {d.is_active === false ? " · Nonaktif" : ""}
                       </option>
                     ))}
                   </select>
@@ -616,7 +801,14 @@ export default function AdminClassesPage() {
                         className="h-4 w-4 rounded accent-navy-900"
                       />
                       <div className="min-w-0">
-                        <p className="font-semibold text-ink">{d.nama_lengkap}</p>
+                        <p className="flex flex-wrap items-center gap-1.5 font-semibold text-ink">
+                          <span>{d.nama_lengkap}</span>
+                          {d.is_active === false && (
+                            <span className="rounded bg-slate-200 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600">
+                              Nonaktif
+                            </span>
+                          )}
+                        </p>
                         <p className="truncate text-[11px] text-muted">
                           {d.nomor_induk} · {d.email}
                         </p>
@@ -742,7 +934,14 @@ export default function AdminClassesPage() {
                           className="h-4 w-4 rounded accent-navy-900"
                         />
                         <div>
-                          <p className="font-semibold text-ink">{m.nama_lengkap}</p>
+                          <p className="flex flex-wrap items-center gap-1.5 font-semibold text-ink">
+                            <span>{m.nama_lengkap}</span>
+                            {m.is_active === false && (
+                              <span className="rounded bg-slate-200 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600">
+                                Nonaktif
+                              </span>
+                            )}
+                          </p>
                           <p className="font-mono text-[11px] text-muted">
                             {m.nomor_induk} · {m.email}
                           </p>
@@ -786,6 +985,60 @@ export default function AdminClassesPage() {
                 >
                   {membersSaving && <Loader2 size={13} className="animate-spin" />}
                   Simpan Anggota Kelas
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+      {/* ================================================================
+          MODAL 4: KONFIRMASI HAPUS KELAS KOSONG
+         ================================================================ */}
+      {deleteTarget && (
+        <div className="fixed inset-0 z-50 grid place-items-center bg-slate-900/45 p-4">
+          <div className="w-full max-w-md overflow-hidden rounded-2xl border border-line bg-white shadow-xl">
+            <div className="flex items-center justify-between border-b border-line px-6 py-4">
+              <h2 className="text-base font-bold text-red-700">Hapus Kelas Kosong?</h2>
+              <button
+                type="button"
+                disabled={deleteBusy}
+                onClick={() => setDeleteTarget(null)}
+                className="rounded-lg p-1.5 text-muted hover:bg-slate-100"
+              >
+                <X size={16} />
+              </button>
+            </div>
+            <div className="space-y-4 p-6 text-sm text-muted">
+              <p>
+                Kelas <b className="text-ink">{deleteTarget.nama_kelas}</b> (
+                <span className="font-mono font-semibold text-navy-900">
+                  {deleteTarget.kode_kelas}
+                </span>
+                ) belum memiliki mahasiswa, dosen, maupun tugas praktikum sehingga aman dihapus
+                permanen.
+              </p>
+              {deleteErr && (
+                <div className="rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs text-red-700">
+                  {deleteErr}
+                </div>
+              )}
+              <div className="flex justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  disabled={deleteBusy}
+                  onClick={() => setDeleteTarget(null)}
+                  className="rounded-xl border border-line bg-white px-4 py-2 text-xs font-semibold text-ink hover:bg-slate-50"
+                >
+                  Batal
+                </button>
+                <button
+                  type="button"
+                  disabled={deleteBusy}
+                  onClick={() => void handleConfirmDelete()}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-red-600 px-4 py-2 text-xs font-semibold text-white hover:bg-red-700 disabled:opacity-60"
+                >
+                  {deleteBusy && <Loader2 size={13} className="animate-spin" />}
+                  Ya, Hapus Permanen
                 </button>
               </div>
             </div>

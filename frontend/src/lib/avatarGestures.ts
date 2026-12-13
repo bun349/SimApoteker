@@ -165,42 +165,42 @@ const TENSE_RIGHT_FINGERS: PoseDefinition = {
 };
 
 const RELAXED_LEFT_ARM: PoseDefinition = {
-  LeftShoulder: { x: 1.62, y: -0.166, z: -1.605 },
-  LeftArm: { x: 1.275, y: 0.544, z: -0.092 },
-  LeftForeArm: { x: 0, y: 0, z: 0.302 },
-  LeftHand: { x: -0.225, y: -0.154, z: 0.11 },
+  LeftShoulder: { x: 1.6, y: -0.14, z: -1.6 },
+  LeftArm: { x: 1.29, y: 0.5, z: -0.08 },
+  LeftForeArm: { x: 0.04, y: 0, z: 0.24 },
+  LeftHand: { x: -0.14, y: -0.12, z: 0.08 },
   ...RELAXED_LEFT_FINGERS,
 };
 
 const RELAXED_RIGHT_ARM: PoseDefinition = {
-  RightShoulder: { x: 1.615, y: 0.064, z: 1.53 },
-  RightArm: { x: 1.313, y: -0.424, z: 0.131 },
-  RightForeArm: { x: 0, y: 0, z: -0.317 },
-  RightHand: { x: -0.158, y: -0.639, z: -0.196 },
+  RightShoulder: { x: 1.6, y: 0.14, z: 1.6 },
+  RightArm: { x: 1.29, y: -0.5, z: 0.08 },
+  RightForeArm: { x: 0.04, y: 0, z: -0.24 },
+  RightHand: { x: -0.14, y: 0.12, z: -0.08 },
   ...RELAXED_RIGHT_FINGERS,
 };
 
 const TALK_LEFT_ARM: PoseDefinition = {
-  LeftShoulder: { x: 1.68, y: 0.05, z: -1.52 },
-  LeftArm: { x: 1.18, y: -0.3, z: 0.35 },
-  LeftForeArm: { x: 0.55, y: -0.1, z: 1.35 },
-  LeftHand: { x: -0.2, y: -0.25, z: 0.05 },
+  LeftShoulder: { x: 1.64, y: -0.02, z: -1.56 },
+  LeftArm: { x: 1.08, y: 0.02, z: 0.42 },
+  LeftForeArm: { x: 0.38, y: -0.06, z: 1.48 },
+  LeftHand: { x: -0.14, y: -0.18, z: 0.06 },
   ...OPEN_LEFT_FINGERS,
 };
 
 const TALK_RIGHT_ARM: PoseDefinition = {
-  RightShoulder: { x: 1.68, y: -0.05, z: 1.52 },
-  RightArm: { x: 1.18, y: 0.3, z: -0.35 },
-  RightForeArm: { x: 0.55, y: 0.1, z: -1.35 },
-  RightHand: { x: -0.2, y: 0.25, z: -0.05 },
+  RightShoulder: { x: 1.64, y: 0.02, z: 1.56 },
+  RightArm: { x: 1.08, y: -0.02, z: -0.42 },
+  RightForeArm: { x: 0.38, y: 0.06, z: -1.48 },
+  RightHand: { x: -0.14, y: 0.18, z: -0.06 },
   ...OPEN_RIGHT_FINGERS,
 };
 
 const CHEST_GUARD_LEFT_ARM: PoseDefinition = {
-  LeftShoulder: { x: 1.7, y: -0.02, z: -1.6 },
-  LeftArm: { x: 0.85, y: 0.32, z: 0.82 },
-  LeftForeArm: { x: 0.1, y: -0.06, z: 1.68 },
-  LeftHand: { x: -0.35, y: -0.2, z: 0.05 },
+  LeftShoulder: { x: 1.66, y: -0.04, z: -1.6 },
+  LeftArm: { x: 0.86, y: 0.3, z: 0.8 },
+  LeftForeArm: { x: 0.1, y: -0.06, z: 1.66 },
+  LeftHand: { x: -0.32, y: -0.18, z: 0.04 },
   ...RELAXED_LEFT_FINGERS,
 };
 
@@ -231,56 +231,48 @@ const RAW_GESTURE_POSES: Record<GesturePoseName, PoseDefinition> = {
     ...TALK_RIGHT_ARM,
   },
 
-  // Gestur berbicara fokus tangan kiri, tangan kanan santai mendukung
+  // Gestur berbicara fokus tangan kiri, tangan kanan santai di samping
   talk_left: {
     ...TALK_LEFT_ARM,
-    RightShoulder: { x: 1.64, y: 0.02, z: 1.54 },
-    RightArm: { x: 1.24, y: -0.25, z: -0.08 },
-    RightForeArm: { x: 0.18, y: 0.04, z: -0.78 },
-    RightHand: { x: -0.15, y: -0.2, z: -0.1 },
-    ...RELAXED_RIGHT_FINGERS,
+    ...RELAXED_RIGHT_ARM,
   },
 
-  // Gestur berbicara fokus tangan kanan, tangan kiri santai mendukung
+  // Gestur berbicara fokus tangan kanan, tangan kiri santai di samping
   talk_right: {
-    LeftShoulder: { x: 1.64, y: -0.02, z: -1.54 },
-    LeftArm: { x: 1.24, y: 0.25, z: 0.08 },
-    LeftForeArm: { x: 0.18, y: -0.04, z: 0.78 },
-    LeftHand: { x: -0.15, y: 0.2, z: 0.1 },
-    ...RELAXED_LEFT_FINGERS,
+    ...RELAXED_LEFT_ARM,
     ...TALK_RIGHT_ARM,
   },
 
-  // Gestur mengangkat kedua telapak tangan terbuka (bingung / bertanya)
+  // Gestur mengangkat kedua telapak tangan terbuka di depan dada bawah (bingung / bertanya)
   shrug: {
-    LeftShoulder: { x: 1.713, y: 0.141, z: -1.433 },
-    LeftArm: { x: 1.136, y: -0.422, z: -0.416 },
-    LeftForeArm: { x: 1.42, y: 0.123, z: 1.506 },
-    LeftHand: { x: 0.073, y: -0.138, z: 0.064 },
+    LeftShoulder: { x: 1.68, y: 0.08, z: -1.48 },
+    LeftArm: { x: 1.12, y: -0.25, z: 0.18 },
+    LeftForeArm: { x: 0.98, y: 0.06, z: 1.62 },
+    LeftHand: { x: 0.04, y: -0.12, z: 0.04 },
     ...OPEN_LEFT_FINGERS,
-    RightShoulder: { x: 1.732, y: -0.058, z: 1.407 },
-    RightArm: { x: 1.305, y: 0.46, z: 0.118 },
-    RightForeArm: { x: 1.25, y: -0.2, z: -1.55 },
-    RightHand: { x: -0.048, y: 0.165, z: -0.39 },
+    RightShoulder: { x: 1.68, y: -0.08, z: 1.48 },
+    RightArm: { x: 1.12, y: 0.25, z: -0.18 },
+    RightForeArm: { x: 0.98, y: -0.06, z: -1.62 },
+    RightHand: { x: 0.04, y: 0.12, z: -0.04 },
     ...OPEN_RIGHT_FINGERS,
   },
 
   // Tangan kiri mendekap lembut di depan dada (nyeri / cemas), nol clipping
   chest_guard: {
     ...CHEST_GUARD_LEFT_ARM,
-    RightShoulder: { x: 1.62, y: 0.05, z: 1.54 },
-    RightArm: { x: 1.22, y: -0.36, z: -0.16 },
-    RightForeArm: { x: 0.08, y: 0.05, z: -0.68 },
-    RightHand: { x: -0.15, y: -0.32, z: -0.12 },
+    RightShoulder: { x: 1.6, y: 0.12, z: 1.58 },
+    RightArm: { x: 1.24, y: -0.42, z: 0.02 },
+    RightForeArm: { x: 0.08, y: 0.04, z: -0.52 },
+    RightHand: { x: -0.14, y: 0.1, z: -0.08 },
     ...RELAXED_RIGHT_FINGERS,
   },
 
   // Gestur tangan mengatup sopan di depan dada (lega / terima kasih khas Indonesia)
   namaste: {
-    LeftShoulder: { x: 1.711, y: -0.002, z: -1.625 },
-    LeftArm: { x: 0.683, y: 0.334, z: 0.977 },
-    LeftForeArm: { x: 0.086, y: -0.066, z: 1.843 },
-    LeftHand: { x: -0.595, y: -0.229, z: 0.096 },
+    LeftShoulder: { x: 1.71, y: -0.01, z: -1.63 },
+    LeftArm: { x: 0.68, y: 0.34, z: 0.98 },
+    LeftForeArm: { x: 0.08, y: -0.06, z: 1.86 },
+    LeftHand: { x: -0.56, y: -0.2, z: 0.08 },
     LeftHandThumb1: { x: 0.404, y: -0.05, z: 0.537 },
     LeftHandThumb2: { x: -0.02, y: 0.004, z: -0.154 },
     LeftHandThumb3: { x: -0.049, y: 0.002, z: -0.019 },
@@ -296,10 +288,10 @@ const RAW_GESTURE_POSES: Record<GesturePoseName, PoseDefinition> = {
     LeftHandPinky1: { x: -0.122, y: -0.001, z: -0.057 },
     LeftHandPinky2: { x: 0.012, y: 0.001, z: 0.07 },
     LeftHandPinky3: { x: 0.002, y: 0, z: 0 },
-    RightShoulder: { x: 1.758, y: 0.099, z: 1.604 },
-    RightArm: { x: 0.862, y: -0.292, z: -0.932 },
-    RightForeArm: { x: 0.083, y: 0.066, z: -1.791 },
-    RightHand: { x: -0.52, y: -0.001, z: -0.176 },
+    RightShoulder: { x: 1.73, y: 0.04, z: 1.62 },
+    RightArm: { x: 0.76, y: -0.32, z: -0.96 },
+    RightForeArm: { x: 0.08, y: 0.06, z: -1.84 },
+    RightHand: { x: -0.54, y: 0.12, z: -0.12 },
     RightHandThumb1: { x: 0.227, y: 0.418, z: -0.776 },
     RightHandThumb2: { x: -0.011, y: -0.003, z: 0.171 },
     RightHandThumb3: { x: -0.041, y: -0.001, z: -0.013 },
@@ -317,65 +309,65 @@ const RAW_GESTURE_POSES: Record<GesturePoseName, PoseDefinition> = {
     RightHandPinky3: { x: 0.002, y: 0, z: 0 },
   },
 
-  // Tangan kiri terangkat kaget/terkejut dengan telapak terbuka
+  // Tangan kiri terangkat lembut di depan dada (reaksi kaget/terkejut)
   surprised_lift: {
-    LeftShoulder: { x: 1.66, y: 0.2, z: -1.44 },
-    LeftArm: { x: 1.48, y: -0.45, z: 0.92 },
-    LeftForeArm: { x: -0.52, y: -0.12, z: 1.48 },
-    LeftHand: { x: -0.38, y: -0.2, z: 0.02 },
+    LeftShoulder: { x: 1.66, y: 0.08, z: -1.52 },
+    LeftArm: { x: 1.22, y: -0.15, z: 0.68 },
+    LeftForeArm: { x: -0.22, y: -0.08, z: 1.58 },
+    LeftHand: { x: -0.28, y: -0.16, z: 0.04 },
     ...OPEN_LEFT_FINGERS,
-    RightShoulder: { x: 1.66, y: -0.08, z: 1.5 },
-    RightArm: { x: 1.2, y: 0.22, z: -0.32 },
-    RightForeArm: { x: 0.42, y: 0.08, z: -1.25 },
-    RightHand: { x: -0.2, y: 0.2, z: -0.05 },
+    RightShoulder: { x: 1.64, y: -0.04, z: 1.54 },
+    RightArm: { x: 1.12, y: 0.08, z: -0.38 },
+    RightForeArm: { x: 0.32, y: 0.06, z: -1.35 },
+    RightHand: { x: -0.16, y: 0.16, z: -0.05 },
     ...OPEN_RIGHT_FINGERS,
   },
 
-  // Satu tangan miring bertanya ragu-ragu (skeptis)
+  // Satu tangan terbuka miring bertanya/ragu (skeptis)
   skeptical_onehand: {
     ...RELAXED_LEFT_ARM,
-    RightShoulder: { x: 1.72, y: -0.06, z: 1.44 },
-    RightArm: { x: 1.24, y: 0.36, z: -0.15 },
-    RightForeArm: { x: 0.95, y: -0.12, z: -1.42 },
-    RightHand: { x: -0.1, y: 0.22, z: -0.26 },
+    RightShoulder: { x: 1.66, y: -0.04, z: 1.52 },
+    RightArm: { x: 1.12, y: 0.15, z: -0.34 },
+    RightForeArm: { x: 0.68, y: -0.08, z: -1.52 },
+    RightHand: { x: -0.08, y: 0.16, z: -0.16 },
     ...OPEN_RIGHT_FINGERS,
   },
 
-  // Gestur tegang dengan lengan ditekuk & tangan sedikit mengepal (kesal/frustrasi)
+  // Gestur tegas saat berbicara dengan emosi kesal/frustrasi (terkendali, tidak kaku)
   angry_tense: {
-    LeftShoulder: { x: 1.66, y: 0.08, z: -1.48 },
-    LeftArm: { x: 1.15, y: -0.18, z: 0.25 },
-    LeftForeArm: { x: 0.35, y: -0.05, z: 1.28 },
-    LeftHand: { x: -0.12, y: -0.18, z: 0.05 },
+    LeftShoulder: { x: 1.64, y: 0.02, z: -1.54 },
+    LeftArm: { x: 1.1, y: 0.05, z: 0.38 },
+    LeftForeArm: { x: 0.25, y: -0.04, z: 1.45 },
+    LeftHand: { x: -0.1, y: -0.14, z: 0.05 },
     ...TENSE_LEFT_FINGERS,
-    RightShoulder: { x: 1.66, y: -0.08, z: 1.48 },
-    RightArm: { x: 1.15, y: 0.18, z: -0.25 },
-    RightForeArm: { x: 0.35, y: 0.05, z: -1.28 },
-    RightHand: { x: -0.12, y: 0.18, z: -0.05 },
+    RightShoulder: { x: 1.64, y: -0.02, z: 1.54 },
+    RightArm: { x: 1.1, y: -0.05, z: -0.38 },
+    RightForeArm: { x: 0.25, y: 0.04, z: -1.45 },
+    RightHand: { x: -0.1, y: 0.14, z: -0.05 },
     ...TENSE_RIGHT_FINGERS,
   },
 
   // Bahu agak turun lesu (sedih / lelah)
   sad_droop: {
-    LeftShoulder: { x: 1.56, y: -0.22, z: -1.66 },
-    LeftArm: { x: 1.32, y: 0.56, z: -0.12 },
-    LeftForeArm: { x: 0.02, y: 0, z: 0.36 },
-    LeftHand: { x: -0.24, y: -0.15, z: 0.12 },
+    LeftShoulder: { x: 1.56, y: -0.18, z: -1.64 },
+    LeftArm: { x: 1.32, y: 0.52, z: -0.1 },
+    LeftForeArm: { x: 0.04, y: 0, z: 0.28 },
+    LeftHand: { x: -0.16, y: -0.12, z: 0.08 },
     ...RELAXED_LEFT_FINGERS,
-    RightShoulder: { x: 1.56, y: 0.12, z: 1.59 },
-    RightArm: { x: 1.35, y: -0.46, z: 0.15 },
-    RightForeArm: { x: 0.02, y: 0, z: -0.36 },
-    RightHand: { x: -0.18, y: -0.58, z: -0.18 },
+    RightShoulder: { x: 1.56, y: 0.18, z: 1.64 },
+    RightArm: { x: 1.32, y: -0.52, z: 0.1 },
+    RightForeArm: { x: 0.04, y: 0, z: -0.28 },
+    RightHand: { x: -0.16, y: 0.12, z: -0.08 },
     ...RELAXED_RIGHT_FINGERS,
   },
 
-  // Satu tangan di dada + satu tangan sedikit menolak halus (mual / tidak suka rasa obat)
+  // Satu tangan di dada/perut + satu tangan menolak lembut (mual / tidak suka rasa obat)
   disgust_ward: {
     ...CHEST_GUARD_LEFT_ARM,
-    RightShoulder: { x: 1.66, y: -0.12, z: 1.48 },
-    RightArm: { x: 1.35, y: 0.35, z: -0.58 },
-    RightForeArm: { x: -0.25, y: 0.15, z: -1.32 },
-    RightHand: { x: -0.45, y: 0.25, z: -0.12 },
+    RightShoulder: { x: 1.64, y: -0.06, z: 1.52 },
+    RightArm: { x: 1.24, y: 0.18, z: -0.52 },
+    RightForeArm: { x: -0.15, y: 0.1, z: -1.42 },
+    RightHand: { x: -0.34, y: 0.2, z: -0.08 },
     ...OPEN_RIGHT_FINGERS,
   },
 };
@@ -417,6 +409,54 @@ export interface GestureStateTracker {
   emotionChangedAt: number;
 }
 
+function selectSpeakingConversationalPose(elapsed: number): {
+  primary: GesturePoseName;
+  secondary: GesturePoseName;
+  blend: number;
+  speed: number;
+} {
+  // Irama percakapan tenang (~9.5 detik per siklus) dengan jeda turun rileks agar tidak melambai terus-menerus
+  const phase = (elapsed * 0.105) % 1;
+  if (phase < 0.22) {
+    return {
+      primary: "relaxed_idle",
+      secondary: "talk_right",
+      blend: phase / 0.22,
+      speed: 2.8,
+    };
+  }
+  if (phase < 0.44) {
+    return {
+      primary: "talk_right",
+      secondary: "talk_open",
+      blend: ((phase - 0.22) / 0.22) * 0.75,
+      speed: 2.6,
+    };
+  }
+  if (phase < 0.62) {
+    return {
+      primary: "talk_open",
+      secondary: "relaxed_idle",
+      blend: ((phase - 0.44) / 0.18) * 0.65,
+      speed: 2.6,
+    };
+  }
+  if (phase < 0.84) {
+    return {
+      primary: "talk_left",
+      secondary: "talk_open",
+      blend: ((phase - 0.62) / 0.22) * 0.55,
+      speed: 2.6,
+    };
+  }
+  return {
+    primary: "talk_left",
+    secondary: "relaxed_idle",
+    blend: (phase - 0.84) / 0.16,
+    speed: 2.5,
+  };
+}
+
 function selectActivePose(
   emotion: PatientEmotion,
   isSpeaking: boolean,
@@ -424,145 +464,150 @@ function selectActivePose(
   elapsed: number,
   sinceEmotionChange: number,
 ): { primary: GesturePoseName; secondary: GesturePoseName; blend: number; speed: number } {
-  if (isThinking && emotion === "neutral") {
-    // Saat sedang berpikir menyiapkan balasan, satu tangan agak terangkat ringan
+  // Saat sedang berpikir menyiapkan jawaban, pertahankan tangan tenang di samping
+  // (isyarat berpikir dibawa oleh arah pandang & kemiringan kepala yang halus)
+  if (isThinking && !isSpeaking) {
     return {
-      primary: "talk_left",
+      primary: emotion === "sad" ? "sad_droop" : "relaxed_idle",
       secondary: "relaxed_idle",
-      blend: 0.45,
-      speed: 3.4,
+      blend: 0,
+      speed: 2.4,
     };
   }
 
   switch (emotion) {
     case "pain":
-      return {
-        primary: "chest_guard",
-        secondary: isSpeaking ? "talk_right" : "chest_guard",
-        blend: isSpeaking ? 0.24 : 0,
-        speed: 4.2,
-      };
+      if (isSpeaking || sinceEmotionChange < 3.4) {
+        return {
+          primary: "chest_guard",
+          secondary: isSpeaking ? "talk_right" : "chest_guard",
+          blend: isSpeaking ? 0.16 : 0,
+          speed: 3.0,
+        };
+      }
+      return { primary: "relaxed_idle", secondary: "chest_guard", blend: 0, speed: 2.2 };
 
     case "anxious":
-      return {
-        primary: "chest_guard",
-        secondary: isSpeaking ? "talk_open" : "relaxed_idle",
-        blend: isSpeaking ? 0.38 : 0.22,
-        speed: 4.5,
-      };
+      if (isSpeaking) {
+        return {
+          primary: "chest_guard",
+          secondary: "talk_open",
+          blend: 0.3,
+          speed: 3.0,
+        };
+      }
+      if (sinceEmotionChange < 3.0) {
+        return {
+          primary: "chest_guard",
+          secondary: "relaxed_idle",
+          blend: 0.18,
+          speed: 2.8,
+        };
+      }
+      return { primary: "relaxed_idle", secondary: "relaxed_idle", blend: 0, speed: 2.2 };
 
     case "confused":
-      return {
-        primary: "shrug",
-        secondary: isSpeaking ? "talk_open" : "relaxed_idle",
-        blend: isSpeaking ? 0.22 : 0.38,
-        speed: 4.8,
-      };
+      if (sinceEmotionChange < 3.2) {
+        return {
+          primary: "shrug",
+          secondary: "talk_open",
+          blend: isSpeaking ? 0.15 : 0.2,
+          speed: 3.4,
+        };
+      }
+      return isSpeaking
+        ? selectSpeakingConversationalPose(elapsed)
+        : { primary: "relaxed_idle", secondary: "relaxed_idle", blend: 0, speed: 2.2 };
 
     case "relieved":
       if (sinceEmotionChange < 3.0) {
         return {
           primary: "namaste",
           secondary: "talk_open",
-          blend: isSpeaking ? 0.14 : 0.05,
-          speed: 4.4,
+          blend: isSpeaking ? 0.1 : 0,
+          speed: 3.4,
         };
       }
       return isSpeaking
-        ? { primary: "talk_open", secondary: "talk_left", blend: 0.38, speed: 3.8 }
-        : { primary: "relaxed_idle", secondary: "talk_open", blend: 0.12, speed: 3.0 };
+        ? selectSpeakingConversationalPose(elapsed)
+        : { primary: "relaxed_idle", secondary: "relaxed_idle", blend: 0, speed: 2.2 };
 
     case "surprised":
-      if (sinceEmotionChange < 2.6) {
+      if (sinceEmotionChange < 2.2) {
         return {
           primary: "surprised_lift",
           secondary: "talk_open",
-          blend: 0.12,
-          speed: 6.5,
+          blend: 0.1,
+          speed: 4.8,
         };
       }
       return isSpeaking
-        ? { primary: "talk_open", secondary: "talk_left", blend: 0.3, speed: 4.2 }
-        : { primary: "relaxed_idle", secondary: "talk_left", blend: 0.18, speed: 3.2 };
+        ? selectSpeakingConversationalPose(elapsed)
+        : { primary: "relaxed_idle", secondary: "relaxed_idle", blend: 0, speed: 2.4 };
 
     case "skeptical":
-      return {
-        primary: "skeptical_onehand",
-        secondary: isSpeaking ? "talk_right" : "relaxed_idle",
-        blend: isSpeaking ? 0.22 : 0.28,
-        speed: 4.2,
-      };
+      if (isSpeaking || sinceEmotionChange < 2.8) {
+        return {
+          primary: "skeptical_onehand",
+          secondary: isSpeaking ? "talk_right" : "relaxed_idle",
+          blend: isSpeaking ? 0.15 : 0.12,
+          speed: 3.0,
+        };
+      }
+      return { primary: "relaxed_idle", secondary: "relaxed_idle", blend: 0, speed: 2.2 };
 
     case "angry":
-      return {
-        primary: "angry_tense",
-        secondary: isSpeaking ? "talk_open" : "relaxed_idle",
-        blend: isSpeaking ? 0.24 : 0.3,
-        speed: 5.2,
-      };
+      if (isSpeaking || sinceEmotionChange < 2.8) {
+        return {
+          primary: "angry_tense",
+          secondary: "talk_open",
+          blend: isSpeaking ? 0.2 : 0.15,
+          speed: 3.6,
+        };
+      }
+      return { primary: "relaxed_idle", secondary: "relaxed_idle", blend: 0, speed: 2.4 };
 
     case "sad":
       return {
         primary: "sad_droop",
         secondary: isSpeaking ? "talk_left" : "sad_droop",
-        blend: isSpeaking ? 0.32 : 0,
-        speed: 2.8,
+        blend: isSpeaking ? 0.22 : 0,
+        speed: 2.2,
       };
 
     case "disgust":
-      return {
-        primary: "disgust_ward",
-        secondary: isSpeaking ? "chest_guard" : "relaxed_idle",
-        blend: isSpeaking ? 0.22 : 0.3,
-        speed: 4.8,
-      };
+      if (sinceEmotionChange < 3.2) {
+        return {
+          primary: "disgust_ward",
+          secondary: "chest_guard",
+          blend: isSpeaking ? 0.16 : 0.12,
+          speed: 3.4,
+        };
+      }
+      return isSpeaking
+        ? { primary: "chest_guard", secondary: "talk_right", blend: 0.28, speed: 2.8 }
+        : { primary: "relaxed_idle", secondary: "relaxed_idle", blend: 0, speed: 2.2 };
 
     case "neutral":
     default: {
       if (!isSpeaking) {
-        // Saat diam/mendengarkan, sesekali lakukan sedikit pergeseran postur tangan santai
-        const idleShift = (Math.sin(elapsed * 0.28) + 1) * 0.5;
+        // Saat mendengarkan apoteker: berdiri tenang dan fokus tanpa gerakan tangan yang mengganggu
         return {
           primary: "relaxed_idle",
-          secondary: idleShift > 0.5 ? "talk_left" : "talk_right",
-          blend: 0.08 + Math.sin(elapsed * 0.45) * 0.04,
-          speed: 2.6,
+          secondary: "relaxed_idle",
+          blend: 0,
+          speed: 2.2,
         };
       }
 
-      // Saat berbicara, irama multi-harmonik non-metronomik antara kiri, terbuka, dan kanan
-      const wave =
-        Math.sin(elapsed * 0.72) * 0.6 + Math.sin(elapsed * 1.18 + 1.3) * 0.4;
-      const cycle = (wave + 1) * 0.5;
-      if (cycle < 0.34) {
-        return {
-          primary: "talk_left",
-          secondary: "talk_open",
-          blend: cycle / 0.34,
-          speed: 4.6,
-        };
-      }
-      if (cycle < 0.67) {
-        return {
-          primary: "talk_open",
-          secondary: "talk_right",
-          blend: (cycle - 0.34) / 0.33,
-          speed: 4.6,
-        };
-      }
-      return {
-        primary: "talk_right",
-        secondary: "talk_left",
-        blend: (cycle - 0.67) / 0.33,
-        speed: 4.6,
-      };
+      return selectSpeakingConversationalPose(elapsed);
     }
   }
 }
 
 /**
- * Menerapkan gestur lengan, tangan, dan jari-jari yang natural pada rig `brunette.glb`
- * menggunakan slerp quaternion bebas gimbal-lock + osilasi organik saat bicara/bernapas.
+ * Menerapkan gestur lengan, tangan, dan jari-jari yang natural pada rig avatar Ready Player Me
+ * (`brunette.glb` & `david.glb`) menggunakan slerp quaternion bebas gimbal-lock.
  */
 export function applyUpperBodyGesture(params: {
   bones: Partial<Record<GestureBoneName, THREE.Object3D>>;
@@ -593,21 +638,21 @@ export function applyUpperBodyGesture(params: {
   const secondaryPose = BAKED_POSES[secondary];
   const dampFactor = 1 - Math.exp(-speed * delta);
 
-  // Osilasi non-monotonik multi-frekuensi agar gerakan terasa organik, bukan seperti metronom
-  const breathSpeed = emotion === "anxious" || emotion === "angry" ? 1.55 : 1.1;
-  const breathSway = Math.sin(elapsed * breathSpeed) * 0.022;
+  // Osilasi mikro organik: sangat halus saat diam (napas) dan terkendali saat berbicara
+  const breathSpeed = emotion === "anxious" || emotion === "angry" ? 1.45 : 1.05;
+  const breathSway = Math.sin(elapsed * breathSpeed) * 0.011;
   const speakCadenceL = isSpeaking
-    ? Math.sin(elapsed * 2.3) * 0.065 + Math.sin(elapsed * 3.7 + 0.6) * 0.03
-    : Math.sin(elapsed * 0.62) * 0.018;
+    ? Math.sin(elapsed * 1.9) * 0.028 + Math.sin(elapsed * 3.1 + 0.6) * 0.012
+    : Math.sin(elapsed * 0.55) * 0.005;
   const speakCadenceR = isSpeaking
-    ? Math.cos(elapsed * 1.95 + 0.9) * 0.065 + Math.sin(elapsed * 3.3) * 0.03
-    : Math.cos(elapsed * 0.58 + 1.1) * 0.018;
+    ? Math.cos(elapsed * 1.65 + 0.9) * 0.028 + Math.sin(elapsed * 2.8) * 0.012
+    : Math.cos(elapsed * 0.52 + 1.1) * 0.005;
   const wristWaveL = isSpeaking
-    ? Math.sin(elapsed * 2.9) * 0.095 + Math.cos(elapsed * 4.4) * 0.035
-    : Math.sin(elapsed * 0.75) * 0.02;
+    ? Math.sin(elapsed * 2.2) * 0.036 + Math.cos(elapsed * 3.4) * 0.014
+    : Math.sin(elapsed * 0.6) * 0.006;
   const wristWaveR = isSpeaking
-    ? Math.cos(elapsed * 2.6 + 0.5) * 0.095 + Math.sin(elapsed * 4.1) * 0.035
-    : Math.cos(elapsed * 0.7) * 0.02;
+    ? Math.cos(elapsed * 2.0 + 0.5) * 0.036 + Math.sin(elapsed * 3.2) * 0.014
+    : Math.cos(elapsed * 0.56) * 0.006;
 
   for (const boneName of UPPER_BODY_GESTURE_BONES) {
     const bone = bones[boneName];

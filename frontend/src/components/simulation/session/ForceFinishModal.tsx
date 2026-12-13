@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import { AlertTriangle, Save, Trash2, X } from "lucide-react";
 
 interface ForceFinishModalProps {
@@ -19,8 +20,20 @@ export function ForceFinishModal({
   onConfirmSaveAndFinish,
   onConfirmDiscardAndFinish,
 }: ForceFinishModalProps) {
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !isSubmitting) {
+        onCancel();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open, isSubmitting, onCancel]);
+
   if (!open) return null;
 
+  const isZeroTurn = studentTurnCount === 0;
   const isShortSession = studentTurnCount >= 1 && studentTurnCount <= 4;
 
   return (
@@ -59,18 +72,26 @@ export function ForceFinishModal({
         </div>
 
         <div className="mt-4 space-y-3 text-sm text-slate-600">
-          {isShortSession ? (
+          {isZeroTurn ? (
+            <p className="rounded-xl border border-rose-200 bg-rose-50/80 p-3 text-xs leading-relaxed text-rose-900">
+              <strong>Belum ada giliran percakapan (0 giliran):</strong> Sesi belum dapat disimpan
+              untuk dinilai. Pilih <strong>Batalkan / Hapus Sesi</strong> jika ingin keluar tanpa
+              menyimpan sesi latihan ini.
+            </p>
+          ) : isShortSession ? (
             <p className="rounded-xl border border-sky-200 bg-sky-50/80 p-3 text-xs leading-relaxed text-sky-900">
-              <strong>Sesi Pendek ({studentTurnCount} giliran bicara):</strong> Karena giliran
-              bicara mahasiswa maksimal 4 giliran, Anda tetap dapat memilih{" "}
-              <strong>Simpan Transkrip &amp; Akhiri</strong> agar transkrip tersimpan dengan status{" "}
-              <strong>Tidak Cukup Data</strong>, atau hapus sesi jika tidak ingin menyimpannya.
+              <strong>Sesi masih singkat ({studentTurnCount} giliran valid):</strong> Penggalian
+              informasi belum tuntas (status kelengkapan: <strong>Belum Lengkap</strong>). Jika
+              memilih <strong>Simpan &amp; Akhiri</strong>, sesi otomatis berstatus{" "}
+              <strong>Tidak Cukup Data</strong> dan nilai gabungan tidak dihitung, atau pilih{" "}
+              <strong>Hapus Sesi</strong> bila tidak ingin disimpan.
             </p>
           ) : (
             <p className="rounded-xl border border-amber-200 bg-amber-50/80 p-3 text-xs leading-relaxed text-amber-900">
-              <strong>Perhatian:</strong> Syarat penyelesaian atau penggalian informasi belum
-              lengkap. Anda dapat menyimpan transkrip sesi apa adanya atau menghapus sesi tanpa
-              menyimpan data.
+              <strong>Penggalian Belum Tuntas (Belum Lengkap):</strong> Masih ada pemicu atau bagian
+              konseling yang belum tergali sehingga terdapat aspek yang mungkin tidak dapat dinilai
+              atau memengaruhi skor. Anda tetap dapat menyimpan transkrip apa adanya atau menghapus
+              sesi ini.
             </p>
           )}
 
@@ -108,7 +129,7 @@ export function ForceFinishModal({
             className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2 text-xs font-semibold text-rose-700 transition hover:bg-rose-100 disabled:opacity-50"
           >
             <Trash2 className="h-3.5 w-3.5" />
-            {isSubmitting ? "Memproses..." : "Hapus Sesi"}
+            {isSubmitting ? "Memproses..." : isZeroTurn ? "Batalkan / Hapus Sesi" : "Hapus Sesi"}
           </button>
 
           {studentTurnCount >= 1 && (

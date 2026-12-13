@@ -1,4 +1,6 @@
 import { supabase } from "@/lib/supabase";
+import { normalizeModes } from "@/lib/finalisasi";
+import { parseFokusKiePoints } from "@/lib/wizard";
 import { PAGE_SIZE, SORTS, STATUS_GROUPS, tabOf } from "@/lib/skenario";
 import type { Skenario, SkenarioPage, SkenarioQuery } from "@/types/skenario";
 
@@ -21,10 +23,17 @@ interface Row {
   kunci_konten: unknown;
 }
 
-// Asumsi: kunci_konten = { kelompok: [butir, ...] }. Sesuaikan jika struktur JSON Anda berbeda.
 function countButir(k: unknown): number {
   if (!k || typeof k !== "object") return 0;
-  return Object.values(k).reduce<number>((n, v) => n + (Array.isArray(v) ? v.length : 1), 0);
+  if (Array.isArray(k)) return k.length;
+  const obj = k as Record<string, unknown>;
+  if (Array.isArray(obj.butir)) return obj.butir.length;
+  if (Array.isArray(obj.items)) return obj.items.length;
+  return Object.entries(obj).reduce<number>((n, [key, v]) => {
+    if (Array.isArray(v)) return n + v.length;
+    if (/^K-\d+/i.test(key) && v && typeof v === "object") return n + 1;
+    return n;
+  }, 0);
 }
 
 const toSkenario = (r: Row): Skenario => ({
@@ -35,7 +44,11 @@ const toSkenario = (r: Row): Skenario => ({
   judul: r.judul,
   jenis: r.jenis,
   memuatDdi: r.memuat_ddi,
-  deskripsi: r.fokus_kie ?? r.instruksi_tugas ?? "",
+  deskripsi: (() => {
+    const pts = parseFokusKiePoints(r.fokus_kie);
+    if (pts.length > 0) return pts.map((p) => `• ${p}`).join("  ");
+    return r.instruksi_tugas ?? "";
+  })(),
   progresLangkah: r.progres_langkah,
   beku: !!r.frozen_at,
   updatedAt: r.updated_at,
@@ -116,10 +129,11 @@ export async function setStatusRilis(ownerId: string, id: string, status: string
 }
 
 export async function updateModeRilis(ownerId: string, id: string, modes: string[]) {
+  const safeModes = normalizeModes(modes);
   const { error } = await supabase
     .from("skenario_praktikum")
     .update({ 
-      mode_rilis: modes, 
+      mode_rilis: safeModes, 
       updated_at: new Date().toISOString() 
     })
     .eq("id", id)

@@ -35,36 +35,39 @@ def _row_to_observer_turn(row: dict[str, Any], index: int) -> dict[str, Any]:
 
     asr_valid = row.get("status_asr_valid", True) is not False
 
-    active_sec = (
-        _to_float(nested.get("active_speech_sec"))
-        or _to_float(nested.get("durasi_bicara_aktif_detik"))
-        or _to_float(row.get("active_speech_sec"))
+    def _first_float(*vals: Any) -> float | None:
+        for v in vals:
+            parsed = _to_float(v)
+            if parsed is not None:
+                return parsed
+        return None
+
+    active_sec = _first_float(
+        nested.get("active_speech_sec"),
+        nested.get("durasi_bicara_aktif_detik"),
+        row.get("active_speech_sec"),
     )
-    total_dur = (
-        _to_float(nested.get("durasi_audio_detik"))
-        or _to_float(nested.get("duration_sec"))
-        or _to_float(row.get("durasi_audio_detik"))
+    total_dur = _first_float(
+        nested.get("durasi_audio_detik"),
+        nested.get("duration_sec"),
+        row.get("durasi_audio_detik"),
     )
     if active_sec is None and total_dur is not None and total_dur > 0:
         active_sec = total_dur
 
-    pitch = (
-        _to_float(nested.get("mean_pitch_hz"))
-        or _to_float(nested.get("pitch_hz"))
-        or _to_float(row.get("pitch_hz"))
+    pitch = _first_float(nested.get("mean_pitch_hz"), nested.get("pitch_hz"), row.get("pitch_hz"))
+    energy = _first_float(
+        nested.get("mean_energy"),
+        nested.get("stabilitas_volume_rms"),
+        nested.get("volume_rms"),
+        row.get("stabilitas_volume_rms"),
+        row.get("volume_rms"),
     )
-    energy = (
-        _to_float(nested.get("mean_energy"))
-        or _to_float(nested.get("stabilitas_volume_rms"))
-        or _to_float(nested.get("volume_rms"))
-        or _to_float(row.get("stabilitas_volume_rms"))
-        or _to_float(row.get("volume_rms"))
-    )
-    kekuatan_db = _to_float(nested.get("kekuatan_db")) or _to_float(row.get("kekuatan_db"))
-    rasio_jeda = (
-        _to_float(nested.get("rasio_jeda_persen"))
-        or _to_float(nested.get("silence_ratio_pct"))
-        or _to_float(row.get("rasio_jeda_persen"))
+    kekuatan_db = _first_float(nested.get("kekuatan_db"), row.get("kekuatan_db"))
+    rasio_jeda = _first_float(
+        nested.get("rasio_jeda_persen"),
+        nested.get("silence_ratio_pct"),
+        row.get("rasio_jeda_persen"),
     )
 
     sumber = str(nested.get("sumber_input") or row.get("sumber_input") or "").lower()

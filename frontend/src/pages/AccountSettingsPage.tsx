@@ -78,19 +78,19 @@ export default function AccountSettingsPage() {
     setSuccess(null);
 
     if (!currentPassword.trim()) {
-      setError("Masukkan kata sandi saat ini.");
+      setError("Masukkan password saat ini.");
       return;
     }
     if (newPassword.length < 8) {
-      setError("Kata sandi baru minimal 8 karakter.");
+      setError("Password baru minimal 8 karakter.");
       return;
     }
     if (newPassword === currentPassword) {
-      setError("Kata sandi baru tidak boleh sama dengan kata sandi saat ini.");
+      setError("Password baru tidak boleh sama dengan password lama.");
       return;
     }
     if (newPassword !== confirmPassword) {
-      setError("Konfirmasi kata sandi baru tidak cocok.");
+      setError("Konfirmasi password baru tidak cocok.");
       return;
     }
 
@@ -100,9 +100,9 @@ export default function AccountSettingsPage() {
       setCurrentPassword("");
       setNewPassword("");
       setConfirmPassword("");
-      setSuccess("Kata sandi Anda berhasil diperbarui.");
+      setSuccess("Password berhasil diperbarui.");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Gagal memperbarui kata sandi.");
+      setError(err instanceof Error ? err.message : "Gagal memperbarui password.");
     } finally {
       setSubmitting(false);
     }
@@ -117,13 +117,13 @@ export default function AccountSettingsPage() {
         </p>
         <h1 className="mt-1.5 text-2xl font-bold text-navy-900 sm:text-3xl">Pengaturan Akun</h1>
         <p className="mt-1 text-sm text-muted">
-          Lihat informasi identitas akun Anda dan perbarui kata sandi secara berkala.
+          Lihat data akun dan ubah password Anda di sini.
         </p>
       </header>
 
       <div className="grid items-start gap-6 lg:grid-cols-2">
         {/* KARTU 1: INFORMASI AKUN */}
-        <section className="rounded-2xl border border-line bg-white p-6">
+        <section data-tour="settings-profile" className="rounded-2xl border border-line bg-white p-6">
           <div className="flex items-center gap-3.5 border-b border-line pb-5">
             <span className="grid h-12 w-12 shrink-0 place-items-center rounded-2xl bg-navy-900 text-sm font-bold text-gold-400">
               {getInitials(profile.nama_lengkap)}
@@ -180,37 +180,35 @@ export default function AccountSettingsPage() {
           </dl>
 
           <p className="mt-5 rounded-xl border border-line bg-cream px-3.5 py-2.5 text-xs leading-relaxed text-muted">
-            Perubahan data identitas akademik (nama, {roleMeta.idLabel}, email, atau kelas) hanya
-            dapat dilakukan melalui Admin Program Studi.
+            Jika ada perubahan data (nama, {roleMeta.idLabel}, email, atau kelas), hubungi Admin.
           </p>
         </section>
 
         {/* KARTU 2: UBAH KATA SANDI */}
-        <section className="rounded-2xl border border-line bg-white p-6">
+        <section data-tour="settings-password" className="rounded-2xl border border-line bg-white p-6">
           <div className="flex items-center gap-2.5 border-b border-line pb-4">
             <span className="grid h-9 w-9 place-items-center rounded-xl bg-cream text-navy-900">
               <KeyRound size={17} />
             </span>
             <div>
-              <h2 className="text-base font-bold text-navy-900">Ubah Kata Sandi</h2>
-              <p className="text-xs text-muted">
-                Gunakan minimal 8 karakter yang kuat dan mudah Anda ingat.
-              </p>
+              <h2 className="text-base font-bold text-navy-900">Ubah Password</h2>
+              <p className="text-xs text-muted">Minimal 8 karakter.</p>
             </div>
           </div>
 
           <form onSubmit={handleSubmit} className="mt-5 space-y-4">
             {/* Kata Sandi Saat Ini */}
             <div>
-              <label className="block text-xs font-semibold text-ink">Kata Sandi Saat Ini</label>
+              <label htmlFor="acc-current-pw" className="block text-xs font-semibold text-ink">Password Saat Ini</label>
               <div className="relative mt-1.5">
                 <input
+                  id="acc-current-pw"
                   type={showCurrent ? "text" : "password"}
                   autoComplete="current-password"
                   required
                   value={currentPassword}
                   onChange={(e) => setCurrentPassword(e.target.value)}
-                  placeholder="Masukkan kata sandi saat ini"
+                  placeholder="Masukkan password saat ini"
                   className="w-full rounded-xl border border-line bg-cream py-2.5 pl-3.5 pr-10 text-sm text-ink outline-none transition placeholder:text-muted/70 focus:border-navy-900 focus:bg-white"
                 />
                 <button
@@ -226,9 +224,10 @@ export default function AccountSettingsPage() {
 
             {/* Kata Sandi Baru */}
             <div>
-              <label className="block text-xs font-semibold text-ink">Kata Sandi Baru</label>
+              <label htmlFor="acc-new-pw" className="block text-xs font-semibold text-ink">Password Baru</label>
               <div className="relative mt-1.5">
                 <input
+                  id="acc-new-pw"
                   type={showNew ? "text" : "password"}
                   autoComplete="new-password"
                   required
@@ -251,18 +250,19 @@ export default function AccountSettingsPage() {
 
             {/* Konfirmasi Kata Sandi Baru */}
             <div>
-              <label className="block text-xs font-semibold text-ink">
-                Konfirmasi Kata Sandi Baru
+              <label htmlFor="acc-confirm-pw" className="block text-xs font-semibold text-ink">
+                Ulangi Password Baru
               </label>
               <div className="relative mt-1.5">
                 <input
+                  id="acc-confirm-pw"
                   type={showConfirm ? "text" : "password"}
                   autoComplete="new-password"
                   required
                   minLength={8}
                   value={confirmPassword}
                   onChange={(e) => setConfirmPassword(e.target.value)}
-                  placeholder="Ulangi kata sandi baru"
+                  placeholder="Ketik ulang password baru"
                   className="w-full rounded-xl border border-line bg-cream py-2.5 pl-3.5 pr-10 text-sm text-ink outline-none transition placeholder:text-muted/70 focus:border-navy-900 focus:bg-white"
                 />
                 <button
@@ -299,7 +299,7 @@ export default function AccountSettingsPage() {
               ) : (
                 <ShieldCheck size={15} />
               )}
-              {submitting ? "Menyimpan..." : "Simpan Kata Sandi Baru"}
+              {submitting ? "Menyimpan..." : "Simpan Password Baru"}
             </button>
           </form>
         </section>

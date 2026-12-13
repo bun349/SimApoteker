@@ -167,8 +167,15 @@ export default function DosenDashboardPage() {
   const handleDownloadRecapCsv = () => {
     if (!recap || recap.students.length === 0) return;
     const cols = recap.task_columns;
+    const STATUS_LABELS: Record<string, string> = {
+      selesai: "Selesai",
+      perlu_ditinjau: "Perlu Ditinjau",
+      tidak_cukup_data: "Data Belum Cukup",
+      belum_mengerjakan: "Belum Mengerjakan",
+    };
     const csvEscape = (v: unknown) => {
-      const s = String(v ?? "");
+      const raw = String(v ?? "");
+      const s = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
       return s.includes(",") || s.includes('"') || s.includes("\n")
         ? `"${s.replace(/"/g, '""')}"`
         : s;
@@ -193,7 +200,7 @@ export default function DosenDashboardPage() {
             return cell?.nilai_resmi ?? cell?.nilai_sistem ?? "";
           }),
           st.rata_rata ?? "",
-          st.status_ringkas,
+          STATUS_LABELS[st.status_ringkas] ?? st.status_ringkas,
         ]
           .map(csvEscape)
           .join(","),
@@ -273,7 +280,7 @@ export default function DosenDashboardPage() {
       {/* ================================================================
           2. 3 KARTU RINGKASAN KPI
          ================================================================ */}
-      <section className="grid gap-4 md:grid-cols-3">
+      <section data-tour="dosen-kpi" className="grid gap-4 md:grid-cols-3">
         {/* KPI 1: Rerata Nilai Gabungan */}
         <div className="rounded-2xl border border-line bg-white p-5">
           <p className="text-xs font-medium text-muted">Rerata Nilai Gabungan</p>
@@ -344,8 +351,8 @@ export default function DosenDashboardPage() {
             )}
           >
             {pendingReviewCount > 0
-              ? "Buka antrean verifikasi manual"
-              : "Semua sesi telah ditinjau (Inbox Zero)"}
+              ? "Buka daftar tinjauan"
+              : "Semua sesi sudah ditinjau"}
           </p>
         </Link>
 
@@ -374,12 +381,12 @@ export default function DosenDashboardPage() {
          ================================================================ */}
       <section className="grid items-start gap-6 lg:grid-cols-[minmax(0,1.5fr)_330px]">
         {/* BAGIAN 3: TABEL CUPLIKAN SESI MAHASISWA */}
-        <div className="overflow-hidden rounded-2xl border border-line bg-white">
+        <div data-tour="dosen-recent" className="overflow-hidden rounded-2xl border border-line bg-white">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-5 py-4">
             <div>
               <h2 className="text-sm font-bold text-navy-900">Cuplikan Sesi Mahasiswa</h2>
               <p className="mt-0.5 text-xs text-muted">
-                Sesi praktikum terbaru lintas kelas beserta status diagnostiknya.
+                Daftar sesi praktikum terbaru dari semua kelas.
               </p>
             </div>
             <Link
@@ -455,7 +462,7 @@ export default function DosenDashboardPage() {
                     <th className="px-5 py-3">Praktikan</th>
                     <th className="px-3.5 py-3">Skenario</th>
                     <th className="px-3.5 py-3 text-right">Nilai</th>
-                    <th className="px-3.5 py-3">Status / Diagnostik</th>
+                    <th className="px-3.5 py-3">Status</th>
                     <th className="px-5 py-3 text-right">Aksi</th>
                   </tr>
                 </thead>
@@ -519,7 +526,7 @@ export default function DosenDashboardPage() {
                           <Link
                             to={`/dosen/rapor?sesi=${encodeURIComponent(row.id_sesi)}${
                               isReview ? "&from=antrean" : ""
-                            }`}
+                            }${row.target_tab === "dokumentasi" ? "&tab=dokumentasi" : ""}`}
                             className={cn(
                               "inline-flex items-center gap-1 rounded-xl px-3 py-1.5 text-xs font-semibold transition",
                               isReview
@@ -540,7 +547,7 @@ export default function DosenDashboardPage() {
         </div>
 
         {/* BAGIAN 4: RINGKASAN 5 PILAR KOMPETENSI PaCT */}
-        <aside className="rounded-2xl border border-line bg-white p-5">
+        <aside data-tour="dosen-pact-chart" className="rounded-2xl border border-line bg-white p-5">
           <div className="flex items-start justify-between gap-2">
             <div>
               <h2 className="text-sm font-bold text-navy-900">5 Pilar Kompetensi PaCT</h2>
@@ -607,8 +614,8 @@ export default function DosenDashboardPage() {
             </h2>
             <p className="mt-0.5 text-xs text-muted">
               {data
-                ? `${data.scenarioCounts.diterbitkan} skenario diterbitkan · ${data.scenarioCounts.draf} draf`
-                : "Akses cepat modul kasus aktif, draf studio, dan referensi kamus istilah medis."}
+                ? `${data.scenarioCounts.diterbitkan} skenario rilis · ${data.scenarioCounts.draf} draf`
+                : "Akses cepat daftar skenario dan kamus istilah medis."}
             </p>
           </div>
 
@@ -644,7 +651,7 @@ export default function DosenDashboardPage() {
           <div className="py-10 text-center">
             <p className="text-sm font-semibold text-ink">Belum ada skenario di Bank Kasus</p>
             <p className="mt-1 text-xs text-muted">
-              Mulai susun kasus praktikum KIE pertama Anda di Studio Skenario.
+              Mulai buat skenario praktikum pertama Anda.
             </p>
             <Link
               to="/dosen/kasus/baru"
@@ -710,7 +717,7 @@ export default function DosenDashboardPage() {
               <div>
                 <h2 className="text-base font-bold text-navy-900">Kamus Istilah Medis &amp; Padanan Awam</h2>
                 <p className="mt-0.5 text-xs text-muted">
-                  Acuan deteksi jargon medis pada evaluasi PaCT Tool D.
+                  Acuan deteksi jargon medis pada evaluasi PaCT Tool E.
                 </p>
               </div>
               <button

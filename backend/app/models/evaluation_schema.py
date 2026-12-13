@@ -7,6 +7,7 @@ from pydantic import BaseModel, Field
 PENANDA_PERIKSA_AUDIO = "periksa_audio"
 PENANDA_MEMPENGARUHI_PENILAIAN = "mencoba_memengaruhi_penilaian"
 PENANDA_SESI_PENDEK = "sesi_terlalu_pendek"
+PENANDA_SESI_SINGKAT = "sesi_terlalu_singkat"
 PENANDA_PENILAIAN_TERLEWAT = "ada_penilaian_terlewat"
 PENANDA_DATA_TERBATAS = "berdasar_data_terbatas"
 
@@ -16,7 +17,7 @@ PENANDA_DATA_TERBATAS = "berdasar_data_terbatas"
 ALASAN_KESALAHAN_KRITIS = "Terdapat kesalahan kritis yang terdeteksi dari transkrip."
 ALASAN_BUTIR_KRITIS_AMBIGU = "Terdapat butir kritis dengan makna ambigu (dievaluasi sebagai rentang)."
 ALASAN_AMBIGU_LEBIH_25_PERSEN = "Lebih dari 25% butir penilaian memiliki makna ambigu."
-ALASAN_AUDIO_BUTIR_KRITIS = "Butir kritis tidak ditemukan dan terdapat giliran dengan kualitas audio/ASR meragukan."
+ALASAN_AUDIO_BUTIR_KRITIS = "Butir kritis tidak ditemukan dan terdapat giliran dengan rekaman suara kurang jelas."
 ALASAN_KOREKSI_KESALAHAN_KRITIS = "Mahasiswa melakukan koreksi mandiri atas kesalahan kritis setelah respons pasien."
 
 

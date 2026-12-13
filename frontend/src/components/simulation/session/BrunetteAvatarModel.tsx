@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import { useGLTF } from "@react-three/drei";
 import * as THREE from "three";
@@ -6,10 +6,12 @@ import {
   EXPRESSION_KEYS,
   MOUTH_EXPRESSION_KEY_SET,
   OCULUS_VISEMES,
+  buildEmotionTimeline,
   getActiveVisemeFromAlignment,
-  getEmotionWeights,
   getVisemeJawAccent,
+  sampleEmotionTimeline,
   type ElevenLabsAlignment,
+  type EmotionSegment,
   type PatientEmotion,
   type VisemeName,
 } from "@/lib/avatarVisemes";
@@ -19,6 +21,12 @@ import {
   type GestureBoneName,
   type GestureStateTracker,
 } from "@/lib/avatarGestures";
+import {
+  REFERENCE_EYE_HEIGHT_M,
+  REFERENCE_HEAD_HEIGHT_M,
+  applyAvatarRetargetOnce,
+  getAvatarModelProfile,
+} from "@/lib/avatarRetarget";
 import type { LipSyncAudioLike } from "@/hooks/usePatientAudio";
 
 interface MorphMeshEntry {
@@ -54,6 +62,8 @@ interface AvatarRigCache {
   restLeftEye: SavedRotation;
   restRightEye: SavedRotation;
   gestureBones: Partial<Record<GestureBoneName, THREE.Object3D>>;
+  baselineHeadPitch: number;
+  baselineEyeBlink: number;
 }
 
 interface BlinkState {
@@ -93,6 +103,7 @@ export interface BrunetteAvatarModelProps {
   audioElement?: LipSyncAudioLike | null;
   alignment?: ElevenLabsAlignment | null;
   emotion: PatientEmotion;
+  emotionSegments?: EmotionSegment[] | null;
   thinking?: boolean;
   onLoaded?: () => void;
 }
@@ -139,6 +150,8 @@ function createEmptyRig(): AvatarRigCache {
     restLeftEye: { ...zero },
     restRightEye: { ...zero },
     gestureBones: {},
+    baselineHeadPitch: 0,
+    baselineEyeBlink: 0,
   };
 }
 
@@ -159,23 +172,23 @@ function getEmotionHeadOffset(emotion: PatientEmotion): {
 } {
   switch (emotion) {
     case "pain":
-      return { pitch: 0.085, yaw: 0.02, roll: -0.045 };
+      return { pitch: 0.055, yaw: 0.015, roll: -0.028 };
     case "anxious":
-      return { pitch: -0.028, yaw: 0.03, roll: 0.03 };
+      return { pitch: -0.018, yaw: 0.02, roll: 0.02 };
     case "confused":
-      return { pitch: -0.02, yaw: 0.035, roll: 0.095 };
+      return { pitch: -0.012, yaw: 0.022, roll: 0.06 };
     case "relieved":
-      return { pitch: 0.02, yaw: 0, roll: 0.028 };
+      return { pitch: 0.015, yaw: 0, roll: 0.018 };
     case "sad":
-      return { pitch: 0.115, yaw: -0.03, roll: -0.05 };
+      return { pitch: 0.075, yaw: -0.02, roll: -0.032 };
     case "angry":
-      return { pitch: 0.048, yaw: 0, roll: -0.015 };
+      return { pitch: 0.032, yaw: 0, roll: -0.01 };
     case "surprised":
-      return { pitch: -0.075, yaw: 0, roll: 0.02 };
+      return { pitch: -0.048, yaw: 0, roll: 0.012 };
     case "skeptical":
-      return { pitch: -0.022, yaw: -0.065, roll: 0.095 };
+      return { pitch: -0.015, yaw: -0.042, roll: 0.06 };
     case "disgust":
-      return { pitch: -0.035, yaw: -0.09, roll: -0.055 };
+      return { pitch: -0.024, yaw: -0.055, roll: -0.036 };
     case "neutral":
     default:
       return { pitch: 0, yaw: 0, roll: 0 };
@@ -195,6 +208,8 @@ function applyAvatarFrame(params: {
   isThinking: boolean;
   activeViseme: VisemeName | null;
   emotion: PatientEmotion;
+  emotionIntensity: number;
+  emotionWeights: Record<string, number>;
 }): void {
   const {
     rig,
@@ -209,6 +224,8 @@ function applyAvatarFrame(params: {
     isThinking,
     activeViseme,
     emotion,
+    emotionIntensity,
+    emotionWeights,
   } = params;
 
   const isArticulating = Boolean(isPlaying && activeViseme && activeViseme !== "viseme_sil");
@@ -239,14 +256,27 @@ function applyAvatarFrame(params: {
     }
   }
 
-  // Ikut gerakkan jawOpen pada mesh gigi (Wolf3D_Teeth / AvatarTeethLower) agar sinkron saat vokal lebar
-  const emotionJaw = emotion === "surprised" && !isArticulating ? 0.34 : 0;
+  // Modulasi organik +-8% agar ekspresi terasa hidup, tidak statis beku
+  const emotionAliveScale = 0.94 + Math.sin(elapsed * 1.35) * 0.08;
+  const postureScale = THREE.MathUtils.clamp(0.45 + emotionIntensity * 0.55, 0.45, 1.0);
+
+  // Ikut gerakkan jawOpen & jawForward pada mesh gigi (Wolf3D_Teeth / AvatarTeethLower) agar sinkron
+  const emotionJaw = isArticulating
+    ? 0
+    : THREE.MathUtils.clamp((emotionWeights["jawOpen"] ?? 0) * emotionAliveScale, 0, 0.45);
+  const emotionJawForward = isArticulating
+    ? 0
+    : THREE.MathUtils.clamp((emotionWeights["jawForward"] ?? 0) * emotionAliveScale, 0, 1);
   for (const entry of rig.teethMeshes) {
     const influences = entry.mesh.morphTargetInfluences;
     if (!influences) continue;
     const jawIdx = entry.dict["jawOpen"];
     if (jawIdx !== undefined) {
       dampInfluence(influences, jawIdx, Math.max(vowelJawAccent, emotionJaw), 18, delta);
+    }
+    const jawForwardIdx = entry.dict["jawForward"];
+    if (jawForwardIdx !== undefined) {
+      dampInfluence(influences, jawForwardIdx, emotionJawForward, 8.5, delta);
     }
   }
 
@@ -275,10 +305,6 @@ function applyAvatarFrame(params: {
       microSquintPulse = env * microExpr.squintPulseStrength;
     }
   }
-
-  // Modulasi organik +-10% agar ekspresi terasa hidup, tidak statis beku
-  const emotionAliveScale = 0.94 + Math.sin(elapsed * 1.35) * 0.08;
-  const emotionWeights = getEmotionWeights(emotion);
 
   // Terapkan ekspresi ke semua mesh ekspresi (Wolf3D_Head, AvatarHead, AvatarEyelashes, dll.)
   for (const entry of rig.expressionMeshes) {
@@ -316,7 +342,8 @@ function applyAvatarFrame(params: {
       }
 
       const clampedTarget = THREE.MathUtils.clamp(target, 0, 1);
-      dampInfluence(influences, idx, clampedTarget, key === "jawOpen" ? 18 : 8.5, delta);
+      // Transisi ekspresi wajah halus (lambda=6.2) agar perpindahan emosi antar kalimat mengalir natural
+      dampInfluence(influences, idx, clampedTarget, key === "jawOpen" ? 18 : 6.2, delta);
     }
   }
 
@@ -358,35 +385,42 @@ function applyAvatarFrame(params: {
     const r3 = pseudoRand(elapsed * 11.3 + 3.1);
 
     if (isThinking) {
-      // Saat berpikir, lirik sedikit ke samping-atas seperti sedang mengingat
+      // Saat berpikir, lirik lembut ke samping-atas seperti sedang mengingat
       gaze.holdingContact = false;
-      gaze.targetX = (r1 > 0.5 ? 1 : -1) * (0.28 + r2 * 0.22);
-      gaze.targetY = 0.18 + r3 * 0.16;
-      gaze.nextShiftAt = elapsed + 0.9 + r1 * 0.9;
-    } else if (!gaze.holdingContact || r1 < 0.65) {
-      // Kembali fokus kontak mata dengan apoteker
+      gaze.targetX = (r1 > 0.5 ? 1 : -1) * (0.2 + r2 * 0.16);
+      gaze.targetY = 0.14 + r3 * 0.12;
+      gaze.nextShiftAt = elapsed + 1.4 + r1 * 1.1;
+    } else if (!gaze.holdingContact || r1 < 0.76) {
+      // Pertahankan kontak mata alami dengan apoteker
       gaze.holdingContact = true;
-      gaze.targetX = (r2 - 0.5) * 0.08;
-      gaze.targetY = (r3 - 0.5) * 0.06;
-      gaze.nextShiftAt = elapsed + (isPlaying ? 1.8 + r1 * 2.2 : 2.2 + r1 * 2.6);
+      gaze.targetX = (r2 - 0.5) * 0.06;
+      gaze.targetY = (r3 - 0.5) * 0.04;
+      gaze.nextShiftAt = elapsed + (isPlaying ? 2.2 + r1 * 2.4 : 2.8 + r1 * 2.8);
     } else {
       // Lirik sebentar menyamping/bawah secara alami
       gaze.holdingContact = false;
-      gaze.targetX = (r2 - 0.5) * 0.62;
-      gaze.targetY = (r3 - 0.55) * 0.36;
-      gaze.nextShiftAt = elapsed + 0.65 + r1 * 0.95;
+      gaze.targetX = (r2 - 0.5) * 0.42;
+      gaze.targetY = (r3 - 0.55) * 0.26;
+      gaze.nextShiftAt = elapsed + 0.75 + r1 * 0.9;
     }
   }
 
   const emotionGazeYOffset =
-    emotion === "sad" ? -0.22 : emotion === "pain" ? -0.14 : emotion === "anxious" ? 0.05 : 0;
-  const finalGazeX = THREE.MathUtils.clamp(gaze.targetX, -0.55, 0.55);
-  const finalGazeY = THREE.MathUtils.clamp(gaze.targetY + emotionGazeYOffset, -0.45, 0.45);
+    emotion === "sad" ? -0.16 : emotion === "pain" ? -0.1 : emotion === "anxious" ? 0.04 : 0;
+  const finalGazeX = THREE.MathUtils.clamp(gaze.targetX, -0.42, 0.42);
+  const finalGazeY = THREE.MathUtils.clamp(gaze.targetY + emotionGazeYOffset, -0.32, 0.32);
 
   const lookRight = Math.max(0, finalGazeX);
   const lookLeft = Math.max(0, -finalGazeX);
   const lookUp = Math.max(0, finalGazeY);
   const lookDown = Math.max(0, -finalGazeY);
+
+  const activeBlinkBase = emotion === "surprised" ? 0 : rig.baselineEyeBlink;
+  const finalBlinkAmount = THREE.MathUtils.clamp(
+    activeBlinkBase + blinkAmount * (1 - activeBlinkBase),
+    0,
+    1,
+  );
 
   for (const entry of rig.eyeMeshes) {
     const influences = entry.mesh.morphTargetInfluences;
@@ -397,13 +431,13 @@ function applyAvatarFrame(params: {
     const blinkRightIdx = dict["eyeBlinkRight"];
     if (blinkLeftIdx !== undefined || blinkRightIdx !== undefined) {
       if (blinkLeftIdx !== undefined) {
-        dampInfluence(influences, blinkLeftIdx, blinkAmount, 30, delta);
+        dampInfluence(influences, blinkLeftIdx, finalBlinkAmount, 30, delta);
       }
       if (blinkRightIdx !== undefined) {
-        dampInfluence(influences, blinkRightIdx, blinkAmount, 30, delta);
+        dampInfluence(influences, blinkRightIdx, finalBlinkAmount, 30, delta);
       }
     } else if (dict["eyesClosed"] !== undefined) {
-      dampInfluence(influences, dict["eyesClosed"], blinkAmount, 30, delta);
+      dampInfluence(influences, dict["eyesClosed"], finalBlinkAmount, 30, delta);
     }
 
     // Kecepatan damp tinggi (~20) mensimulasikan saccade mata manusia yang responsif
@@ -469,24 +503,24 @@ function applyAvatarFrame(params: {
     const r3 = pseudoRand(elapsed * 9.3 + 4.2);
 
     if (isThinking) {
-      headMotion.targetYaw = (r1 > 0.5 ? 1 : -1) * (0.08 + r2 * 0.06);
-      headMotion.targetPitch = -0.04 - r3 * 0.03;
-      headMotion.targetRoll = (r1 > 0.5 ? 1 : -1) * 0.065;
-      headMotion.nextShiftAt = elapsed + 1.4 + r2 * 1.2;
+      headMotion.targetYaw = (r1 > 0.5 ? 1 : -1) * (0.045 + r2 * 0.03);
+      headMotion.targetPitch = -0.025 - r3 * 0.018;
+      headMotion.targetRoll = (r1 > 0.5 ? 1 : -1) * 0.038;
+      headMotion.nextShiftAt = elapsed + 2.4 + r2 * 1.4;
     } else {
-      const ampYaw = isPlaying ? 0.14 : 0.11;
-      const ampPitch = isPlaying ? 0.075 : 0.05;
-      const ampRoll = isPlaying ? 0.07 : 0.055;
+      const ampYaw = isPlaying ? 0.075 : 0.045;
+      const ampPitch = isPlaying ? 0.038 : 0.024;
+      const ampRoll = isPlaying ? 0.03 : 0.02;
       headMotion.targetYaw = (r1 - 0.5) * 2 * ampYaw;
       headMotion.targetPitch = (r2 - 0.5) * 2 * ampPitch;
       headMotion.targetRoll = (r3 - 0.5) * 2 * ampRoll;
-      headMotion.nextShiftAt = elapsed + (isPlaying ? 1.1 + r1 * 1.3 : 2.0 + r1 * 2.4);
+      headMotion.nextShiftAt = elapsed + (isPlaying ? 1.9 + r1 * 1.5 : 3.2 + r1 * 2.2);
 
       // Sesekali lakukan anggukan halus saat mendengarkan atau menekankan kalimat
-      if (r2 > (isPlaying ? 0.45 : 0.62) && headMotion.nodStart < 0) {
+      if (r2 > (isPlaying ? 0.52 : 0.66) && headMotion.nodStart < 0) {
         headMotion.nodStart = elapsed;
-        headMotion.nodDuration = 0.45 + r3 * 0.25;
-        headMotion.nodStrength = isPlaying ? 0.065 + r1 * 0.045 : 0.045 + r1 * 0.03;
+        headMotion.nodDuration = 0.55 + r3 * 0.25;
+        headMotion.nodStrength = isPlaying ? 0.045 + r1 * 0.025 : 0.035 + r1 * 0.02;
       }
     }
   }
@@ -501,40 +535,50 @@ function applyAvatarFrame(params: {
     }
   }
 
-  const headOffset = getEmotionHeadOffset(emotion);
+  const rawHeadOffset = getEmotionHeadOffset(emotion);
+  const headOffset = {
+    pitch: rawHeadOffset.pitch * postureScale,
+    yaw: rawHeadOffset.yaw * postureScale,
+    roll: rawHeadOffset.roll * postureScale,
+  };
   // Kepala sedikit mengikuti arah lirikan mata (eye-head coupling alami)
-  const eyeFollowYaw = finalGazeX * 0.12;
-  const eyeFollowPitch = -finalGazeY * 0.08;
+  const eyeFollowYaw = finalGazeX * 0.08;
+  const eyeFollowPitch = -finalGazeY * 0.05;
 
   const speechHeadBob = isArticulating
-    ? Math.sin(elapsed * 3.1) * 0.025 + Math.cos(elapsed * 1.9) * 0.015
+    ? Math.sin(elapsed * 2.7) * 0.014 + Math.cos(elapsed * 1.65) * 0.008
     : 0;
-  const speechHeadSway = isArticulating ? Math.sin(elapsed * 1.65) * 0.032 : 0;
+  const speechHeadSway = isArticulating ? Math.sin(elapsed * 1.35) * 0.016 : 0;
 
   const targetHeadYaw =
     headMotion.targetYaw + headOffset.yaw + eyeFollowYaw + speechHeadSway;
   const targetHeadPitch =
-    headMotion.targetPitch + headOffset.pitch + eyeFollowPitch + nodPitch + speechHeadBob;
+    rig.baselineHeadPitch +
+    headMotion.targetPitch +
+    headOffset.pitch +
+    eyeFollowPitch +
+    nodPitch +
+    speechHeadBob;
   const targetHeadRoll =
-    headMotion.targetRoll + headOffset.roll + Math.sin(elapsed * 0.45) * 0.018;
+    headMotion.targetRoll + headOffset.roll + Math.sin(elapsed * 0.32) * 0.008;
 
   if (rig.headBone) {
     rig.headBone.rotation.y = THREE.MathUtils.damp(
       rig.headBone.rotation.y,
       rig.restHead.y + targetHeadYaw,
-      4.5,
+      3.4,
       delta,
     );
     rig.headBone.rotation.x = THREE.MathUtils.damp(
       rig.headBone.rotation.x,
       rig.restHead.x + targetHeadPitch,
-      5.0,
+      3.8,
       delta,
     );
     rig.headBone.rotation.z = THREE.MathUtils.damp(
       rig.headBone.rotation.z,
       rig.restHead.z + targetHeadRoll,
-      4.2,
+      3.2,
       delta,
     );
   }
@@ -542,51 +586,51 @@ function applyAvatarFrame(params: {
   if (rig.neckBone) {
     rig.neckBone.rotation.y = THREE.MathUtils.damp(
       rig.neckBone.rotation.y,
-      rig.restNeck.y + targetHeadYaw * 0.45,
-      3.8,
+      rig.restNeck.y + targetHeadYaw * 0.4,
+      3.0,
       delta,
     );
     rig.neckBone.rotation.x = THREE.MathUtils.damp(
       rig.neckBone.rotation.x,
-      rig.restNeck.x + targetHeadPitch * 0.4,
-      4.0,
+      rig.restNeck.x + targetHeadPitch * 0.35,
+      3.2,
       delta,
     );
     rig.neckBone.rotation.z = THREE.MathUtils.damp(
       rig.neckBone.rotation.z,
-      rig.restNeck.z + targetHeadRoll * 0.35,
-      3.8,
+      rig.restNeck.z + targetHeadRoll * 0.3,
+      3.0,
       delta,
     );
   }
 
-  // Pernapasan & pergeseran beban tubuh lembut pada Spine -> Spine1 -> Spine2
-  const breathSpeed = emotion === "anxious" || emotion === "angry" ? 1.55 : 1.1;
+  // Pernapasan dada tenang & pergeseran postur mikro yang stabil (tidak mengayun berlebihan)
+  const breathSpeed = emotion === "anxious" || emotion === "angry" ? 1.45 : 1.05;
   const breathWave = Math.sin(elapsed * breathSpeed);
-  const weightSwayZ = Math.sin(elapsed * 0.38) * 0.024;
-  const weightTurnY = Math.sin(elapsed * 0.29 + 0.8) * 0.028;
+  const weightSwayZ = Math.sin(elapsed * 0.24) * 0.007;
+  const weightTurnY = Math.sin(elapsed * 0.19 + 0.8) * 0.009;
   const torsoEmotionLean =
     emotion === "pain"
-      ? 0.05
+      ? 0.035
       : emotion === "sad"
-        ? 0.04
+        ? 0.03
         : emotion === "angry"
-          ? 0.025
+          ? 0.018
           : emotion === "surprised"
-            ? -0.03
+            ? -0.02
             : 0;
 
   if (rig.spineBone) {
     rig.spineBone.rotation.z = THREE.MathUtils.damp(
       rig.spineBone.rotation.z,
       rig.restSpine.z + weightSwayZ,
-      2.2,
+      1.8,
       delta,
     );
     rig.spineBone.rotation.y = THREE.MathUtils.damp(
       rig.spineBone.rotation.y,
       rig.restSpine.y + weightTurnY,
-      2.2,
+      1.8,
       delta,
     );
   }
@@ -594,14 +638,14 @@ function applyAvatarFrame(params: {
   if (rig.spine1Bone) {
     rig.spine1Bone.rotation.x = THREE.MathUtils.damp(
       rig.spine1Bone.rotation.x,
-      rig.restSpine1.x + breathWave * 0.012 + torsoEmotionLean * 0.45,
-      2.8,
+      rig.restSpine1.x + breathWave * 0.008 + torsoEmotionLean * 0.45,
+      2.4,
       delta,
     );
     rig.spine1Bone.rotation.z = THREE.MathUtils.damp(
       rig.spine1Bone.rotation.z,
       rig.restSpine1.z - weightSwayZ * 0.4,
-      2.4,
+      2.0,
       delta,
     );
   }
@@ -609,14 +653,14 @@ function applyAvatarFrame(params: {
   if (rig.spine2Bone) {
     rig.spine2Bone.rotation.x = THREE.MathUtils.damp(
       rig.spine2Bone.rotation.x,
-      rig.restSpine2.x + breathWave * 0.02 + torsoEmotionLean * 0.55,
-      3.0,
+      rig.restSpine2.x + breathWave * 0.014 + torsoEmotionLean * 0.55,
+      2.6,
       delta,
     );
     rig.spine2Bone.rotation.y = THREE.MathUtils.damp(
       rig.spine2Bone.rotation.y,
-      rig.restSpine2.y + targetHeadYaw * 0.16,
-      2.8,
+      rig.restSpine2.y + targetHeadYaw * 0.12,
+      2.4,
       delta,
     );
   }
@@ -650,10 +694,16 @@ export function BrunetteAvatarModel({
   audioElement = null,
   alignment = null,
   emotion,
+  emotionSegments = null,
   thinking = false,
   onLoaded,
 }: BrunetteAvatarModelProps) {
   const { scene } = useGLTF(modelUrl);
+
+  const emotionTimeline = useMemo(
+    () => buildEmotionTimeline(emotionSegments, alignment),
+    [emotionSegments, alignment],
+  );
 
   const groupRef = useRef<THREE.Group | null>(null);
   const rigRef = useRef<AvatarRigCache>(createEmptyRig());
@@ -696,6 +746,9 @@ export function BrunetteAvatarModel({
   }, [alignment, audioElement]);
 
   useEffect(() => {
+    const profile = getAvatarModelProfile(modelUrl);
+    applyAvatarRetargetOnce(scene, profile);
+
     const mouthEntries: MorphMeshEntry[] = [];
     const teethEntries: MorphMeshEntry[] = [];
     const expressionEntries: MorphMeshEntry[] = [];
@@ -784,15 +837,36 @@ export function BrunetteAvatarModel({
       }
     });
 
-    // Kalibrasi tinggi vertikal otomatis agar kepala semua avatar sejajar di 1.557m
-    if (groupRef.current && foundHeadBone) {
-      scene.updateMatrixWorld(true);
-      const headWorldPos = new THREE.Vector3();
-      (foundHeadBone as THREE.Object3D).getWorldPosition(headWorldPos);
-      const currentGroupY = groupRef.current.position.y;
-      const localHeadY = headWorldPos.y - currentGroupY;
-      const yOffset = THREE.MathUtils.clamp(1.557 - localHeadY, -0.22, 0.22);
-      groupRef.current.position.y = yOffset;
+    // Kalibrasi tinggi vertikal otomatis agar garis mata semua avatar sejajar di 1.634m
+    // (fallback ke tinggi tulang Head 1.557m bila tulang mata tidak tersedia).
+    // Reset y ke 0 dan perbarui matrixWorld grup terlebih dulu agar idempoten saat React StrictMode / remount.
+    if (groupRef.current) {
+      groupRef.current.position.y = 0;
+      groupRef.current.updateMatrixWorld(true);
+      if (foundLeftEyeBone) {
+        const leftEyePos = new THREE.Vector3();
+        (foundLeftEyeBone as THREE.Object3D).getWorldPosition(leftEyePos);
+        let eyeWorldY = leftEyePos.y;
+        if (foundRightEyeBone) {
+          const rightEyePos = new THREE.Vector3();
+          (foundRightEyeBone as THREE.Object3D).getWorldPosition(rightEyePos);
+          eyeWorldY = (leftEyePos.y + rightEyePos.y) * 0.5;
+        }
+        groupRef.current.position.y = THREE.MathUtils.clamp(
+          REFERENCE_EYE_HEIGHT_M - eyeWorldY,
+          -0.25,
+          0.25,
+        );
+      } else if (foundHeadBone) {
+        const headWorldPos = new THREE.Vector3();
+        (foundHeadBone as THREE.Object3D).getWorldPosition(headWorldPos);
+        groupRef.current.position.y = THREE.MathUtils.clamp(
+          REFERENCE_HEAD_HEIGHT_M - headWorldPos.y,
+          -0.25,
+          0.25,
+        );
+      }
+      groupRef.current.updateMatrixWorld(true);
     }
 
     const saveRest = (bone: THREE.Object3D | null): SavedRotation =>
@@ -831,6 +905,8 @@ export function BrunetteAvatarModel({
       restLeftEye,
       restRightEye,
       gestureBones,
+      baselineHeadPitch: profile.baselineHeadPitch,
+      baselineEyeBlink: profile.baselineEyeBlink,
     };
 
     onLoaded?.();
@@ -860,7 +936,7 @@ export function BrunetteAvatarModel({
       }
       rigRef.current = createEmptyRig();
     };
-  }, [scene, onLoaded]);
+  }, [scene, modelUrl, onLoaded]);
 
   useFrame((state, rawDelta) => {
     const delta = Math.min(rawDelta, 0.05);
@@ -874,9 +950,22 @@ export function BrunetteAvatarModel({
         audioElement.currentTime >= 0,
     );
 
+    const currentTime =
+      audioElement && Number.isFinite(audioElement.currentTime) && audioElement.currentTime >= 0
+        ? audioElement.currentTime
+        : 0;
+
     const activeViseme: VisemeName | null = isPlaying
-      ? getActiveVisemeFromAlignment(audioElement!.currentTime, alignment, charHintIdxRef)
+      ? getActiveVisemeFromAlignment(currentTime, alignment, charHintIdxRef)
       : null;
+
+    const sampledEmotion = sampleEmotionTimeline({
+      timeSec: currentTime,
+      timeline: emotionTimeline,
+      fallbackEmotion: emotion,
+      isPlaying,
+      hasEnded: Boolean(audioElement?.ended),
+    });
 
     applyAvatarFrame({
       rig: rigRef.current,
@@ -890,7 +979,9 @@ export function BrunetteAvatarModel({
       isPlaying,
       isThinking: thinking && !isPlaying,
       activeViseme,
-      emotion,
+      emotion: sampledEmotion.emotion,
+      emotionIntensity: sampledEmotion.intensity,
+      emotionWeights: sampledEmotion.weights,
     });
   });
 

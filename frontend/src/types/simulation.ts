@@ -19,7 +19,12 @@ export interface SkenarioRow {
 // =========================================
 export type CaseCategory = "SWAMEDIKASI" | "RESEP AKUT" | "RESEP KRONIS";
 export type SessionMode = "Praktikum" | "Mandiri";
-export type EvaluationStatus = "pending_review" | "reviewed" | "graded";
+export type EvaluationStatus =
+  | "pending_review"
+  | "reviewed"
+  | "graded"
+  | "insufficient_data"
+  | "ungradable";
 export type CaseMode = "praktikum" | "mandiri";
 
 // =========================================
@@ -33,9 +38,10 @@ export interface Student {
   role: string;
   academicYear: string;
   block: string;
+  isClassArchived?: boolean;
   supervisor: string;
   totalSessions: number;
-  avgPact: number;
+  avgPact: number | null;
   avgKontenKlinis: number | null;
   avgDokumentasi: number | null;
   activeMode: "practicum" | "self";
@@ -67,6 +73,12 @@ export interface PatientCase {
   diagnosis: string;
   focus: string;
   deadline?: string; // Opsional, kasus mandiri tidak punya deadline
+  izinkanTerlambat?: boolean; // Pilihan dosen: boleh dikerjakan lewat deadline atau diblokir
+  penaltiTerlambat?: number; // Pengurangan poin keterlambatan tenggat (default 5, dapat diubah dosen)
+  penaltiOvertimeSimulasi?: number; // Pengurangan poin simulasi > batas waktu (default 3, dapat diubah dosen)
+  penaltiOvertimeDokumentasi?: number; // Pengurangan poin dokumentasi > batas waktu (default 3, dapat diubah dosen)
+  maksDurasiSimulasiMenit?: number; // Maksimal durasi sesi simulasi dalam menit (default 10, dapat diubah dosen)
+  maksDurasiDokumentasiMenit?: number; // Maksimal durasi pengisian dokumentasi dalam menit (default 3, dapat diubah dosen)
   isPracticumCompleted?: boolean; // True jika percobaan mode praktikum sudah selesai
   hasActiveSession?: boolean; // True jika terdapat sesi berjalan yang dapat dilanjutkan
 }
@@ -82,6 +94,9 @@ export interface CaseDetail extends PatientCase {
   caseLabel?: string;
   patientSummary?: string;
   settingBadge?: string;
+  isClassArchived?: boolean;
+  isDeadlineBlocked?: boolean;
+  isPracticumAssigned?: boolean;
 
   // Atribut Resep Akut / Swamedikasi (Opsional)
   refillStatus?: string;
@@ -106,7 +121,7 @@ export interface SimulationHistory {
   mode: SessionMode;
   takenAt: string;
   status: EvaluationStatus;
-  score: number;
+  score: number | null;
   scoreLabel: string;
 }
 

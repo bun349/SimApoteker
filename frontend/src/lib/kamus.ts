@@ -58,7 +58,8 @@ export const step5Checks = (f: Step5Form) => {
 export function parseCsv(text: string): Omit<KamusRow, "key">[] {
   const lines = text.replace(/^\uFEFF/, "").split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
   if (!lines.length) return [];
-  const delim = [";", "\t", ","].find((d) => lines[0].includes(d)) ?? ",";
+  // Utamakan tab atau koma (karena padanan awam dipisah titik koma); gunakan titik koma hanya bila tidak ada koma/tab
+  const delim = ["\t", ",", ";"].find((d) => lines[0].includes(d)) ?? ",";
 
   const split = (line: string) => {
     const out: string[] = [];

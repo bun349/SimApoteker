@@ -1,4 +1,10 @@
+import {
+  getAuthHeaders,
+  isClientAuthOrStateError,
+  throwIfClientHttpError,
+} from "@/api/authHeaders";
 import { supabase } from "@/lib/supabase";
+import { formatPlainReviewReason } from "@/lib/raporFormatters";
 import type { RecapKelasOption, RecapTugasOption } from "@/api/rekap";
 
 const API_BASE =
@@ -22,6 +28,7 @@ export interface ReviewQueueItem {
   jenis_skenario: string;
   waktu_selesai: string | null;
   nilai_sistem: number | null;
+  nilai_dokumentasi?: number | null;
   skor_komunikasi: number | null;
   skor_konten: number | null;
   prioritas: ReviewPriority;
@@ -30,6 +37,9 @@ export interface ReviewQueueItem {
   pemicu_deskripsi: string;
   alasan_tinjau_dosen: string[];
   jumlah_kesalahan_kritis: number;
+  needs_oral_review?: boolean;
+  needs_doc_review?: boolean;
+  target_tab?: "klinis" | "dokumentasi";
 }
 
 export interface DosenReviewQueueResponse {
@@ -80,16 +90,35 @@ async function fetchDosenReviewQueueFromSupabase(
     new Set([params.idDosen, params.authUserId].filter((x): x is string => Boolean(x))),
   );
 
-  // 1. Kelas milik dosen (kelas.id_dosen + plotting dosen_kelas)
-  const { data: kelasData, error: kelasErr } = await supabase
+  const isKelasActive = (row: Record<string, any>): boolean => {
+    const st = String(row.status || "").trim().toLowerCase();
+    if (st === "aktif" || st === "arsip") return st === "aktif";
+    return row.is_active !== false;
+  };
+
+  // 1. Kelas aktif milik dosen (kelas.id_dosen + plotting dosen_kelas); kelas arsip tidak tampil di antrean aktif
+  let kelasData: Array<Record<string, any>> | null = null;
+  let kelasErr: unknown = null;
+  const kRes1 = await supabase
     .from("kelas")
-    .select("id, nama_kelas, kode_kelas, id_dosen")
+    .select("id, nama_kelas, kode_kelas, id_dosen, status, is_active")
     .in("id_dosen", dosenCandidates)
     .order("nama_kelas", { ascending: true });
+  if (kRes1.error) {
+    const kRes2 = await supabase
+      .from("kelas")
+      .select("id, nama_kelas, kode_kelas, id_dosen, is_active")
+      .in("id_dosen", dosenCandidates)
+      .order("nama_kelas", { ascending: true });
+    kelasData = (kRes2.data as Array<Record<string, any>> | null) ?? null;
+    kelasErr = kRes2.error;
+  } else {
+    kelasData = (kRes1.data as Array<Record<string, any>> | null) ?? null;
+  }
 
   if (kelasErr) throw new Error("Gagal memuat daftar kelas.");
 
-  const kelasRows = ((kelasData || []) as Array<Record<string, any>>).slice();
+  const kelasRows = (kelasData || []).filter(isKelasActive);
   const kelasMap = new Map<string, Record<string, any>>();
   for (const k of kelasRows) {
     if (k.id) kelasMap.set(String(k.id), k);
@@ -108,12 +137,22 @@ async function fetchDosenReviewQueueFromSupabase(
       ),
     );
     if (plottedIds.length > 0) {
-      const { data: pkData } = await supabase
+      let pkData: Array<Record<string, any>> | null = null;
+      const pkRes1 = await supabase
         .from("kelas")
-        .select("id, nama_kelas, kode_kelas, id_dosen")
+        .select("id, nama_kelas, kode_kelas, id_dosen, status, is_active")
         .in("id", plottedIds);
-      for (const k of (pkData || []) as Array<Record<string, any>>) {
-        if (k.id && !kelasMap.has(String(k.id))) {
+      if (pkRes1.error) {
+        const pkRes2 = await supabase
+          .from("kelas")
+          .select("id, nama_kelas, kode_kelas, id_dosen, is_active")
+          .in("id", plottedIds);
+        pkData = (pkRes2.data as Array<Record<string, any>> | null) ?? null;
+      } else {
+        pkData = (pkRes1.data as Array<Record<string, any>> | null) ?? null;
+      }
+      for (const k of pkData || []) {
+        if (k.id && isKelasActive(k) && !kelasMap.has(String(k.id))) {
           kelasMap.set(String(k.id), k);
           kelasRows.push(k);
         }
@@ -125,7 +164,7 @@ async function fetchDosenReviewQueueFromSupabase(
   }
   const allKelasIds = Array.from(kelasMap.keys());
 
-  // 2. Tugas praktikum untuk kelas milik dosen + dibuat dosen ini
+  // 2. Tugas praktikum untuk kelas aktif milik dosen + dibuat dosen ini
   const tugasById = new Map<string, Record<string, any>>();
   const tugasQueries: PromiseLike<{ data: any[] | null }>[] = [];
   if (allKelasIds.length > 0) {
@@ -156,7 +195,7 @@ async function fetchDosenReviewQueueFromSupabase(
     }
   }
 
-  const tugasRowsRaw = Array.from(tugasById.values()).sort((a, b) =>
+  let tugasRowsRaw = Array.from(tugasById.values()).sort((a, b) =>
     String(a.created_at || "").localeCompare(String(b.created_at || "")),
   );
 
@@ -168,18 +207,30 @@ async function fetchDosenReviewQueueFromSupabase(
     ),
   );
   if (missingKelasIds.length > 0) {
-    const { data: extraKelas } = await supabase
+    let extraKelas: Array<Record<string, any>> | null = null;
+    const ekRes1 = await supabase
       .from("kelas")
-      .select("id, nama_kelas, kode_kelas, id_dosen")
+      .select("id, nama_kelas, kode_kelas, id_dosen, status, is_active")
       .in("id", missingKelasIds);
-    for (const k of (extraKelas || []) as Array<Record<string, any>>) {
-      if (k.id && !kelasMap.has(String(k.id))) {
+    if (ekRes1.error) {
+      const ekRes2 = await supabase
+        .from("kelas")
+        .select("id, nama_kelas, kode_kelas, id_dosen, is_active")
+        .in("id", missingKelasIds);
+      extraKelas = (ekRes2.data as Array<Record<string, any>> | null) ?? null;
+    } else {
+      extraKelas = (ekRes1.data as Array<Record<string, any>> | null) ?? null;
+    }
+    for (const k of extraKelas || []) {
+      if (k.id && isKelasActive(k) && !kelasMap.has(String(k.id))) {
         kelasMap.set(String(k.id), k);
         kelasRows.push(k);
       }
     }
     kelasRows.sort((a, b) => String(a.nama_kelas || "").localeCompare(String(b.nama_kelas || "")));
   }
+
+  tugasRowsRaw = tugasRowsRaw.filter((t) => !t.id_kelas || kelasMap.has(String(t.id_kelas)));
 
   const finalAllKelasIds = Array.from(kelasMap.keys());
 
@@ -232,15 +283,51 @@ async function fetchDosenReviewQueueFromSupabase(
         ? [selectedTugasObj.id_kelas]
         : finalAllKelasIds;
 
-  // 3. Mahasiswa pada kelas aktif
+  // 3. Mahasiswa pada kelas aktif (union pengguna.id_kelas dan anggota_kelas)
   let studentRows: Array<Record<string, any>> = [];
   if (activeKelasIds.length > 0) {
-    const { data: mhsData } = await supabase
-      .from("pengguna")
-      .select("id, nama_lengkap, nomor_induk, email, id_kelas")
-      .eq("peran", "mahasiswa")
-      .in("id_kelas", activeKelasIds);
-    studentRows = (mhsData || []) as Array<Record<string, any>>;
+    const studentById = new Map<string, Record<string, any>>();
+    const [{ data: mhsData }, { data: akData }] = await Promise.all([
+      supabase
+        .from("pengguna")
+        .select("id, nama_lengkap, nomor_induk, email, id_kelas")
+        .eq("peran", "mahasiswa")
+        .in("id_kelas", activeKelasIds),
+      supabase
+        .from("anggota_kelas")
+        .select("id_mahasiswa, id_kelas")
+        .in("id_kelas", activeKelasIds),
+    ]);
+    for (const m of (mhsData || []) as Array<Record<string, any>>) {
+      if (m.id) studentById.set(String(m.id), m);
+    }
+    const extraClassByMhs = new Map<string, string>();
+    for (const ak of (akData || []) as Array<{ id_mahasiswa?: string; id_kelas?: string }>) {
+      const mid = String(ak.id_mahasiswa || "");
+      if (mid && !studentById.has(mid)) {
+        extraClassByMhs.set(mid, String(ak.id_kelas || ""));
+      }
+    }
+    const extraIds = Array.from(extraClassByMhs.keys());
+    for (let i = 0; i < extraIds.length; i += 100) {
+      const { data: exMhs } = await supabase
+        .from("pengguna")
+        .select("id, nama_lengkap, nomor_induk, email, id_kelas")
+        .eq("peran", "mahasiswa")
+        .in("id", extraIds.slice(i, i + 100));
+      for (const m of (exMhs || []) as Array<Record<string, any>>) {
+        const mid = String(m.id || "");
+        if (mid && !studentById.has(mid)) {
+          studentById.set(mid, {
+            ...m,
+            id_kelas: m.id_kelas && activeKelasIds.includes(String(m.id_kelas))
+              ? m.id_kelas
+              : extraClassByMhs.get(mid),
+          });
+        }
+      }
+    }
+    studentRows = Array.from(studentById.values());
   }
 
   const studentMap = new Map<string, Record<string, any>>();
@@ -249,22 +336,30 @@ async function fetchDosenReviewQueueFromSupabase(
   }
   const studentIds = Array.from(studentMap.keys());
 
-  // 4. Sesi praktikum
-  let sessionsRaw: Array<Record<string, any>> = [];
+  // 4. Sesi praktikum (chunked agar aman dari batas panjang URL PostgREST)
+  const sessionsRaw: Array<Record<string, any>> = [];
   if (studentIds.length > 0) {
-    let sessQ = supabase
-      .from("sesi_simulasi")
-      .select(
-        "id, kode_sesi, id_mahasiswa, id_skenario, mode, jumlah_giliran_mahasiswa, jumlah_giliran_valid, status_evaluasi, perlu_ditinjau_dosen, alasan_tinjau_dosen, penanda_khusus, waktu_mulai, waktu_selesai, durasi_aktif_detik",
-      )
-      .eq("mode", "praktikum")
-      .in("id_mahasiswa", studentIds)
-      .order("waktu_selesai", { ascending: false });
-    if (selectedTugasObj) {
-      sessQ = sessQ.eq("id_skenario", selectedTugasObj.id_skenario);
+    const CHUNK = 100;
+    for (let i = 0; i < studentIds.length; i += CHUNK) {
+      const stuChunk = studentIds.slice(i, i + CHUNK);
+      let sessQ = supabase
+        .from("sesi_simulasi")
+        .select(
+          "id, kode_sesi, id_mahasiswa, id_skenario, mode, jumlah_giliran_mahasiswa, jumlah_giliran_valid, status_evaluasi, perlu_ditinjau_dosen, alasan_tinjau_dosen, penanda_khusus, waktu_mulai, waktu_selesai, durasi_aktif_detik",
+        )
+        .eq("mode", "praktikum")
+        .neq("status_evaluasi", "berjalan")
+        .in("id_mahasiswa", stuChunk)
+        .order("waktu_selesai", { ascending: false, nullsFirst: false })
+        .limit(2000);
+      if (selectedTugasObj) {
+        sessQ = sessQ.eq("id_skenario", selectedTugasObj.id_skenario);
+      }
+      const { data: sessData } = await sessQ;
+      if (sessData?.length) {
+        sessionsRaw.push(...(sessData as Array<Record<string, any>>));
+      }
     }
-    const { data: sessData } = await sessQ;
-    sessionsRaw = (sessData || []) as Array<Record<string, any>>;
   }
 
   const missingSkenIds = Array.from(
@@ -284,18 +379,36 @@ async function fetchDosenReviewQueueFromSupabase(
     }
   }
 
-  // 5. Rapor penilaian
+  // 5. Rapor penilaian & penilaian dokumentasi (chunked)
   const sessIds = sessionsRaw.map((s) => String(s.id)).filter(Boolean);
   const raporMap = new Map<string, Record<string, any>>();
+  const docEvalMap = new Map<string, Record<string, any>>();
   if (sessIds.length > 0) {
-    const { data: rpData } = await supabase
-      .from("rapor_penilaian")
-      .select(
-        "id_sesi, skor_komunikasi_tampil, skor_komunikasi_mentah, skor_konten_tampil, skor_konten_mentah, nilai_gabungan_sistem_tampil, nilai_gabungan_sistem_mentah, nilai_resmi_akhir, detail_kesalahan_kritis, detail_butir_konten, status_rapor, metadata_evaluasi",
-      )
-      .in("id_sesi", sessIds);
-    for (const rp of (rpData || []) as Array<Record<string, any>>) {
-      if (rp.id_sesi) raporMap.set(String(rp.id_sesi), rp);
+    const CHUNK = 100;
+    for (let i = 0; i < sessIds.length; i += CHUNK) {
+      const sidChunk = sessIds.slice(i, i + CHUNK);
+      const { data: rpData } = await supabase
+        .from("rapor_penilaian")
+        .select(
+          "id_sesi, skor_komunikasi_tampil, skor_komunikasi_mentah, skor_konten_tampil, skor_konten_mentah, nilai_gabungan_sistem_tampil, nilai_gabungan_sistem_mentah, nilai_resmi_akhir, detail_kesalahan_kritis, detail_butir_konten, status_rapor, metadata_evaluasi",
+        )
+        .in("id_sesi", sidChunk);
+      for (const rp of (rpData || []) as Array<Record<string, any>>) {
+        if (rp.id_sesi) raporMap.set(String(rp.id_sesi), rp);
+      }
+      try {
+        const { data: deData } = await supabase
+          .from("penilaian_dokumentasi")
+          .select(
+            "id_sesi, status_penilaian, skor_dokumentasi_tampil, detail_konsistensi_fabrikasi, metadata_evaluasi",
+          )
+          .in("id_sesi", sidChunk);
+        for (const de of (deData || []) as Array<Record<string, any>>) {
+          if (de.id_sesi) docEvalMap.set(String(de.id_sesi), de);
+        }
+      } catch {
+        // Abaikan bila tabel belum dapat dibaca via RLS
+      }
     }
   }
 
@@ -307,16 +420,20 @@ async function fetchDosenReviewQueueFromSupabase(
     const stEval = String(s.status_evaluasi || "berjalan");
     const rp = raporMap.get(sid);
     const rpSt = String(rp?.status_rapor || "");
+    const docEv = docEvalMap.get(sid);
+    const docSt = String(docEv?.status_penilaian || "");
 
-    if (stEval === "selesai_ditinjau" || rpSt === "selesai_ditinjau") continue;
     if (stEval === "berjalan") continue;
 
-    const needsReview =
-      stEval === "perlu_ditinjau_dosen" ||
-      rpSt === "perlu_ditinjau_dosen" ||
-      (Boolean(s.perlu_ditinjau_dosen) && rpSt !== "otomatis");
+    const oralDone = stEval === "selesai_ditinjau" || rpSt === "selesai_ditinjau";
+    const needsOralReview =
+      !oralDone &&
+      (stEval === "perlu_ditinjau_dosen" ||
+        rpSt === "perlu_ditinjau_dosen" ||
+        (Boolean(s.perlu_ditinjau_dosen) && rpSt !== "otomatis"));
+    const needsDocReview = docSt === "perlu_ditinjau_dosen";
 
-    if (!needsReview) continue;
+    if (!needsOralReview && !needsDocReview) continue;
 
     const mid = String(s.id_mahasiswa || "");
     const mhs = studentMap.get(mid) || {};
@@ -340,11 +457,12 @@ async function fetchDosenReviewQueueFromSupabase(
         ? kkRaw.items
         : [];
     const activeKk = kkItems.filter((kk) => kk && typeof kk === "object" && !kk.dikoreksi);
-    const lateKk = activeKk.filter((kk) =>
-      String(kk.status_koreksi || "")
-        .toLowerCase()
-        .includes("terlambat"),
-    );
+    const isLateKk = (kk: Record<string, any>) => {
+      const st = String(kk.status_koreksi || "").toLowerCase();
+      return st.includes("terlambat") || st.includes("terlalu lambat");
+    };
+    const lateKk = activeKk.filter(isLateKk);
+    const uncorrectedCriticalKk = activeKk.filter((kk) => !isLateKk(kk));
 
     const butirRaw = rp?.detail_butir_konten;
     const butirItems: Array<Record<string, any>> = Array.isArray(butirRaw)
@@ -354,14 +472,30 @@ async function fetchDosenReviewQueueFromSupabase(
         : [];
     const ambigItems = butirItems.filter((b) => b && typeof b === "object" && Boolean(b.ambigu));
 
-    const alasanList: string[] = Array.isArray(s.alasan_tinjau_dosen)
-      ? s.alasan_tinjau_dosen.map(String)
-      : [];
+    const alasanList: string[] =
+      needsOralReview && Array.isArray(s.alasan_tinjau_dosen)
+        ? s.alasan_tinjau_dosen.map(String)
+        : [];
     const metaAlasan = rp?.metadata_evaluasi?.alasan_tinjau_dosen;
-    if (Array.isArray(metaAlasan)) {
+    if (needsOralReview && Array.isArray(metaAlasan)) {
       for (const a of metaAlasan) {
         if (!alasanList.includes(String(a))) alasanList.push(String(a));
       }
+    }
+
+    const docFindings: Array<Record<string, any>> = Array.isArray(
+      docEv?.detail_konsistensi_fabrikasi,
+    )
+      ? docEv.detail_konsistensi_fabrikasi
+      : [];
+    const docFab = docFindings.filter((f) => f && String(f.jenis || "") === "fabrikasi");
+    const docClinErr = docFindings.filter((f) => f && String(f.jenis || "") === "kesalahan_klinis");
+    if (needsDocReview) {
+      const docReason =
+        docFab[0]?.alasan ||
+        docClinErr[0]?.alasan ||
+        "Formulir dokumentasi memerlukan verifikasi dosen.";
+      if (!alasanList.includes(String(docReason))) alasanList.push(String(docReason));
     }
 
     let priorityRank = 3;
@@ -369,7 +503,27 @@ async function fetchDosenReviewQueueFromSupabase(
     let pemicuJudul = "Verifikasi manual diperlukan";
     let pemicuDeskripsi = "Sesi ditandai perlu ditinjau sebelum nilai resmi diterbitkan.";
 
-    if (lateKk.length > 0) {
+    if (needsOralReview && uncorrectedCriticalKk.length > 0) {
+      const first = uncorrectedCriticalKk[0];
+      priorityRank = 1;
+      prioritas = "tinggi";
+      const kkCode = String(first.id || first.kode || "KK");
+      pemicuJudul = `Kesalahan kritis ${kkCode}`;
+      pemicuDeskripsi = String(
+        first.deskripsi ||
+          first.judul ||
+          "Terdeteksi kesalahan klinis kritis yang memerlukan verifikasi dosen.",
+      );
+    } else if (needsDocReview && (docFab.length > 0 || docClinErr.length > 0) && !needsOralReview) {
+      priorityRank = 1;
+      prioritas = "tinggi";
+      pemicuJudul =
+        docFab.length > 0 ? "Indikasi fabrikasi dokumentasi" : "Kesalahan klinis dokumentasi";
+      pemicuDeskripsi = String(
+        (docFab[0] || docClinErr[0])?.alasan ||
+          "Terdapat temuan penting pada formulir dokumentasi yang perlu diperiksa dosen.",
+      );
+    } else if (needsOralReview && lateKk.length > 0) {
       const first = lateKk[0];
       priorityRank = 2;
       prioritas = "sedang";
@@ -380,32 +534,35 @@ async function fetchDosenReviewQueueFromSupabase(
           first.judul ||
           "Koreksi dilakukan melewati batas toleransi giliran.",
       );
-    } else if (activeKk.length > 0) {
-      const first = activeKk[0];
-      priorityRank = 1;
-      prioritas = "tinggi";
-      const kkCode = String(first.id || first.kode || "KK");
-      pemicuJudul = `Kesalahan kritis ${kkCode}`;
-      pemicuDeskripsi = String(
-        first.deskripsi ||
-          first.judul ||
-          "Terdeteksi kesalahan klinis kritis yang memerlukan verifikasi dosen.",
-      );
-    } else if (ambigItems.length > 0) {
+    } else if (needsDocReview && !needsOralReview) {
+      priorityRank = 2;
+      prioritas = "sedang";
+      pemicuJudul = "Dokumentasi perlu ditinjau";
+      pemicuDeskripsi = String(alasanList[alasanList.length - 1] || pemicuDeskripsi);
+    } else if (needsOralReview && ambigItems.length > 0) {
       const first = ambigItems[0];
       priorityRank = 3;
       prioritas = "rendah";
-      pemicuJudul = "Butir kritis ambigu";
-      pemicuDeskripsi = `Butir ${first.kode || "K"} (${first.parameter || "butir klinis"}) perlu verifikasi dosen.`;
+      pemicuJudul = "Poin penting perlu diperiksa";
+      pemicuDeskripsi = `Poin ${first.kode || "K"} (${first.parameter || "poin klinis"}) perlu diperiksa langsung oleh dosen.`;
     } else if (alasanList.length > 0) {
       priorityRank = alasanList.some((a) => a.toLowerCase().includes("kritis")) ? 2 : 3;
       prioritas = priorityRank === 2 ? "sedang" : "rendah";
-      pemicuJudul = "Perlu verifikasi dosen";
-      pemicuDeskripsi = alasanList[0];
+      pemicuJudul = "Perlu pemeriksaan dosen";
+      pemicuDeskripsi = formatPlainReviewReason(alasanList[0]);
     }
 
-    const nilaiSistem =
+    if (needsOralReview && needsDocReview) {
+      pemicuJudul = `${pemicuJudul} + Dokumentasi`;
+    }
+
+    const nilaiOralSistem =
       toInt(rp?.nilai_gabungan_sistem_tampil) ?? toInt(rp?.nilai_gabungan_sistem_mentah);
+    const nilaiDocSistem = toInt(docEv?.skor_dokumentasi_tampil);
+    const nilaiSistem =
+      needsDocReview && !needsOralReview
+        ? nilaiDocSistem
+        : (nilaiOralSistem ?? nilaiDocSistem);
     const skorKom = toInt(rp?.skor_komunikasi_tampil) ?? toInt(rp?.skor_komunikasi_mentah);
     const skorKon = toInt(rp?.skor_konten_tampil) ?? toInt(rp?.skor_konten_mentah);
 
@@ -425,14 +582,18 @@ async function fetchDosenReviewQueueFromSupabase(
       jenis_skenario: String(sc.jenis || "swamedikasi"),
       waktu_selesai: (s.waktu_selesai || s.waktu_mulai) ? String(s.waktu_selesai || s.waktu_mulai) : null,
       nilai_sistem: nilaiSistem,
+      nilai_dokumentasi: nilaiDocSistem,
       skor_komunikasi: skorKom,
       skor_konten: skorKon,
       prioritas,
       priority_rank: priorityRank,
       pemicu_judul: pemicuJudul,
-      pemicu_deskripsi: pemicuDeskripsi,
-      alasan_tinjau_dosen: alasanList,
-      jumlah_kesalahan_kritis: activeKk.length,
+      pemicu_deskripsi: formatPlainReviewReason(pemicuDeskripsi),
+      alasan_tinjau_dosen: alasanList.map((a) => formatPlainReviewReason(a)),
+      jumlah_kesalahan_kritis: activeKk.length + docFab.length + docClinErr.length,
+      needs_oral_review: needsOralReview,
+      needs_doc_review: needsDocReview,
+      target_tab: needsDocReview && !needsOralReview ? "dokumentasi" : "klinis",
     });
   }
 
@@ -441,7 +602,7 @@ async function fetchDosenReviewQueueFromSupabase(
     if (b.jumlah_kesalahan_kritis !== a.jumlah_kesalahan_kritis) {
       return b.jumlah_kesalahan_kritis - a.jumlah_kesalahan_kritis;
     }
-    return String(b.waktu_selesai || "").localeCompare(String(a.waktu_selesai || ""));
+    return String(a.waktu_selesai || "").localeCompare(String(b.waktu_selesai || ""));
   });
 
   return {
@@ -468,14 +629,17 @@ export async function fetchDosenReviewQueueApi(
     if (params.idTugas && params.idTugas !== "semua") qs.set("id_tugas", params.idTugas);
     if (params.search && params.search.trim()) qs.set("search", params.search.trim());
 
-    const res = await fetch(`${API_BASE}/api/evaluation/dosen/antrean?${qs.toString()}`);
+    const headers = await getAuthHeaders();
+    const res = await fetch(`${API_BASE}/api/evaluation/dosen/antrean?${qs.toString()}`, { headers });
     if (res.ok) {
       const json = (await res.json()) as DosenReviewQueueResponse;
       if (json && json.filters && Array.isArray(json.items)) {
         return json;
       }
     }
-  } catch {
+    await throwIfClientHttpError(res, "Anda tidak memiliki akses ke antrean tinjauan ini.");
+  } catch (err) {
+    if (isClientAuthOrStateError(err)) throw err;
     // Fallback langsung ke Supabase jika backend belum direstart / tidak terjangkau
   }
 
@@ -485,7 +649,7 @@ export async function fetchDosenReviewQueueApi(
 export async function submitDosenReviewApi(payload: SubmitDosenReviewPayload): Promise<void> {
   const requestBody = JSON.stringify({
     id_dosen: payload.idDosen,
-    is_overridden: true,
+    is_overridden: payload.isOverridden,
     skor_komunikasi_dosen: payload.skorKomunikasiDosen,
     skor_konten_dosen: payload.skorKontenDosen,
     nilai_resmi_akhir: payload.nilaiResmiAkhir,
@@ -496,20 +660,19 @@ export async function submitDosenReviewApi(payload: SubmitDosenReviewPayload): P
 
   // 1. Coba endpoint PUT /api/evaluation/dosen/rapor/{session_id}/review (lalu POST alias bila perlu)
   try {
+    const headers = await getAuthHeaders({ "Content-Type": "application/json" });
     const res = await fetch(
       `${API_BASE}/api/evaluation/dosen/rapor/${encodeURIComponent(payload.sessionId)}/review`,
       {
         method: "PUT",
-        headers: { "Content-Type": "application/json" },
+        headers,
         body: requestBody,
       },
     );
     if (res.ok) return;
-    if (res.status === 400) {
-      const err = await res.json().catch(() => null);
-      throw new Error(err?.detail || "Sesi tidak memenuhi syarat untuk dinilai.");
-    }
+    await throwIfClientHttpError(res, "Sesi tidak memenuhi syarat untuk dinilai atau akses ditolak.");
   } catch (err) {
+    if (isClientAuthOrStateError(err)) throw err;
     if (err instanceof Error && /tidak memenuhi syarat|tidak dapat diberi nilai/i.test(err.message)) {
       throw err;
     }
@@ -579,7 +742,7 @@ export async function submitDosenReviewApi(payload: SubmitDosenReviewPayload): P
   const { error: rpErr } = await supabase
     .from("rapor_penilaian")
     .update({
-      is_overridden: true,
+      is_overridden: payload.isOverridden,
       id_dosen_peninjau: payload.idDosen,
       skor_komunikasi_dosen: payload.skorKomunikasiDosen,
       skor_konten_dosen: payload.skorKontenDosen,

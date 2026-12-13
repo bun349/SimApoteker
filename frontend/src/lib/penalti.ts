@@ -9,7 +9,9 @@ export const KATEGORI = [
   "Kelengkapan Informasi",
   "Penanganan Interaksi Obat (DDI)",
 ] as const;
-export const GLOBAL = "Global (Seluruh Nilai)";
+export const GLOBAL = "Global (Skor Konten Klinis = 0)";
+
+export type DampakButirTerkait = "gugurkan" | "turunkan_parsial";
 
 export interface PenaltiRow {
   key: string;
@@ -21,6 +23,9 @@ export interface PenaltiRow {
   deskripsi: string;
   kriteria: string;
   koreksi: boolean;
+  koreksi_maks_giliran?: number;
+  dampak_butir_terkait?: DampakButirTerkait;
+  butir_terkait?: string[];
 }
 export interface Step7Form { rows: PenaltiRow[] }
 
@@ -41,7 +46,11 @@ export function nextId(rows: { id: string }[]): string {
 
 export const newRow = (rows: PenaltiRow[] = [], p: Partial<PenaltiRow> = {}): PenaltiRow => ({
   key: uid(), id: nextId(rows), judul: "", kategori: "", gagal: false, poin: 0,
-  deskripsi: "", kriteria: "", koreksi: false, ...p,
+  deskripsi: "", kriteria: "", koreksi: false,
+  koreksi_maks_giliran: KOREKSI_MAKS_GILIRAN,
+  dampak_butir_terkait: "gugurkan",
+  butir_terkait: [],
+  ...p,
 });
 
 export function parseStep7(kk: Record<string, unknown>): Step7Form {
@@ -51,6 +60,12 @@ export function parseStep7(kk: Record<string, unknown>): Step7Form {
     if (!isObj(x)) continue;
     const s = (k: string) => (typeof x[k] === "string" ? (x[k] as string) : "");
     const gagal = x.gagal === true;
+    const rawDampak = s("dampak_butir_terkait");
+    const dampak: DampakButirTerkait =
+      rawDampak === "turunkan_parsial" ? "turunkan_parsial" : "gugurkan";
+    const butirTerkait = Array.isArray(x.butir_terkait)
+      ? x.butir_terkait.filter((b): b is string => typeof b === "string" && b.trim().length > 0)
+      : [];
     rows.push(
       newRow(rows, {
         id: s("id") || nextId(rows),
@@ -61,6 +76,10 @@ export function parseStep7(kk: Record<string, unknown>): Step7Form {
         deskripsi: s("deskripsi"),
         kriteria: s("kriteria"),
         koreksi: !gagal && x.koreksi === true,
+        koreksi_maks_giliran:
+          typeof x.koreksi_maks_giliran === "number" ? x.koreksi_maks_giliran : KOREKSI_MAKS_GILIRAN,
+        dampak_butir_terkait: dampak,
+        butir_terkait: butirTerkait,
       }),
     );
   }
@@ -83,7 +102,9 @@ export function buildKesalahan(existing: Record<string, unknown>, f: Step7Form):
       deskripsi: r.deskripsi.trim(),
       kriteria: r.kriteria.trim(),
       koreksi: r.gagal ? false : r.koreksi,
-      koreksi_maks_giliran: KOREKSI_MAKS_GILIRAN,
+      koreksi_maks_giliran: r.koreksi_maks_giliran ?? KOREKSI_MAKS_GILIRAN,
+      dampak_butir_terkait: r.dampak_butir_terkait ?? "gugurkan",
+      butir_terkait: r.butir_terkait ?? [],
     })),
   };
 }

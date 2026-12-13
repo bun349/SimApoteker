@@ -1,3 +1,8 @@
+import {
+  getAuthHeaders,
+  isClientAuthOrStateError,
+  throwIfClientHttpError,
+} from "@/api/authHeaders";
 import { supabase } from "@/lib/supabase";
 
 const API_BASE =
@@ -22,13 +27,14 @@ export interface PactToolItem {
   kode: string;
   nama: string;
   indikator?: string;
-  skor: number;
-  skor_tampil: number;
+  skor: number | null;
+  skor_tampil: number | null;
   skala_level: number;
   label_level: string;
   alasan: string;
   kutipan?: string;
   bukti_giliran?: string[];
+  catatan?: string | null;
 }
 
 export interface PactCriterionItem {
@@ -53,6 +59,8 @@ export interface DetailPact {
     istilah: string;
     padanan_diharapkan?: string[];
     penalti?: number;
+    tool?: string;
+    kode_giliran?: string | null;
   }>;
   catatan?: string;
 }
@@ -66,9 +74,11 @@ export interface ClinicalCriterionItem {
   berlaku?: boolean;
   status: string;
   skor: number | null;
+  rentang_skor?: [number, number] | number[];
   ambigu?: boolean;
   kutipan?: string;
   kutipan_ditolak?: boolean;
+  status_validasi_kutipan?: string;
   kode_giliran?: string | null;
   waktu_detik?: number | null;
   alasan?: string;
@@ -87,6 +97,14 @@ export interface PillarSummaryItem {
 export interface DetailButirKonten {
   items?: ClinicalCriterionItem[];
   ringkasan_pilar?: Record<string, PillarSummaryItem>;
+  rentang_skor?: [number, number] | number[] | null;
+  total_bobot_w?: number;
+  info_asr?: {
+    jumlah_gagal_asr: number;
+    total_giliran_mahasiswa: number;
+    proporsi_gagal_asr: number;
+    toleransi_asr_aktif: boolean;
+  };
 }
 
 export interface CriticalErrorItem {
@@ -103,6 +121,9 @@ export interface CriticalErrorItem {
   kode_giliran_koreksi?: string | null;
   status_koreksi?: string;
   bisa_dikoreksi?: boolean;
+  koreksi_maks_giliran?: number;
+  dampak_butir_terkait?: "gugurkan" | "turunkan_parsial" | string;
+  butir_terkait?: string[];
   penalti_diterapkan: number;
   catatan_algoritma?: string;
 }
@@ -275,6 +296,7 @@ export interface RaporBundleResponse {
     versi?: string;
     judul?: string;
     jenis?: string;
+    fokus_kie?: string | null;
     memuat_ddi?: boolean;
     bobot_komunikasi?: number;
     bobot_konten?: number;
@@ -291,6 +313,8 @@ export interface StudentHistoryRaporBrief {
   id_sesi: string;
   skor_komunikasi_tampil: number | null;
   skor_konten_tampil: number | null;
+  skor_komunikasi_dosen?: number | null;
+  skor_konten_dosen?: number | null;
   skor_penanganan_ddi: number | null;
   nilai_gabungan_sistem_tampil: number | null;
   nilai_resmi_akhir: number | null;
@@ -420,7 +444,7 @@ async function fetchSessionRaporFromSupabase(sessionId: string): Promise<RaporBu
     session.id_skenario
       ? supabase
           .from("skenario_praktikum")
-          .select("id, kode_skenario, versi, judul, jenis, memuat_ddi, bobot_komunikasi, bobot_konten, profil_pasien")
+          .select("id, kode_skenario, versi, judul, jenis, fokus_kie, memuat_ddi, bobot_komunikasi, bobot_konten, profil_pasien")
           .eq("id", session.id_skenario)
           .limit(1)
       : Promise.resolve({ data: [] as Record<string, any>[] }),
@@ -457,6 +481,19 @@ async function fetchSessionRaporFromSupabase(sessionId: string): Promise<RaporBu
     rapor.id_dosen_peninjau ? String(rapor.id_dosen_peninjau) : null,
   );
 
+  const stHide =
+    rapor.status_rapor === "tidak_cukup_data" ||
+    rapor.status_rapor === "tidak_dapat_dinilai" ||
+    session.status_evaluasi === "tidak_cukup_data" ||
+    session.status_evaluasi === "tidak_dapat_dinilai";
+  const hasInteraksi =
+    scen.interaksi_ditanam != null &&
+    (Array.isArray(scen.interaksi_ditanam)
+      ? scen.interaksi_ditanam.length > 0
+      : typeof scen.interaksi_ditanam === "object"
+        ? Object.keys(scen.interaksi_ditanam).length > 0
+        : String(scen.interaksi_ditanam).trim().length > 0);
+
   return {
     rapor,
     session: session as RaporBundleResponse["session"],
@@ -466,7 +503,8 @@ async function fetchSessionRaporFromSupabase(sessionId: string): Promise<RaporBu
       versi: scen.versi ? String(scen.versi) : "0.1",
       judul: scen.judul ? String(scen.judul) : undefined,
       jenis: scen.jenis ? String(scen.jenis) : undefined,
-      memuat_ddi: Boolean(scen.memuat_ddi),
+      fokus_kie: stHide ? null : typeof scen.fokus_kie === "string" ? scen.fokus_kie : null,
+      memuat_ddi: Boolean(scen.memuat_ddi) || hasInteraksi,
       bobot_komunikasi: typeof scen.bobot_komunikasi === "number" ? scen.bobot_komunikasi : undefined,
       bobot_konten: typeof scen.bobot_konten === "number" ? scen.bobot_konten : undefined,
       nama_pasien: profil.nama_pasien || profil.nama || undefined,
@@ -479,6 +517,163 @@ async function fetchSessionRaporFromSupabase(sessionId: string): Promise<RaporBu
   };
 }
 
+export interface RaporStreamInitEvent {
+  session: RaporBundleResponse["session"];
+  scenario: RaporBundleResponse["scenario"];
+  student?: RaporStudentInfo | null;
+  reviewer?: RaporReviewerInfo | null;
+  transcript: RaporTranscriptRow[];
+  has_documentation: boolean;
+  documentation: DocumentationRecord | null;
+  init: {
+    layak_tampil_vokal: boolean;
+    data_pengamatan_vokal: VocalDataEntry[];
+    narasi_pengamatan_vokal: string | null;
+    bobot_komunikasi: number;
+    bobot_konten: number;
+    jumlah_giliran_valid: number;
+  };
+}
+
+export interface RaporStreamClinicalEvent {
+  skor_prosedur: number | null;
+  skor_penanganan_ddi: number | null;
+  skor_kelengkapan: number | null;
+  skor_konten_mentah: number | null;
+  skor_konten_tampil: number | null;
+  detail_butir_konten: DetailButirKonten;
+  detail_kesalahan_kritis: DetailKesalahanKritis;
+  total_penalti_prosedur: number;
+  total_penalti_ddi: number;
+  total_penalti_kelengkapan: number;
+}
+
+export interface RaporStreamPactEvent {
+  skor_tool_a: number | null;
+  skor_tool_b: number | null;
+  skor_tool_c: number | null;
+  skor_tool_d: number | null;
+  skor_tool_e: number | null;
+  skor_komunikasi_mentah: number | null;
+  skor_komunikasi_tampil: number | null;
+  detail_pact: DetailPact;
+}
+
+export interface RaporStreamFinalScoresEvent {
+  nilai_gabungan_sistem_mentah: number | null;
+  nilai_gabungan_sistem_tampil: number | null;
+  nilai_resmi_akhir: number | null;
+  status_rapor: StatusRapor;
+  alasan_tinjau_dosen: string[];
+  peringatan_belajar: string[];
+  penalti_waktu_simulasi?: number;
+  penalti_keterlambatan_tenggat?: number;
+  batas_waktu_simulasi_detik?: number | null;
+}
+
+export interface RaporStreamCallbacks {
+  onInit?: (payload: RaporStreamInitEvent) => void;
+  onClinical?: (payload: RaporStreamClinicalEvent) => void;
+  onPact?: (payload: RaporStreamPactEvent) => void;
+  onFinalScores?: (payload: RaporStreamFinalScoresEvent) => void;
+  onComplete?: (bundle: RaporBundleResponse) => void;
+}
+
+/**
+ * Mengonsumsi SSE bertahap dari `GET /api/evaluation/rapor/{sessionId}/stream`.
+ * Mengembalikan `true` bila selesai lewat SSE; melempar error bila koneksi gagal
+ * agar pemanggil bisa fallback ke `fetchSessionRaporApi`.
+ */
+export async function streamSessionRaporApi(
+  sessionId: string,
+  callbacks: RaporStreamCallbacks,
+  options?: { force?: boolean; signal?: AbortSignal },
+): Promise<boolean> {
+  const params = new URLSearchParams();
+  if (options?.force) params.set("force", "true");
+  const qs = params.toString();
+  const url = `${API_BASE}/api/evaluation/rapor/${encodeURIComponent(sessionId)}/stream${qs ? `?${qs}` : ""}`;
+
+  const headers = await getAuthHeaders({ Accept: "text/event-stream" });
+  const res = await fetch(url, {
+    method: "GET",
+    headers,
+    signal: options?.signal,
+  });
+
+  if (!res.ok) {
+    await throwIfClientHttpError(res, "Akses atau status rapor evaluasi tidak valid.");
+    throw new Error("Stream evaluasi tidak tersedia.");
+  }
+  if (!res.body) {
+    throw new Error("Stream evaluasi tidak tersedia.");
+  }
+
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder("utf-8");
+  let buffer = "";
+  let completed = false;
+
+  const dispatchBlock = (rawBlock: string) => {
+    const lines = rawBlock.split(/\r?\n/);
+    let eventName = "message";
+    const dataLines: string[] = [];
+    for (const line of lines) {
+      if (line.startsWith("event:")) {
+        eventName = line.slice(6).trim();
+      } else if (line.startsWith("data:")) {
+        dataLines.push(line.slice(5).trim());
+      }
+    }
+    if (dataLines.length === 0) return;
+    const rawJson = dataLines.join("\n");
+    const parsed = JSON.parse(rawJson);
+
+    if (eventName === "error") {
+      throw new Error(parsed?.detail || "Gagal memproses evaluasi rapor.");
+    }
+    if (eventName === "stage_init") {
+      callbacks.onInit?.(parsed as RaporStreamInitEvent);
+    } else if (eventName === "stage_clinical") {
+      callbacks.onClinical?.(parsed as RaporStreamClinicalEvent);
+    } else if (eventName === "stage_pact") {
+      callbacks.onPact?.(parsed as RaporStreamPactEvent);
+    } else if (eventName === "stage_final_scores") {
+      callbacks.onFinalScores?.(parsed as RaporStreamFinalScoresEvent);
+    } else if (eventName === "stage_complete") {
+      completed = true;
+      callbacks.onComplete?.(parsed as RaporBundleResponse);
+    }
+  };
+
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      let match = /\r?\n\r?\n/.exec(buffer);
+      while (match && match.index !== undefined) {
+        const block = buffer.slice(0, match.index).trim();
+        buffer = buffer.slice(match.index + match[0].length);
+        if (block) dispatchBlock(block);
+        match = /\r?\n\r?\n/.exec(buffer);
+      }
+    }
+
+    if (buffer.trim()) {
+      dispatchBlock(buffer.trim());
+    }
+  } finally {
+    try {
+      reader.releaseLock();
+    } catch {
+      // Abaikan bila stream sudah ditutup
+    }
+  }
+
+  return completed;
+}
+
 export async function fetchSessionRaporApi(
   sessionId: string,
   options?: { force?: boolean; autoEvaluate?: boolean },
@@ -488,8 +683,10 @@ export async function fetchSessionRaporApi(
   if (options?.force) params.set("force", "true");
 
   try {
+    const headers = await getAuthHeaders();
     const res = await fetch(
       `${API_BASE}/api/evaluation/rapor/${encodeURIComponent(sessionId)}?${params.toString()}`,
+      { headers },
     );
     if (res.ok) {
       const json = (await res.json()) as RaporBundleResponse;
@@ -513,7 +710,9 @@ export async function fetchSessionRaporApi(
       }
       return json;
     }
-  } catch {
+    await throwIfClientHttpError(res, "Anda tidak memiliki akses ke rapor ini.");
+  } catch (err) {
+    if (isClientAuthOrStateError(err)) throw err;
     // Fallback ke Supabase jika backend sedang tidak terjangkau
   }
 
@@ -523,9 +722,10 @@ export async function fetchSessionRaporApi(
 export async function recalculateSessionRaporApi(
   sessionId: string,
 ): Promise<RaporBundleResponse> {
+  const headers = await getAuthHeaders();
   const res = await fetch(
     `${API_BASE}/api/evaluation/session/${encodeURIComponent(sessionId)}?force=true`,
-    { method: "POST" },
+    { method: "POST", headers },
   );
   if (!res.ok) {
     const err = await res.json().catch(() => null);
@@ -537,8 +737,10 @@ export async function recalculateSessionRaporApi(
 export async function fetchLatestRaporApi(
   idMahasiswa: string,
 ): Promise<RaporBundleResponse> {
+  const headers = await getAuthHeaders();
   const res = await fetch(
     `${API_BASE}/api/evaluation/latest?id_mahasiswa=${encodeURIComponent(idMahasiswa)}`,
+    { headers },
   );
   if (!res.ok) {
     const err = await res.json().catch(() => null);
@@ -552,13 +754,25 @@ export async function fetchSessionDocumentationApi(sessionId: string): Promise<{
   exists: boolean;
   documentation: DocumentationRecord | null;
   session: Record<string, unknown>;
+  timer_config?: {
+    batas_waktu_aktif: boolean;
+    maks_durasi_dokumentasi_menit: number;
+    penalti_overtime_dokumentasi: number;
+    dokumentasi_dibuka_at?: string | null;
+  };
 }> {
+  const headers = await getAuthHeaders();
   const res = await fetch(
     `${API_BASE}/api/simulation/${encodeURIComponent(sessionId)}/documentation`,
+    { headers },
   );
   if (!res.ok) {
     const err = await res.json().catch(() => null);
-    throw new Error(err?.detail || "Gagal memuat data dokumentasi kefarmasian.");
+    const error = new Error(
+      err?.detail || "Gagal memuat data dokumentasi kefarmasian.",
+    ) as Error & { status?: number };
+    error.status = res.status;
+    throw error;
   }
   return res.json();
 }
@@ -594,7 +808,7 @@ async function fetchStudentHistoryFromSupabase(
   const scenarioIds = Array.from(new Set(rows.map((r) => String(r.id_skenario)).filter(Boolean)));
   const sessionIds = rows.map((r) => String(r.id)).filter(Boolean);
 
-  const [scenRes, raporRes] = await Promise.all([
+  const [scenRes, raporRes, docEvalRes] = await Promise.all([
     scenarioIds.length > 0
       ? supabase
           .from("skenario_praktikum")
@@ -605,8 +819,14 @@ async function fetchStudentHistoryFromSupabase(
       ? supabase
           .from("rapor_penilaian")
           .select(
-            "id_sesi, skor_komunikasi_tampil, skor_konten_tampil, skor_penanganan_ddi, nilai_gabungan_sistem_tampil, nilai_resmi_akhir, is_overridden, status_rapor",
+            "id_sesi, skor_komunikasi_tampil, skor_konten_tampil, skor_komunikasi_dosen, skor_konten_dosen, skor_penanganan_ddi, nilai_gabungan_sistem_tampil, nilai_resmi_akhir, is_overridden, status_rapor",
           )
+          .in("id_sesi", sessionIds)
+      : Promise.resolve({ data: [] as Record<string, any>[] }),
+    sessionIds.length > 0
+      ? supabase
+          .from("penilaian_dokumentasi")
+          .select("id_sesi, nilai_resmi_dokumentasi, skor_dokumentasi_tampil")
           .in("id_sesi", sessionIds)
       : Promise.resolve({ data: [] as Record<string, any>[] }),
   ]);
@@ -618,6 +838,14 @@ async function fetchStudentHistoryFromSupabase(
   const raporMap = new Map<string, StudentHistoryRaporBrief>();
   for (const rp of (raporRes.data || []) as Array<Record<string, any>>) {
     raporMap.set(String(rp.id_sesi), rp as StudentHistoryRaporBrief);
+  }
+  const docScoreMap = new Map<string, number>();
+  for (const de of (docEvalRes.data || []) as Array<Record<string, any>>) {
+    const rawScore = de.nilai_resmi_dokumentasi ?? de.skor_dokumentasi_tampil;
+    const num = typeof rawScore === "number" ? rawScore : Number(rawScore);
+    if (de.id_sesi && rawScore !== null && rawScore !== undefined && Number.isFinite(num)) {
+      docScoreMap.set(String(de.id_sesi), num);
+    }
   }
 
   const items: StudentHistoryItem[] = rows.map((s) => {
@@ -663,14 +891,27 @@ async function fetchStudentHistoryFromSupabase(
         memuat_ddi: Boolean(scen.memuat_ddi),
       },
       rapor: raporMap.get(sid) || null,
+      dokumentasi_score: docScoreMap.has(sid) ? docScoreMap.get(sid)! : null,
     };
   });
 
   const completed = items.filter((it) => it.status_evaluasi !== "berjalan");
-  const scores = completed
+  const gradable = completed.filter(
+    (it) =>
+      it.status_evaluasi !== "tidak_cukup_data" &&
+      it.status_evaluasi !== "tidak_dapat_dinilai" &&
+      it.rapor?.status_rapor !== "tidak_cukup_data" &&
+      it.rapor?.status_rapor !== "tidak_dapat_dinilai",
+  );
+  // KPI "Rata-rata Nilai Resmi" dihitung khusus dari sesi Praktikum Terjadwal saja
+  const scores = gradable
+    .filter((it) => it.mode === "praktikum")
     .map((it) => it.rapor?.nilai_resmi_akhir ?? it.rapor?.nilai_gabungan_sistem_tampil)
     .filter((v): v is number => typeof v === "number");
-  const ddiScores = completed
+  const docScores = gradable
+    .map((it) => it.dokumentasi_score)
+    .filter((v): v is number => typeof v === "number");
+  const ddiScores = gradable
     .map((it) => it.rapor?.skor_penanganan_ddi)
     .filter((v): v is number => typeof v === "number");
   const durations = completed.map((it) => it.durasi_aktif_detik).filter((d) => d > 0);
@@ -684,6 +925,10 @@ async function fetchStudentHistoryFromSupabase(
       avg_official_score:
         scores.length > 0
           ? Number((scores.reduce((a, b) => a + b, 0) / scores.length).toFixed(1))
+          : null,
+      avg_dokumentasi:
+        docScores.length > 0
+          ? Number((docScores.reduce((a, b) => a + b, 0) / docScores.length).toFixed(1))
           : null,
       avg_ddi_detection:
         ddiScores.length > 0
@@ -709,13 +954,17 @@ export async function fetchStudentHistoryApi(
   idMahasiswa: string,
 ): Promise<StudentHistoryResponse> {
   try {
+    const headers = await getAuthHeaders();
     const res = await fetch(
       `${API_BASE}/api/evaluation/history?id_mahasiswa=${encodeURIComponent(idMahasiswa)}`,
+      { headers },
     );
     if (res.ok) {
       return await res.json();
     }
-  } catch {
+    await throwIfClientHttpError(res, "Anda tidak memiliki akses ke riwayat simulasi ini.");
+  } catch (err) {
+    if (isClientAuthOrStateError(err)) throw err;
     // Fallback langsung ke Supabase jika backend sedang tidak terjangkau
   }
   return fetchStudentHistoryFromSupabase(idMahasiswa);

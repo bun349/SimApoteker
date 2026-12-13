@@ -13,8 +13,10 @@ import type { Msg } from "@/components/simulation/session/TranscriptPanel";
 import {
   inferPatientEmotionFromText,
   type ElevenLabsAlignment,
+  type EmotionSegment,
   type PatientEmotion,
 } from "@/lib/avatarVisemes";
+import type { MandiriTimerConfig } from "@/lib/mandiriTimer";
 import type { CaseMode } from "@/types/simulation";
 import type { EvaluationStatusEnum, PatientPersonaContext } from "@/types/session";
 
@@ -25,6 +27,7 @@ export interface PatientSpeechCue {
   audioMimeType: string;
   alignment: ElevenLabsAlignment | null;
   emotion: PatientEmotion;
+  emotionSegments?: EmotionSegment[];
 }
 
 export function formatMmSs(totalSec: number): string {
@@ -67,6 +70,7 @@ interface UseSimulationSessionParams {
   idMahasiswa: string;
   studentName?: string;
   allowLocalFallback?: boolean;
+  konfigurasiWaktu?: MandiriTimerConfig | null;
 }
 
 export function useSimulationSession({
@@ -75,8 +79,12 @@ export function useSimulationSession({
   idMahasiswa,
   studentName = "Mahasiswa",
   allowLocalFallback = true,
+  konfigurasiWaktu = null,
 }: UseSimulationSessionParams) {
   const [sessionId, setSessionId] = useState<string | null>(null);
+  const [activeTimerConfig, setActiveTimerConfig] = useState<MandiriTimerConfig | null>(
+    mode === "mandiri" ? konfigurasiWaktu : null,
+  );
   const [isLocalMode, setIsLocalMode] = useState(false);
   const [isPracticumBlocked, setIsPracticumBlocked] = useState(false);
   const [isResumed, setIsResumed] = useState(false);
@@ -88,6 +96,7 @@ export function useSimulationSession({
   const [messages, setMessages] = useState<Msg[]>([]);
   const [studentTurnCount, setStudentTurnCount] = useState(0);
   const [elapsedSec, setElapsedSec] = useState(0);
+  const [resumedFromSec, setResumedFromSec] = useState<number | null>(null);
   const [isStarting, setIsStarting] = useState(true);
   const [isSending, setIsSending] = useState(false);
   const [isFinishing, setIsFinishing] = useState(false);
@@ -98,6 +107,7 @@ export function useSimulationSession({
 
   const startedKeyRef = useRef<string | null>(null);
   const elapsedRef = useRef(0);
+  const practicumAnchorMsRef = useRef<number | null>(null);
   const sessionIdRef = useRef<string | null>(null);
   const statusRef = useRef<EvaluationStatusEnum>("berjalan");
 
@@ -128,40 +138,74 @@ export function useSimulationSession({
     const handleVisibilityChange = () => {
       const visible = document.visibilityState === "visible";
       setIsPageVisible(visible);
+      if (mode === "praktikum" && visible && practicumAnchorMsRef.current !== null && statusRef.current === "berjalan") {
+        const wallSec = Math.max(0, Math.floor((Date.now() - practicumAnchorMsRef.current) / 1000));
+        setElapsedSec((prev) => Math.max(prev, wallSec));
+      }
       if (!visible && isValidUuid(sessionIdRef.current) && statusRef.current === "berjalan") {
-        void syncDurationToServer(sessionIdRef.current, elapsedRef.current, true);
+        const syncSec =
+          mode === "praktikum" && practicumAnchorMsRef.current !== null
+            ? Math.max(elapsedRef.current, Math.floor((Date.now() - practicumAnchorMsRef.current) / 1000))
+            : elapsedRef.current;
+        void syncDurationToServer(sessionIdRef.current, syncSec, true);
       }
     };
 
     const handlePageLeave = () => {
       setIsPageVisible(false);
       if (isValidUuid(sessionIdRef.current) && statusRef.current === "berjalan") {
-        void syncDurationToServer(sessionIdRef.current, elapsedRef.current, true);
+        const syncSec =
+          mode === "praktikum" && practicumAnchorMsRef.current !== null
+            ? Math.max(elapsedRef.current, Math.floor((Date.now() - practicumAnchorMsRef.current) / 1000))
+            : elapsedRef.current;
+        void syncDurationToServer(sessionIdRef.current, syncSec, true);
+      }
+    };
+
+    const handlePageShow = () => {
+      setIsPageVisible(document.visibilityState === "visible");
+      if (mode === "praktikum" && practicumAnchorMsRef.current !== null && statusRef.current === "berjalan") {
+        const wallSec = Math.max(0, Math.floor((Date.now() - practicumAnchorMsRef.current) / 1000));
+        setElapsedSec((prev) => Math.max(prev, wallSec));
       }
     };
 
     document.addEventListener("visibilitychange", handleVisibilityChange);
     window.addEventListener("pagehide", handlePageLeave);
+    window.addEventListener("pageshow", handlePageShow);
     window.addEventListener("beforeunload", handlePageLeave);
 
     return () => {
       document.removeEventListener("visibilitychange", handleVisibilityChange);
       window.removeEventListener("pagehide", handlePageLeave);
+      window.removeEventListener("pageshow", handlePageShow);
       window.removeEventListener("beforeunload", handlePageLeave);
       if (isValidUuid(sessionIdRef.current) && statusRef.current === "berjalan") {
-        void syncDurationToServer(sessionIdRef.current, elapsedRef.current, true);
+        const syncSec =
+          mode === "praktikum" && practicumAnchorMsRef.current !== null
+            ? Math.max(elapsedRef.current, Math.floor((Date.now() - practicumAnchorMsRef.current) / 1000))
+            : elapsedRef.current;
+        void syncDurationToServer(sessionIdRef.current, syncSec, true);
       }
     };
-  }, [syncDurationToServer]);
+  }, [mode, syncDurationToServer]);
 
-  // Timer hanya berjalan saat sesi "berjalan" dan tab/halaman sedang terlihat aktif
+  // Timer: pada mode praktikum tetap berjalan meski pindah tab (berbasis wall-clock);
+  // pada mode mandiri berhenti sementara saat tab disembunyikan.
   useEffect(() => {
-    if (!sessionId || evaluationStatus !== "berjalan" || !isPageVisible) return;
+    if (!sessionId || evaluationStatus !== "berjalan") return;
+    if (mode === "mandiri" && !isPageVisible) return;
+
     const timer = window.setInterval(() => {
-      setElapsedSec((prev) => prev + 1);
+      if (mode === "praktikum" && practicumAnchorMsRef.current !== null) {
+        const wallSec = Math.max(0, Math.floor((Date.now() - practicumAnchorMsRef.current) / 1000));
+        setElapsedSec((prev) => Math.max(prev + 1, wallSec));
+      } else {
+        setElapsedSec((prev) => prev + 1);
+      }
     }, 1000);
     return () => window.clearInterval(timer);
-  }, [sessionId, evaluationStatus, isPageVisible]);
+  }, [sessionId, evaluationStatus, isPageVisible, mode]);
 
   const initializeSession = useCallback(
     async (options?: { force?: boolean; currentElapsedSec?: number }) => {
@@ -226,6 +270,7 @@ export function useSimulationSession({
           mode,
           idMahasiswa,
           waktuMulaiDetik: startSec,
+          konfigurasiWaktu: mode === "mandiri" ? konfigurasiWaktu : null,
         });
 
         const resumedFlag = Boolean(started.isResumed);
@@ -258,7 +303,7 @@ export function useSimulationSession({
               text: row.teks,
             };
           });
-        } else {
+        } else if (started.openingText && started.openingText.trim()) {
           initialMessages = [
             {
               id: started.openingTurnId,
@@ -268,17 +313,29 @@ export function useSimulationSession({
               text: started.openingText,
             },
           ];
+        } else {
+          // Resep akut: tidak ada kalimat pembuka pasien; apoteker yang membuka percakapan terlebih dahulu
+          initialMessages = [];
         }
 
         const resolvedEmotion =
-          started.emotion ?? inferPatientEmotionFromText(started.openingText);
+          started.emotion ??
+          (started.openingText ? inferPatientEmotionFromText(started.openingText) : "neutral");
 
         setSessionId(started.sessionId);
+        if (started.konfigurasiWaktu) {
+          setActiveTimerConfig(started.konfigurasiWaktu);
+        } else if (mode === "mandiri" && konfigurasiWaktu) {
+          setActiveTimerConfig(konfigurasiWaktu);
+        }
         setIsLocalMode(false);
         setIsResumed(resumedFlag);
         setEvaluationStatus(normalizeEvaluationStatus(started.evaluationStatus));
         setPersonaContext(started.personaContext);
+        practicumAnchorMsRef.current =
+          mode === "praktikum" ? Date.now() - resolvedElapsed * 1000 : null;
         setElapsedSec(resolvedElapsed);
+        setResumedFromSec(resumedFlag ? resolvedElapsed : null);
         setStudentTurnCount(initialTurnCount);
         setFinishResult(null);
         setMessages(initialMessages);
@@ -291,6 +348,7 @@ export function useSimulationSession({
             audioMimeType: started.audioMimeType ?? "audio/mpeg",
             alignment: started.alignment ?? null,
             emotion: resolvedEmotion,
+            emotionSegments: started.emotionSegments,
           });
         } else {
           setLatestPatientSpeech(null);
@@ -299,10 +357,17 @@ export function useSimulationSession({
         return started.sessionId;
       } catch (err) {
         const message =
-          err instanceof Error ? err.message : "Backend /start belum merespons";
+          err instanceof Error ? err.message : "Server simulasi belum merespons. Silakan coba lagi.";
+        const httpStatus =
+          err && typeof err === "object" && "status" in err
+            ? Number((err as { status?: unknown }).status)
+            : undefined;
         const practicumBlocked =
           mode === "praktikum" &&
-          /percobaan mode praktikum.*sudah selesai|409/i.test(message);
+          (httpStatus === 409 ||
+            /percobaan mode praktikum.*sudah selesai|sudah diarsipkan|belum terdaftar di kelas aktif|409/i.test(
+              message,
+            ));
 
         if (practicumBlocked) {
           setSessionId(null);
@@ -318,7 +383,7 @@ export function useSimulationSession({
         return activateLocalTestSession(message);
       }
     },
-    [skenarioId, mode, idMahasiswa, studentName, allowLocalFallback],
+    [skenarioId, mode, idMahasiswa, studentName, allowLocalFallback, konfigurasiWaktu],
   );
 
   // Mulai atau lanjutkan sesi saat halaman dibuka atau parameter utama berubah
@@ -343,6 +408,7 @@ export function useSimulationSession({
         waktuMulaiDetik?: number;
         statusAsrValid?: boolean;
         vocalMetrics?: TurnVocalMetrics | null;
+        sttReceiptId?: string | null;
       },
     ) => {
       const cleanText = rawText.trim();
@@ -382,7 +448,7 @@ export function useSimulationSession({
         }
 
         if (!isValidUuid(targetSessionId)) {
-          throw new Error("Sesi belum memiliki session_id UUID valid dari server.");
+          throw new Error("Koneksi sesi simulasi belum siap. Silakan muat ulang halaman.");
         }
 
         const res = await sendSimulationTurnApi({
@@ -393,6 +459,7 @@ export function useSimulationSession({
           waktuMulaiDetik: turnSec,
           statusAsrValid: options?.statusAsrValid ?? true,
           vocalMetrics: options?.vocalMetrics ?? null,
+          sttReceiptId: options?.sttReceiptId ?? null,
           history: historyPayload,
         });
 
@@ -412,6 +479,7 @@ export function useSimulationSession({
           audioMimeType: res.audioMimeType ?? "audio/mpeg",
           alignment: res.alignment ?? null,
           emotion: resolvedEmotion,
+          emotionSegments: res.emotionSegments,
         });
 
         const resolvedPatientLabel = `Pasien (${personaContext?.patient.nama ?? "Pasien"})`;
@@ -458,8 +526,8 @@ export function useSimulationSession({
           ]);
           setError(
             err instanceof Error
-              ? `Endpoint /turn belum aktif (${err.message}). Menampilkan balasan lokal untuk tes ketik.`
-              : "Endpoint /turn belum aktif. Menampilkan balasan lokal untuk tes ketik.",
+              ? `Layanan percakapan sedang tidak aktif (${err.message}). Menampilkan balasan sementara.`
+              : "Layanan percakapan sedang tidak aktif. Menampilkan balasan sementara.",
           );
         } else {
           setMessages((prev) => prev.filter((m) => m.id !== tempStudentId));
@@ -501,7 +569,7 @@ export function useSimulationSession({
 
       try {
         if (!isValidUuid(sessionId)) {
-          throw new Error("Sesi lokal tidak memiliki UUID server untuk /finish.");
+          throw new Error("Sesi belum tersinkron dengan server sehingga belum dapat diakhiri.");
         }
 
         const finalSec = elapsedRef.current;
@@ -600,6 +668,7 @@ export function useSimulationSession({
 
   return {
     sessionId,
+    activeTimerConfig,
     isLocalMode,
     isPracticumBlocked,
     isResumed,
@@ -611,6 +680,7 @@ export function useSimulationSession({
     studentTurnCount,
     elapsedSec,
     elapsedLabel: formatMmSs(elapsedSec),
+    resumedFromLabel: resumedFromSec != null ? formatMmSs(resumedFromSec) : null,
     isStarting,
     isSending,
     isFinishing,

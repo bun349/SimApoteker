@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import { MessagesSquare } from "lucide-react";
+import { AArrowDown, AArrowUp, MessagesSquare } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 export interface Msg {
@@ -15,9 +15,10 @@ interface Props {
   fontSize: number;
   onFontSize: (delta: number) => void;
   typing?: boolean;
+  emptyHint?: string;
 }
 
-export function TranscriptPanel({ messages, fontSize, onFontSize, typing = false }: Props) {
+export function TranscriptPanel({ messages, fontSize, onFontSize, typing = false, emptyHint }: Props) {
   const endRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     endRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
@@ -32,22 +33,24 @@ export function TranscriptPanel({ messages, fontSize, onFontSize, typing = false
             {messages.length}
           </span>
         </h2>
-        <div className="inline-flex overflow-hidden rounded-lg border border-line bg-white text-xs font-medium text-muted">
+        <div className="inline-flex overflow-hidden rounded-lg border border-line bg-white text-muted">
           <button
             type="button"
             onClick={() => onFontSize(-1)}
-            aria-label="Perkecil teks"
-            className="px-2.5 py-1 transition hover:bg-slate-50 hover:text-ink"
+            aria-label="Perkecil huruf"
+            title="Perkecil huruf"
+            className="inline-flex items-center justify-center px-2.5 py-1.5 transition hover:bg-slate-50 hover:text-ink"
           >
-            A−
+            <AArrowDown size={16} />
           </button>
           <button
             type="button"
             onClick={() => onFontSize(1)}
-            aria-label="Perbesar teks"
-            className="border-l border-line px-2.5 py-1 transition hover:bg-slate-50 hover:text-ink"
+            aria-label="Perbesar huruf"
+            title="Perbesar huruf"
+            className="inline-flex items-center justify-center border-l border-line px-2.5 py-1.5 transition hover:bg-slate-50 hover:text-ink"
           >
-            A+
+            <AArrowUp size={16} />
           </button>
         </div>
       </div>
@@ -57,6 +60,19 @@ export function TranscriptPanel({ messages, fontSize, onFontSize, typing = false
         style={{ fontSize }}
         aria-live="polite"
       >
+        {messages.length === 0 && !typing && (
+          <div className="flex h-full min-h-[220px] flex-col items-center justify-center rounded-xl border border-dashed border-line bg-cream/60 px-6 py-8 text-center">
+            <MessagesSquare size={26} className="text-navy-800/50" />
+            <p className="mt-3 text-sm font-semibold text-navy-900">
+              Giliran Anda Membuka Percakapan
+            </p>
+            <p className="mt-1.5 max-w-md text-xs leading-relaxed text-muted">
+              {emptyHint ||
+                "Pasien sedang menunggu di loket. Silakan sapa pasien, verifikasi nama lengkapnya, dan buka sesi konseling."}
+            </p>
+          </div>
+        )}
+
         {messages.map((m) => {
           const me = m.from === "anda";
           return (

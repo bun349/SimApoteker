@@ -7,7 +7,7 @@ from fastapi import HTTPException, Request, status
 from app.models.evaluation_schema import (
     PENANDA_PENILAIAN_TERLEWAT,
     PENANDA_SESI_PENDEK,
-    TriggerTraceItem,
+    PENANDA_SESI_SINGKAT,
 )
 from app.models.schemas import (
     FinishChecklistItem,
@@ -15,10 +15,13 @@ from app.models.schemas import (
     SimulationFinishResponse,
 )
 from app.repositories.scenario_repo import SupabaseSimulationRepository
-from app.services.simulation.evaluation_mapper import (
-    build_initial_trigger_traces,
-    update_trigger_traces_from_transcript,
+from app.services.evaluation.clinical_rubric import (
+    DEFAULT_MIN_VALID_TURNS,
+    evaluate_session_eligibility,
+    resolve_eligibility_config,
 )
+from app.services.evaluation.pact_rubric import prepare_valid_student_rows
+from app.services.simulation.turn_service import _get_session_turn_lock
 
 
 class FinishSimulationRepository(Protocol):
@@ -41,7 +44,7 @@ class FinishSimulationRepository(Protocol):
     async def discard_session_and_transcript(self, session_id: str) -> bool: ...
 
 
-MIN_VALID_STUDENT_TURNS = 5
+MIN_VALID_STUDENT_TURNS = DEFAULT_MIN_VALID_TURNS
 
 _FOLLOW_UP_PATTERNS = [
     r"\b(aturan pakai|dosis|minum obat|dikonsumsi|sesudah makan|sebelum makan|pagi|siang|malam|hari)\b",
@@ -51,12 +54,32 @@ _FOLLOW_UP_PATTERNS = [
 ]
 
 
-def _resolve_evaluation_status(valid_student_turn_count: int) -> str:
+def _resolve_evaluation_status(
+    valid_student_turn_count: int,
+    *,
+    valid_student_rows: list[dict[str, Any]] | None = None,
+    mode: str = "praktikum",
+    scenario: dict[str, Any] | None = None,
+) -> tuple[str, list[str]]:
+    if valid_student_rows is not None:
+        min_turns, min_words = resolve_eligibility_config(scenario)
+        elig = evaluate_session_eligibility(
+            valid_student_rows=valid_student_rows,
+            mode=mode,
+            min_valid_turns=min_turns,
+            min_total_words=min_words,
+        )
+        if not elig["lanjut_evaluasi"]:
+            return elig["status"], list(elig["penanda_sesi"])
+        return "selesai_otomatis", list(elig["penanda_sesi"])
+
     if valid_student_turn_count == 0:
-        return "tidak_dapat_dinilai"
+        return "tidak_dapat_dinilai", []
+    if valid_student_turn_count < MIN_VALID_STUDENT_TURNS and mode == "praktikum":
+        return "tidak_cukup_data", [PENANDA_SESI_SINGKAT]
     if valid_student_turn_count < MIN_VALID_STUDENT_TURNS:
-        return "tidak_cukup_data"
-    return "selesai_otomatis"
+        return "selesai_otomatis", [PENANDA_SESI_SINGKAT]
+    return "selesai_otomatis", []
 
 
 def _tokenize_keywords(text: str) -> set[str]:
@@ -98,6 +121,9 @@ def _extract_required_triggers(scenario: dict[str, Any]) -> list[dict[str, str]]
         )
         for idx, raw_entry in enumerate(raw_list):
             if not isinstance(raw_entry, dict):
+                continue
+            sifat_raw = str(raw_entry.get("sifat") or "").strip().lower()
+            if sifat_raw == "opsional":
                 continue
             kode = str(raw_entry.get("kode") or raw_entry.get("id") or f"PMC-{idx + 1:02d}")
             jenis_pemicu = str(raw_entry.get("jenis") or raw_entry.get("tipe") or "Pemicu").upper()
@@ -171,38 +197,82 @@ def _build_safe_checklist_and_missing(
     return safe_checklist, safe_missing
 
 
+def _parse_utc_dt(raw: Any) -> datetime | None:
+    if not raw:
+        return None
+    if isinstance(raw, datetime):
+        return raw if raw.tzinfo is not None else raw.replace(tzinfo=timezone.utc)
+    s = str(raw).strip()
+    if not s:
+        return None
+    if s.endswith("Z"):
+        s = s[:-1] + "+00:00"
+    try:
+        dt = datetime.fromisoformat(s)
+        return dt if dt.tzinfo is not None else dt.replace(tzinfo=timezone.utc)
+    except ValueError:
+        return None
+
+
+def _compute_authoritative_sim_duration(
+    session: dict[str, Any],
+    client_durasi_sec: int,
+    *,
+    now: datetime | None = None,
+) -> int:
+    """Hitung durasi simulasi secara otoritatif.
+
+    Pada mode praktikum, batas bawah durasi dihitung dari selisih waktu server (`now - waktu_mulai`)
+    sehingga pindah tab, minimize browser, atau manipulasi payload klien tidak dapat menghentikan timer.
+    Pada mode mandiri, tetap mengikuti durasi aktif dari klien.
+    """
+    clean_client = max(0, int(client_durasi_sec or 0))
+    mode = str(session.get("mode") or "mandiri").strip().lower()
+    if mode != "praktikum":
+        return clean_client
+
+    started_at = _parse_utc_dt(session.get("waktu_mulai") or session.get("created_at"))
+    if started_at is None:
+        return clean_client
+
+    now_dt = now or datetime.now(timezone.utc)
+    if now_dt.tzinfo is None:
+        now_dt = now_dt.replace(tzinfo=timezone.utc)
+    server_elapsed = max(0, int((now_dt - started_at).total_seconds()))
+    return max(clean_client, server_elapsed)
+
+
 class SimulationFinishService:
     def __init__(self, *, repo: FinishSimulationRepository) -> None:
         self.repo = repo
 
     async def finish_session(self, req: SimulationFinishRequest) -> SimulationFinishResponse:
+        lock = _get_session_turn_lock(req.session_id)
+        async with lock:
+            return await self._finish_session_locked(req)
+
+    async def _finish_session_locked(self, req: SimulationFinishRequest) -> SimulationFinishResponse:
         session = await self.repo.get_session_by_id(req.session_id)
         if not session:
             raise LookupError("Sesi simulasi tidak ditemukan.")
 
-        scenario = await self.repo.get_scenario_finish_data(req.skenario_id)
+        db_skenario_id = str(session.get("id_skenario") or "").strip()
+        if db_skenario_id and req.skenario_id and str(req.skenario_id).strip() != db_skenario_id:
+            raise PermissionError("Skenario tidak sesuai dengan sesi simulasi.")
+        effective_skenario_id = db_skenario_id or req.skenario_id
+
+        scenario = await self.repo.get_scenario_finish_data(effective_skenario_id)
         if not scenario:
             raise LookupError("Data skenario tidak ditemukan.")
 
         transcript = await self.repo.get_session_transcript(req.session_id)
-        student_rows = [r for r in transcript if r.get("pembicara") == "mahasiswa"]
-        student_turns = [
-            str(r.get("teks") or "").strip()
-            for r in student_rows
-            if str(r.get("teks") or "").strip()
+        student_rows = [
+            r for r in transcript
+            if r.get("pembicara") == "mahasiswa" and str(r.get("teks") or "").strip()
         ]
-        valid_student_turns = [
-            r for r in student_rows
-            if r.get("status_asr_valid", True) is not False and str(r.get("teks") or "").strip()
-        ]
+        student_turns = [str(r.get("teks") or "").strip() for r in student_rows]
+        valid_student_turns = prepare_valid_student_rows(student_rows)
         all_conversation_text = "\n".join(str(r.get("teks") or "") for r in transcript)
-
-        initial_traces: list[TriggerTraceItem] = build_initial_trigger_traces(
-            scenario.get("konfigurasi_pemicu")
-        )
-        traces: list[TriggerTraceItem] = update_trigger_traces_from_transcript(
-            initial_traces, transcript
-        )
 
         triggers = _extract_required_triggers(scenario)
         full_checklist: list[FinishChecklistItem] = []
@@ -232,7 +302,8 @@ class SimulationFinishService:
 
         full_missing_items = [c.label for c in full_checklist if not c.satisfied]
         is_complete = all_triggers_covered and follow_up_delivered
-        mode_str = str(getattr(req, "mode", None) or session.get("mode") or "mandiri").lower()
+        # Selalu gunakan mode sesi dari database agar tidak dapat dimanipulasi dari klien
+        mode_str = str(session.get("mode") or getattr(req, "mode", None) or "mandiri").lower()
 
         checklist_out, missing_out = _build_safe_checklist_and_missing(
             mode=mode_str,
@@ -285,11 +356,11 @@ class SimulationFinishService:
 
         # 2. Khusus mode mandiri dengan opsi buang sesi
         if mode_str == "mandiri" and req.force_finish and discard_on_force_finish:
-            await self.repo.discard_session_and_transcript(req.session_id)
+            deleted = await self.repo.discard_session_and_transcript(req.session_id)
             return SimulationFinishResponse(
                 session_id=req.session_id,
                 skenario_id=req.skenario_id,
-                can_finish=True,
+                can_finish=bool(deleted),
                 status_evaluasi="tidak_dapat_dinilai",
                 all_triggers_covered=all_triggers_covered,
                 follow_up_plan_delivered=follow_up_delivered,
@@ -297,18 +368,18 @@ class SimulationFinishService:
                 checklist=checklist_out,
                 farewell_message=None,
                 finished_at=datetime.now(timezone.utc),
-                discarded=True,
+                discarded=bool(deleted),
             )
 
         # 3. Mode praktikum atau mode mandiri (lengkap / tetap selesaikan):
         #    selalu boleh diselesaikan meski ada pemicu/rencana tindak lanjut yang terlewat
-        profil = scenario.get("profil_pasien") or {}
-        patient_name = str(profil.get("nama_pasien") or "Pasien").strip()
         farewell_message: str | None = (
-            f"Baik, terima kasih banyak atas penjelasannya ya. Saya pamit dulu, {patient_name}."
+            "Baik, terima kasih banyak atas penjelasannya ya. Saya pamit dulu."
             if len(valid_student_turns) > 0
             else None
         )
+
+        effective_durasi_detik = _compute_authoritative_sim_duration(session, req.durasi_detik)
 
         farewell_row: dict[str, Any] | None = None
         if farewell_message is not None:
@@ -325,7 +396,7 @@ class SimulationFinishService:
                 "kode_giliran": f"PSN-{next_psn_num:02d}",
                 "nomor_giliran_pembicara": next_psn_num,
                 "pembicara": "pasien",
-                "waktu_mulai_detik": req.durasi_detik,
+                "waktu_mulai_detik": effective_durasi_detik,
                 "teks": farewell_message,
                 "pemicu_terkait": "PAMIT_SESI",
                 "status_asr_valid": True,
@@ -334,12 +405,15 @@ class SimulationFinishService:
         now_iso = datetime.now(timezone.utc).isoformat()
         existing_penanda = list(session.get("penanda_khusus") or [])
 
-        status_akhir = _resolve_evaluation_status(len(valid_student_turns))
-        if (
-            0 < len(valid_student_turns) < MIN_VALID_STUDENT_TURNS
-            and PENANDA_SESI_PENDEK not in existing_penanda
-        ):
-            existing_penanda.append(PENANDA_SESI_PENDEK)
+        status_akhir, penanda_gerbang = _resolve_evaluation_status(
+            len(valid_student_turns),
+            valid_student_rows=valid_student_turns,
+            mode=mode_str,
+            scenario=scenario,
+        )
+        for tag in penanda_gerbang:
+            if tag not in existing_penanda:
+                existing_penanda.append(tag)
 
         if mode_str == "mandiri" and not is_complete and PENANDA_PENILAIAN_TERLEWAT not in existing_penanda:
             existing_penanda.append(PENANDA_PENILAIAN_TERLEWAT)
@@ -354,7 +428,7 @@ class SimulationFinishService:
 
         updated_session = await self.repo.mark_session_finished(
             session_id=req.session_id,
-            durasi_detik=req.durasi_detik,
+            durasi_detik=effective_durasi_detik,
             status_evaluasi=status_akhir,
             farewell_row=farewell_row,
             extra_session_updates=extra_updates,

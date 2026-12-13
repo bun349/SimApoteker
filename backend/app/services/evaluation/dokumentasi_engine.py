@@ -32,7 +32,9 @@ from app.services.evaluation.scoring_engine import (
 
 logger = logging.getLogger(__name__)
 
-DOC_ENGINE_VERSION = "vikie-doc-eval-1.0"
+DOC_ENGINE_VERSION = "vikie-doc-eval-1.1"
+DOC_TIME_LIMIT_SEC = 180
+DOC_OVERTIME_PENALTY = 3.0
 
 WEIGHT_KELENGKAPAN = 0.35
 WEIGHT_AKURASI = 0.35
@@ -196,7 +198,9 @@ def _build_doc_judge_prompt(
             k: {
                 "nama_butir": v.get("nama_butir"),
                 "kategori": v.get("kategori"),
-                "indikator": v.get("indikator"),
+                "wajib": v.get("wajib") or [],
+                "alternatif_diterima": v.get("alternatif_diterima") or [],
+                "keliru_atau_tidak_aman": v.get("keliru_atau_tidak_aman") or [],
             }
             for k, v in kunci_konten.items()
         },
@@ -315,10 +319,46 @@ def _normalize_accuracy_items(raw_items: Any) -> tuple[list[dict[str, Any]], flo
     return cleaned, skor_akurasi
 
 
+_DOC_STOPWORDS = frozenset(
+    {
+        "yang", "dan", "atau", "dengan", "untuk", "pada", "dari", "di", "ke", "tidak",
+        "ada", "pasien", "obat", "sudah", "belum", "harus", "agar", "bila", "jika",
+        "saat", "setelah", "sebelum", "minum", "hari", "kali", "sehari", "makan",
+    }
+)
+
+
+def _claim_supported_by_transcript(
+    claim_text: str,
+    transcript_rows: list[dict[str, Any]] | None,
+) -> bool:
+    """Verifikasi Python agar klaim yang jelas-jelas dibahas di transkrip tidak salah ditandai fabrikasi."""
+    if not transcript_rows:
+        return False
+    clean_claim = re.sub(r"[^a-z0-9\s]", " ", (claim_text or "").lower())
+    tokens = [t for t in clean_claim.split() if len(t) >= 3 and t not in _DOC_STOPWORDS]
+    if len(tokens) < 2:
+        return False
+    joined_transcript = " ".join(
+        re.sub(r"[^a-z0-9\s]", " ", str(r.get("teks") or "").lower())
+        for r in transcript_rows
+        if str(r.get("teks") or "").strip()
+    )
+    if not joined_transcript.strip():
+        return False
+    if clean_claim.strip() and clean_claim.strip() in joined_transcript:
+        return True
+    transcript_tokens = set(joined_transcript.split())
+    matched = sum(1 for t in tokens if t in transcript_tokens)
+    return (matched / len(tokens)) >= 0.75
+
+
 def _normalize_consistency_findings(
     raw_findings: Any,
     valid_turn_codes: set[str],
     accuracy_items: list[dict[str, Any]],
+    transcript_rows: list[dict[str, Any]] | None = None,
+    log_audit: list[str] | None = None,
 ) -> tuple[list[dict[str, Any]], float, bool]:
     findings: list[dict[str, Any]] = []
     total_penalti = 0.0
@@ -329,7 +369,15 @@ def _normalize_consistency_findings(
             if not isinstance(f, dict):
                 continue
             jenis_raw = str(f.get("jenis") or "").strip().lower()
+            klaim_text = str(f.get("klaim_di_form") or "-")
             if "fabrikasi" in jenis_raw or "fiktif" in jenis_raw:
+                # Guardrail Python: tolak tuduhan fabrikasi jika klaimnya nyata ada di transkrip
+                if _claim_supported_by_transcript(klaim_text, transcript_rows):
+                    if log_audit is not None:
+                        log_audit.append(
+                            f"[ANTI-FALSE-FABRIKASI] Klaim '{klaim_text[:80]}' ditemukan di transkrip; penalti fabrikasi dibatalkan."
+                        )
+                    continue
                 jenis = "fabrikasi"
                 tingkat = "berat"
                 min_p, max_p, default_p = 15.0, 20.0, 15.0
@@ -376,23 +424,43 @@ def _normalize_consistency_findings(
             })
 
     # Pastikan bila ada butir akurasi berstatus "keliru" yang belum masuk temuan kesalahan_klinis, tetap tercatat & eskalasi dosen
-    has_clinical_err_finding = any(x["jenis"] == "kesalahan_klinis" for x in findings)
+    existing_clinical_findings = [x for x in findings if x["jenis"] == "kesalahan_klinis"]
     for acc in accuracy_items:
         if acc["status"] == "keliru":
             needs_dosen_review = True
-            if not has_clinical_err_finding:
+            aspek_low = str(acc.get("aspek") or "").lower()
+            already_covered = any(
+                aspek_low in str(f.get("alasan") or "").lower()
+                or str(acc.get("isi_mahasiswa") or "").lower() in str(f.get("klaim_di_form") or "").lower()
+                for f in existing_clinical_findings
+            )
+            if not already_covered:
+                if "alergi" in aspek_low:
+                    mapped_field = "riwayat_alergi"
+                elif "penyerta" in aspek_low or "interaksi" in aspek_low or "ddi" in aspek_low:
+                    mapped_field = "obat_lain_penyerta"
+                elif "keluhan" in aspek_low or "diagnos" in aspek_low:
+                    mapped_field = "keluhan_diagnosa"
+                elif "simpan" in aspek_low or "bud" in aspek_low or "instruksi" in aspek_low:
+                    mapped_field = "instruksi_khusus"
+                elif "edukasi" in aspek_low or "tindak" in aspek_low:
+                    mapped_field = "edukasi_tindak_lanjut"
+                else:
+                    mapped_field = "nama_obat_dosis"
                 p = _clamp(float(acc.get("penalti") or 12.0), 10.0, 15.0)
                 total_penalti += p
-                findings.append({
+                new_finding = {
                     "jenis": "kesalahan_klinis",
                     "tingkat": "berat",
-                    "field_terkait": "nama_obat_dosis",
+                    "field_terkait": mapped_field,
                     "klaim_di_form": acc["isi_mahasiswa"],
                     "bukti_transkrip": None,
                     "kode_giliran": None,
                     "penalti": int(round(p)),
                     "alasan": f"Kesalahan klinis tertulis pada aspek {acc['aspek']} (kunci: {acc['kunci_skenario']}).",
-                })
+                }
+                findings.append(new_finding)
+                existing_clinical_findings.append(new_finding)
 
     return findings, round(total_penalti, 2), needs_dosen_review
 
@@ -426,6 +494,60 @@ def _normalize_feedback(raw_fb: Any, minor_omissions: list[str], findings: list[
     }
 
 
+def _resolve_doc_overtime_penalty(
+    scenario: dict[str, Any] | None,
+    tugas: dict[str, Any] | None = None,
+) -> float:
+    raw: Any = None
+    if isinstance(tugas, dict) and tugas.get("penalti_overtime_dokumentasi") is not None:
+        raw = tugas.get("penalti_overtime_dokumentasi")
+    else:
+        konfig = (scenario or {}).get("konfigurasi_evaluasi")
+        if isinstance(konfig, dict) and konfig.get("penalti_overtime_dokumentasi") is not None:
+            raw = konfig.get("penalti_overtime_dokumentasi")
+    if raw is None or isinstance(raw, bool):
+        return DOC_OVERTIME_PENALTY
+    try:
+        val = float(raw)
+        return min(20.0, max(0.0, round(val, 2)))
+    except (TypeError, ValueError):
+        return DOC_OVERTIME_PENALTY
+
+
+def _resolve_doc_time_config(
+    session: dict[str, Any],
+    scenario: dict[str, Any] | None,
+    tugas: dict[str, Any] | None = None,
+) -> tuple[bool, int, float]:
+    """Kembalikan (batas_waktu_aktif, batas_detik, penalti_poin) untuk pengisian dokumentasi."""
+    mode = str(session.get("mode") or "mandiri").strip().lower()
+    if mode == "mandiri":
+        kw = session.get("konfigurasi_waktu")
+        if isinstance(kw, dict):
+            batas_aktif = bool(kw.get("batas_waktu_aktif", True))
+            try:
+                menit = max(1, min(30, int(kw.get("maks_durasi_dokumentasi_menit", 3))))
+            except (TypeError, ValueError):
+                menit = 3
+            penalti_aktif = bool(kw.get("penalti_aktif", True))
+            if not batas_aktif or not penalti_aktif:
+                return batas_aktif, menit * 60, 0.0
+            raw_p = kw.get("penalti_overtime_dokumentasi")
+            try:
+                pen = min(20.0, max(0.0, round(float(raw_p), 2))) if raw_p is not None else DOC_OVERTIME_PENALTY
+            except (TypeError, ValueError):
+                pen = DOC_OVERTIME_PENALTY
+            return True, menit * 60, pen
+
+    limit_menit = 3
+    if isinstance(tugas, dict) and tugas.get("maks_durasi_dokumentasi_menit") is not None:
+        try:
+            limit_menit = max(1, min(30, int(tugas["maks_durasi_dokumentasi_menit"])))
+        except (TypeError, ValueError):
+            limit_menit = 3
+    return True, limit_menit * 60, _resolve_doc_overtime_penalty(scenario, tugas)
+
+
 async def evaluate_documentation_hybrid(
     *,
     session: dict[str, Any],
@@ -433,6 +555,7 @@ async def evaluate_documentation_hybrid(
     transcript_rows: list[dict[str, Any]],
     documentation: dict[str, Any] | None,
     existing_eval: dict[str, Any] | None = None,
+    tugas: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Jalankan evaluasi dokumentasi hibrida 2 tahap dan kembalikan payload siap simpan."""
     started_perf = time.perf_counter()
@@ -505,14 +628,16 @@ async def evaluate_documentation_hybrid(
     )
 
     used_model: str | None = None
+    fallback_used = False
     ai_result: dict[str, Any] = {}
     try:
         judge = GeminiEvaluationJudge()
-        ai_result, used_model = await judge.generate_json(prompt)
+        ai_result, used_model = await judge.generate_json(prompt, fitur="Evaluasi Dokumentasi")
         log_audit.append(f"[TAHAP-2] Verifikasi semantik & anti-fabrikasi selesai menggunakan model '{used_model}'.")
     except Exception as exc:
+        fallback_used = True
         logger.warning("Gemini documentation judge gagal (%s), menggunakan fallback deterministik.", exc)
-        log_audit.append(f"[TAHAP-2] Fallback deterministik digunakan karena LLM tidak tersedia ({type(exc).__name__}).")
+        log_audit.append(f"[TAHAP-2] Fallback deterministik digunakan karena LLM tidak tersedia ({type(exc).__name__}); ditandai perlu tinjauan dosen pada mode praktikum.")
         ai_result = {
             "skor_konsistensi_transkrip": skor_kelengkapan,
             "detail_akurasi_klinis": [
@@ -526,7 +651,11 @@ async def evaluate_documentation_hybrid(
                 }
             ],
             "detail_konsistensi_fabrikasi": [],
-            "umpan_balik_dokumentasi": {},
+            "umpan_balik_dokumentasi": {
+                "perlu_dilengkapi": [
+                    "Evaluasi otomatis AI sempat terkendala sehingga hasil sementara ini menggunakan pemeriksaan kelengkapan dasar; silakan evaluasi ulang atau tunggu verifikasi dosen."
+                ],
+            },
         }
 
     detail_akurasi, skor_akurasi = _normalize_accuracy_items(ai_result.get("detail_akurasi_klinis"))
@@ -534,22 +663,63 @@ async def evaluate_documentation_hybrid(
         ai_result.get("detail_konsistensi_fabrikasi"),
         valid_turn_codes,
         detail_akurasi,
+        transcript_rows=transcript_rows,
+        log_audit=log_audit,
     )
+    if fallback_used:
+        needs_review = True
 
     # Jika ada kelalaian minor dari Tahap 1 yang belum tercatat sebagai kelalaian_minor di temuan
     if minor_omissions and not any(f["jenis"] == "kelalaian_minor" for f in detail_fabrikasi):
         minor_penalty = min(5.0, max(3.0, float(len(minor_omissions)) * 1.5))
         total_penalti = round(total_penalti + minor_penalty, 2)
+        first_missing_field = next(
+            (
+                item["field"]
+                for item in detail_kelengkapan
+                if item.get("status") in ("kosong", "kurang_jelas")
+            ),
+            detail_kelengkapan[0]["field"] if detail_kelengkapan else "identitas",
+        )
         detail_fabrikasi.append({
             "jenis": "kelalaian_minor",
             "tingkat": "minor",
-            "field_terkait": detail_kelengkapan[0]["field"] if detail_kelengkapan else "identitas",
+            "field_terkait": first_missing_field,
             "klaim_di_form": "(Kosong)",
             "bukti_transkrip": None,
             "kode_giliran": None,
             "penalti": int(round(minor_penalty)),
             "alasan": f"Terdapat {len(minor_omissions)} kolom wajib belum terisi lengkap ({', '.join(minor_omissions[:3])}).",
         })
+
+    # Pengurangan durasi sesuai konfigurasi dosen (praktikum) atau mahasiswa (mandiri)
+    durasi_doc_detik = max(0, int(documentation.get("durasi_pengisian_detik") or 0))
+    batas_doc_aktif, batas_doc_detik, penalti_waktu_doc_cfg = _resolve_doc_time_config(
+        session, scenario, tugas
+    )
+    melebihi_batas_doc = bool(batas_doc_aktif) and (
+        durasi_doc_detik > batas_doc_detik or (bool(documentation.get("waktu_habis")) and durasi_doc_detik >= batas_doc_detik)
+    )
+    penalti_waktu_doc = (
+        int(round(penalti_waktu_doc_cfg))
+        if (melebihi_batas_doc and penalti_waktu_doc_cfg > 0)
+        else 0
+    )
+    if penalti_waktu_doc > 0:
+        detail_fabrikasi.append({
+            "jenis": "kelalaian_minor",
+            "tingkat": "minor",
+            "field_terkait": "waktu_pengisian",
+            "klaim_di_form": f"Durasi {durasi_doc_detik} detik",
+            "bukti_transkrip": None,
+            "kode_giliran": None,
+            "penalti": penalti_waktu_doc,
+            "alasan": f"Pengisian formulir melebihi batas waktu {batas_doc_detik // 60} menit (pengurangan -{penalti_waktu_doc} poin).",
+        })
+        log_audit.append(
+            f"[WAKTU] Durasi dokumentasi {durasi_doc_detik} detik melebihi batas {batas_doc_detik // 60} menit ({batas_doc_detik} detik): "
+            f"pengurangan -{penalti_waktu_doc} poin."
+        )
 
     raw_konsistensi = ai_result.get("skor_konsistensi_transkrip")
     try:
@@ -587,7 +757,12 @@ async def evaluate_documentation_hybrid(
     skor_mentah = round(_clamp(weighted_base - total_penalti, 0.0, 100.0), 2)
     skor_tampil = int(round(skor_mentah))
 
-    status_penilaian = "perlu_ditinjau_dosen" if needs_review else "otomatis"
+    session_mode = str(session.get("mode") or "mandiri").strip().lower()
+    status_penilaian = (
+        "perlu_ditinjau_dosen"
+        if (needs_review and session_mode == "praktikum")
+        else "otomatis"
+    )
     umpan_balik = _normalize_feedback(
         ai_result.get("umpan_balik_dokumentasi"),
         minor_omissions,
@@ -601,6 +776,16 @@ async def evaluate_documentation_hybrid(
         f"(minor={total_penalti_minor:.0f}, klinis={total_penalti_klinis:.0f}, fabrikasi={total_penalti_fabrikasi:.0f}) | "
         f"Mentah={skor_mentah:.2f} | Tampil={skor_tampil} | Status={status_penilaian}"
     )
+
+    # Pertahankan jejak log [TINJAUAN DOSEN] dari evaluasi sebelumnya bila ada
+    if existing_eval and isinstance(existing_eval.get("log_audit_sistem"), list):
+        prior_dosen_logs = [
+            str(entry)
+            for entry in existing_eval["log_audit_sistem"]
+            if "[TINJAUAN DOSEN]" in str(entry)
+        ]
+        if prior_dosen_logs:
+            log_audit.extend(prior_dosen_logs)
 
     payload: dict[str, Any] = {
         "id_sesi": session_id,
@@ -622,6 +807,7 @@ async def evaluate_documentation_hybrid(
         "log_audit_sistem": log_audit,
         "metadata_evaluasi": {
             "model_llm": used_model,
+            "fallback_used": fallback_used,
             "versi_mesin": DOC_ENGINE_VERSION,
             "bobot": {
                 "kelengkapan": WEIGHT_KELENGKAPAN,
@@ -629,15 +815,24 @@ async def evaluate_documentation_hybrid(
                 "konsistensi_transkrip": WEIGHT_KONSISTENSI,
             },
             "jumlah_fabrikasi": fabrikasi_count,
+            "durasi_pengisian_detik": durasi_doc_detik,
+            "batas_waktu_dokumentasi_aktif": batas_doc_aktif,
+            "batas_waktu_dokumentasi_detik": batas_doc_detik if batas_doc_aktif else None,
+            "melebihi_batas_waktu_dokumentasi": melebihi_batas_doc,
+            "penalti_waktu_dokumentasi": float(penalti_waktu_doc),
+            "penalti_waktu_dokumentasi_konfig": penalti_waktu_doc_cfg,
             "durasi_proses_ms": elapsed_ms,
             "dievaluasi_at": now_iso,
         },
         "updated_at": now_iso,
     }
 
-    # Pertahankan override dosen bila sebelumnya sudah ditinjau dosen
-    if existing_eval and existing_eval.get("is_overridden"):
-        payload["is_overridden"] = True
+    # Pertahankan hasil tinjauan dosen bila sebelumnya sudah ditinjau dosen (baik dengan maupun tanpa perubahan nilai)
+    if existing_eval and (
+        existing_eval.get("is_overridden")
+        or str(existing_eval.get("status_penilaian") or "") == "selesai_ditinjau"
+    ):
+        payload["is_overridden"] = bool(existing_eval.get("is_overridden"))
         payload["status_penilaian"] = "selesai_ditinjau"
         for col in (
             "skor_kelengkapan_dosen",

@@ -130,7 +130,9 @@ export function step6Checks(f: Step6Form) {
     },
     {
       label: "Minimal 1 Butir Prosedur & Kelengkapan Dibuat",
-      ok: used.some((r) => r.kategori === "Prosedur" || r.kategori === "Kelengkapan Informasi"),
+      ok:
+        used.some((r) => r.kategori === "Prosedur") &&
+        used.some((r) => r.kategori === "Kelengkapan Informasi"),
     },
   ];
 }

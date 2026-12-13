@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   Check,
   Clock,
@@ -136,6 +136,20 @@ export function TranscriptDrawer({
     });
   }, [enriched, filter, query]);
 
+  useEffect(() => {
+    if (!open) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [open, onClose]);
+
   if (!open) return null;
 
   const plainText = enriched
@@ -169,7 +183,7 @@ export function TranscriptDrawer({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex justify-end bg-slate-900/35 backdrop-blur-[1px]"
+      className="fixed inset-0 z-50 flex justify-end bg-slate-900/35 backdrop-blur-[1px] print:hidden"
       role="dialog"
       aria-modal="true"
       aria-label="Transkrip Sesi"

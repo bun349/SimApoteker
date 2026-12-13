@@ -1,16 +1,25 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { useNavigate, useParams, useSearchParams } from "react-router";
-import { Send } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router";
+import { useQueryClient } from "@tanstack/react-query";
+import { AlertTriangle, FileText, RotateCcw, X } from "lucide-react";
 import { useAuthStore } from "@/store/authStore";
-import { useSimulationSession } from "@/hooks/useSimulationSession";
+import { useCaseDetail } from "@/hooks/useCaseDetail";
+import { formatMmSs, useSimulationSession } from "@/hooks/useSimulationSession";
 import { usePatientAudio } from "@/hooks/usePatientAudio";
 import { useVoiceRecorder } from "@/hooks/useVoiceRecorder";
-import type { TurnVocalMetrics } from "@/api/simulation";
+import { useGoBack } from "@/hooks/useGoBack";
+import { PrescriptionSheet } from "@/components/simulation/PrescriptionSheet";
+import { ChronicPrescriptionSheet } from "@/components/simulation/ChronicPrescriptionSheet";
 import { SessionHeader } from "@/components/simulation/session/SessionHeader";
 import { AvatarPanel } from "@/components/simulation/session/AvatarPanel";
 import { TranscriptPanel } from "@/components/simulation/session/TranscriptPanel";
 import { SessionControls } from "@/components/simulation/session/SessionControls";
 import { ForceFinishModal } from "@/components/simulation/session/ForceFinishModal";
+import {
+  DEFAULT_MANDIRI_TIMER_CONFIG,
+  loadMandiriTimerConfig,
+  saveSessionTimerSnapshot,
+} from "@/lib/mandiriTimer";
 import {
   base64AudioToBlob,
   resolvePatientAvatarModel,
@@ -22,24 +31,31 @@ export default function SessionPage() {
   const { id } = useParams();
   const [sp] = useSearchParams();
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const goBack = useGoBack("/simulasi");
 
   const profile = useAuthStore((s) => s.profile);
   const rawMode = sp.get("mode");
   const mode: CaseMode = rawMode === "mandiri" ? "mandiri" : "praktikum";
+  const tugasId = sp.get("tugas");
 
   const [size, setSize] = useState(16);
-  const [draftText, setDraftText] = useState("");
   const [showForceFinishModal, setShowForceFinishModal] = useState(false);
   const [showPracticumConfirmModal, setShowPracticumConfirmModal] = useState(false);
+  const [showPrescriptionModal, setShowPrescriptionModal] = useState(false);
   const [pendingMissingItems, setPendingMissingItems] = useState<string[]>([]);
 
-  const inputRef = useRef<HTMLInputElement | null>(null);
-  const lastAsrValidRef = useRef<boolean>(true);
-  const pendingVocalMetricsRef = useRef<TurnVocalMetrics | null>(null);
+  const { data: caseDetail } = useCaseDetail(id, mode, tugasId);
+  const initialMandiriConfig = useMemo(
+    () => (mode === "mandiri" && id ? loadMandiriTimerConfig(id) : null),
+    [id, mode],
+  );
+
   const spaceHoldActiveRef = useRef<boolean>(false);
 
   const {
     sessionId,
+    activeTimerConfig,
     isPracticumBlocked,
     isResumed,
     isPageVisible,
@@ -49,6 +65,7 @@ export default function SessionPage() {
     studentTurnCount,
     elapsedSec,
     elapsedLabel,
+    resumedFromLabel,
     isStarting,
     isSending,
     isFinishing,
@@ -60,12 +77,52 @@ export default function SessionPage() {
     sendMessage,
     finishSession,
     syncDurationToServer,
+    retryStartSession,
   } = useSimulationSession({
     skenarioId: id ?? "",
     mode,
     idMahasiswa: profile?.id ?? "",
     studentName: profile?.nama_lengkap ?? "Mahasiswa",
+    allowLocalFallback: false,
+    konfigurasiWaktu: initialMandiriConfig,
   });
+
+  const timerPolicy = useMemo(() => {
+    if (mode === "mandiri") {
+      const cfg = activeTimerConfig ?? initialMandiriConfig ?? DEFAULT_MANDIRI_TIMER_CONFIG;
+      const limitActive = cfg.batas_waktu_aktif !== false;
+      const penaltyActive = limitActive && cfg.penalti_aktif === true;
+      return {
+        batasWaktuAktif: limitActive,
+        maksDurasiSimulasiMenit: cfg.maks_durasi_simulasi_menit,
+        maksDurasiDokumentasiMenit: cfg.maks_durasi_dokumentasi_menit,
+        penaltiOvertimeSimulasi: penaltyActive ? cfg.penalti_overtime_simulasi : 0,
+        penaltiOvertimeDokumentasi: penaltyActive ? cfg.penalti_overtime_dokumentasi : 0,
+      };
+    }
+    return {
+      batasWaktuAktif: true,
+      maksDurasiSimulasiMenit: caseDetail?.maksDurasiSimulasiMenit ?? 10,
+      maksDurasiDokumentasiMenit: caseDetail?.maksDurasiDokumentasiMenit ?? 3,
+      penaltiOvertimeSimulasi: caseDetail?.penaltiOvertimeSimulasi ?? 3,
+      penaltiOvertimeDokumentasi: caseDetail?.penaltiOvertimeDokumentasi ?? 3,
+    };
+  }, [mode, activeTimerConfig, initialMandiriConfig, caseDetail]);
+
+  useEffect(() => {
+    if (!sessionId) return;
+    saveSessionTimerSnapshot(sessionId, timerPolicy);
+  }, [sessionId, timerPolicy]);
+
+  useEffect(() => {
+    if (!sessionId) return;
+    void queryClient.invalidateQueries({ queryKey: ["dashboard"] });
+    void queryClient.invalidateQueries({ queryKey: ["catalog"] });
+  }, [sessionId, queryClient]);
+
+  const simLimitSec = timerPolicy.maksDurasiSimulasiMenit * 60;
+  const simLimitLabel = timerPolicy.batasWaktuAktif ? formatMmSs(simLimitSec) : undefined;
+  const isSimOvertime = timerPolicy.batasWaktuAktif && elapsedSec > simLimitSec;
 
   const {
     audioElement,
@@ -104,50 +161,99 @@ export default function SessionPage() {
     }
 
     if (latestPatientSpeech.text) {
-      playTextLipSync(latestPatientSpeech.text);
+      playTextLipSync(latestPatientSpeech.text, {
+        jenisKelamin: personaContext?.patient.jenisKelamin,
+      });
     }
-  }, [latestPatientSpeech, playAudio, playTextLipSync]);
+  }, [latestPatientSpeech, personaContext?.patient.jenisKelamin, playAudio, playTextLipSync]);
 
   const patientEmotion: PatientEmotion = isSessionFinished ? "relieved" : sessionEmotion;
 
   const sttContextHint = useMemo(() => {
-    const obat = personaContext?.briefSummary?.obat ?? [];
-    const glossaryTerms = (personaContext?.glossary ?? []).map((g) => g.istilah);
-    return [...obat, ...glossaryTerms].filter(Boolean).join(", ");
+    if (!personaContext) return "";
+    const parts = [
+      personaContext.patient.nama,
+      ...(personaContext.briefSummary?.obat ?? []),
+      ...(personaContext.patient.obatLainSuplemen ?? []),
+      ...(personaContext.glossary ?? []).map((g) => g.istilah),
+      personaContext.judul,
+    ];
+    const seen = new Set<string>();
+    const unique: string[] = [];
+    for (const raw of parts) {
+      const cleaned = (raw ?? "").trim();
+      if (!cleaned) continue;
+      const key = cleaned.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      unique.push(cleaned);
+    }
+    return unique.join(", ");
   }, [personaContext]);
 
   const voiceDisabled =
-    isSending || isFinishing || isSessionFinished || isPracticumBlocked;
+    !sessionId || isStarting || isSending || isFinishing || isSessionFinished || isPracticumBlocked;
 
   const {
     isRecording,
     isTranscribing,
     recordTime,
+    audioLevel,
     recorderError,
     startRecording,
     stopRecording,
     toggleRecording,
     cancelRecording,
-    clearRecorderError,
   } = useVoiceRecorder({
     onBeforeStart: stopAudio,
     contextHint: sttContextHint,
     disabled: voiceDisabled,
-    onTranscribed: ({ transcript, statusAsrValid, vocalMetrics }) => {
-      lastAsrValidRef.current = statusAsrValid;
-      pendingVocalMetricsRef.current = vocalMetrics ?? null;
-      setDraftText((prev) => {
-        const trimmedPrev = prev.trim();
-        return trimmedPrev ? `${trimmedPrev} ${transcript}` : transcript;
-      });
-      window.requestAnimationFrame(() => {
-        inputRef.current?.focus();
+    keepStreamWarm: Boolean(sessionId) && !isSessionFinished && !isPracticumBlocked,
+    onTranscribed: ({ transcript, statusAsrValid, vocalMetrics, sttReceiptId }) => {
+      const cleanText = transcript.trim();
+      if (!cleanText || voiceDisabled) return;
+      stopAudio();
+      void sendMessage(cleanText, {
+        statusAsrValid,
+        vocalMetrics: vocalMetrics ?? null,
+        sttReceiptId: sttReceiptId ?? null,
       });
     },
   });
 
-  // Pintasan tahan Space untuk bicara (saat fokus tidak sedang mengetik di input/textarea)
+  const handleCancelRecording = useCallback(() => {
+    spaceHoldActiveRef.current = false;
+    cancelRecording();
+  }, [cancelRecording]);
+
+  const isAnyModalOpen =
+    showPrescriptionModal || showForceFinishModal || showPracticumConfirmModal;
+
+  // Simpan status terbaru di ref agar listener keyboard tahan Space selalu stabil tanpa melewatkan keyup
+  const spaceControlRef = useRef({
+    voiceDisabled,
+    isRecording,
+    isTranscribing,
+    isAnyModalOpen,
+    startRecording,
+    stopRecording,
+  });
+
   useEffect(() => {
+    spaceControlRef.current = {
+      voiceDisabled,
+      isRecording,
+      isTranscribing,
+      isAnyModalOpen,
+      startRecording,
+      stopRecording,
+    };
+  }, [voiceDisabled, isRecording, isTranscribing, isAnyModalOpen, startRecording, stopRecording]);
+
+  // Pintasan tahan Space untuk bicara: tekan & tahan Space untuk merekam, lepas Space untuk berhenti & langsung kirim
+  useEffect(() => {
+    const isSpaceKey = (e: KeyboardEvent): boolean => e.code === "Space" || e.key === " ";
+
     const isTypingTarget = (target: EventTarget | null): boolean => {
       if (!(target instanceof HTMLElement)) return false;
       const tag = target.tagName;
@@ -155,29 +261,59 @@ export default function SessionPage() {
     };
 
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.code !== "Space" || e.repeat || voiceDisabled || isTranscribing) return;
-      if (isTypingTarget(e.target)) return;
+      if (!isSpaceKey(e)) return;
+      const state = spaceControlRef.current;
+      const hasActiveDialog = Boolean(
+        document.querySelector('[role="dialog"][aria-modal="true"]'),
+      );
+      if (state.isAnyModalOpen || hasActiveDialog || isTypingTarget(e.target)) return;
+
+      // Cegah scroll halaman maupun klik tombol terfokus selama tombol Space ditekan/ditahan
       e.preventDefault();
-      if (!isRecording && !spaceHoldActiveRef.current) {
+      if (e.repeat) return;
+      if (state.voiceDisabled || state.isTranscribing) return;
+
+      if (!state.isRecording && !spaceHoldActiveRef.current) {
         spaceHoldActiveRef.current = true;
-        void startRecording();
+        void state.startRecording();
       }
     };
 
     const handleKeyUp = (e: KeyboardEvent) => {
-      if (e.code !== "Space" || !spaceHoldActiveRef.current) return;
-      e.preventDefault();
+      if (!isSpaceKey(e)) return;
+      const state = spaceControlRef.current;
+      if (spaceHoldActiveRef.current) {
+        e.preventDefault();
+        spaceHoldActiveRef.current = false;
+        state.stopRecording();
+      } else if (!state.isAnyModalOpen && !isTypingTarget(e.target)) {
+        e.preventDefault();
+      }
+    };
+
+    const handleReleaseIfBlurred = () => {
+      if (!spaceHoldActiveRef.current) return;
       spaceHoldActiveRef.current = false;
-      stopRecording();
+      spaceControlRef.current.stopRecording();
+    };
+
+    const handleVisibilityChange = () => {
+      if (document.hidden) {
+        handleReleaseIfBlurred();
+      }
     };
 
     window.addEventListener("keydown", handleKeyDown);
     window.addEventListener("keyup", handleKeyUp);
+    window.addEventListener("blur", handleReleaseIfBlurred);
+    document.addEventListener("visibilitychange", handleVisibilityChange);
     return () => {
       window.removeEventListener("keydown", handleKeyDown);
       window.removeEventListener("keyup", handleKeyUp);
+      window.removeEventListener("blur", handleReleaseIfBlurred);
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
     };
-  }, [isRecording, isTranscribing, startRecording, stopRecording, voiceDisabled]);
+  }, []);
 
   const patientModelUrl =
     isStarting && !personaContext
@@ -193,51 +329,50 @@ export default function SessionPage() {
   const subtitle = subtitleParts.join(" · ") || "Simulasi KIE";
 
   const handleExitSession = () => {
-    cancelRecording();
+    handleCancelRecording();
     stopAudio();
     if (!isSessionFinished) {
       void syncDurationToServer(sessionId, elapsedSec, true);
     }
-    navigate(id ? `/simulasi/${id}?mode=${mode}` : "/simulasi");
+    goBack(id ? `/simulasi/${id}?mode=${mode}` : "/simulasi");
   };
 
-  const handleSendText = async (e: FormEvent) => {
-    e.preventDefault();
-    if (
-      !draftText.trim() ||
-      isSending ||
-      isFinishing ||
-      isSessionFinished ||
-      isPracticumBlocked ||
-      isTranscribing
-    ) {
-      return;
-    }
-    if (isRecording) {
-      cancelRecording();
-    }
-    stopAudio();
-    clearRecorderError();
-    const textToSend = draftText;
-    const asrValid = lastAsrValidRef.current;
-    const vocalMetrics = pendingVocalMetricsRef.current;
-    lastAsrValidRef.current = true;
-    pendingVocalMetricsRef.current = null;
-    setDraftText("");
-    await sendMessage(textToSend, {
-      statusAsrValid: asrValid,
-      vocalMetrics,
-    });
+  const invalidateStudentProgress = () => {
+    void queryClient.invalidateQueries({ queryKey: ["dashboard"] });
+    void queryClient.invalidateQueries({ queryKey: ["catalog"] });
   };
+
+  const resolvePostFinishPath = (
+    targetSessionId: string,
+    evalStatus?: string | null,
+  ): string => {
+    const norm = (evalStatus || "").trim().toLowerCase().replace(/_/g, " ");
+    if (norm === "tidak cukup data" || norm === "tidak dapat dinilai") {
+      return `/rapor?sesi=${encodeURIComponent(targetSessionId)}`;
+    }
+    return `/dokumentasi?sesi=${encodeURIComponent(targetSessionId)}`;
+  };
+
+  useEffect(() => {
+    if (!showPracticumConfirmModal) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !isFinishing) {
+        setShowPracticumConfirmModal(false);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [showPracticumConfirmModal, isFinishing]);
 
   const handleFinishClick = async () => {
+    handleCancelRecording();
+    stopAudio();
+
     if (mode === "praktikum") {
       setShowPracticumConfirmModal(true);
       return;
     }
 
-    cancelRecording();
-    stopAudio();
     const res = await finishSession({
       forceFinish: false,
       discardOnForceFinish: false,
@@ -245,7 +380,8 @@ export default function SessionPage() {
     if (!res) return;
 
     if (res.canFinish && sessionId) {
-      navigate(`/dokumentasi?sesi=${encodeURIComponent(sessionId)}`, { replace: true });
+      invalidateStudentProgress();
+      navigate(resolvePostFinishPath(sessionId, res.evaluationStatus), { replace: true });
       return;
     }
 
@@ -256,77 +392,195 @@ export default function SessionPage() {
   };
 
   const handleConfirmFinishPracticum = async () => {
-    cancelRecording();
+    handleCancelRecording();
     stopAudio();
     const res = await finishSession({
       forceFinish: true,
       discardOnForceFinish: false,
     });
     if (res?.canFinish && sessionId) {
+      invalidateStudentProgress();
       setShowPracticumConfirmModal(false);
-      navigate(`/dokumentasi?sesi=${encodeURIComponent(sessionId)}`, { replace: true });
+      navigate(resolvePostFinishPath(sessionId, res.evaluationStatus), { replace: true });
     }
   };
 
   const handleConfirmSaveAndFinish = async () => {
-    cancelRecording();
+    handleCancelRecording();
     stopAudio();
     const res = await finishSession({
       forceFinish: true,
       discardOnForceFinish: false,
     });
     if (res?.canFinish) {
+      invalidateStudentProgress();
       setShowForceFinishModal(false);
       navigate(
-        sessionId ? `/dokumentasi?sesi=${encodeURIComponent(sessionId)}` : "/riwayat",
+        sessionId ? resolvePostFinishPath(sessionId, res.evaluationStatus) : "/riwayat",
         { replace: true },
       );
     }
   };
 
   const handleConfirmDiscardAndFinish = async () => {
-    cancelRecording();
+    handleCancelRecording();
     stopAudio();
     const res = await finishSession({
       forceFinish: true,
       discardOnForceFinish: true,
     });
     if (res?.canFinish) {
+      invalidateStudentProgress();
       setShowForceFinishModal(false);
       navigate("/riwayat", { replace: true });
     }
   };
 
+  const isChronicPrescription =
+    personaContext?.jenis === "resep_kronis" ||
+    Boolean(caseDetail?.chronicRx) ||
+    (caseDetail?.category || "").toUpperCase().includes("KRONIS");
+
+  const isAcutePrescription =
+    personaContext?.jenis === "resep_akut" ||
+    Boolean(caseDetail?.prescription) ||
+    (caseDetail?.category || "").toUpperCase().includes("AKUT");
+
+  const canViewPrescription =
+    (isChronicPrescription || isAcutePrescription) &&
+    Boolean(
+      caseDetail?.chronicRx ||
+        caseDetail?.prescription ||
+        (personaContext?.briefSummary?.obat?.length ?? 0) > 0,
+    );
+
+  // Tutup modal salinan resep dengan tombol Escape
+  useEffect(() => {
+    if (!showPrescriptionModal) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setShowPrescriptionModal(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [showPrescriptionModal]);
+
   // Konservasi hint: mode praktikum hanya menampilkan kategori umum tanpa bocoran pemicu spesifik
   const finishHint = isSessionFinished
-    ? "Sesi telah berakhir. Pasien sudah pamit dan sesi diarahkan ke evaluasi."
+    ? "Sesi selesai. Lanjut ke halaman evaluasi."
     : isFinishing
-      ? "Memeriksa kelengkapan pemicu & rencana tindak lanjut..."
+      ? "Memeriksa kelengkapan sesi..."
       : mode === "praktikum"
         ? studentTurnCount < 1
-          ? "Lakukan minimal 1 giliran percakapan sebelum menyelesaikan sesi praktikum."
-          : "Tekan Selesaikan Sesi jika konseling telah selesai untuk melanjutkan ke dokumentasi kefarmasian."
+          ? "Lakukan minimal 1 percakapan sebelum mengakhiri sesi."
+          : "Klik Selesaikan Sesi jika konseling sudah selesai untuk lanjut ke dokumentasi."
         : finishResult && !finishResult.canFinish && finishResult.missingItems.length > 0
           ? `Belum terpenuhi: ${finishResult.missingItems.join(" • ")}`
-          : "Mode mandiri: jika syarat belum lengkap, menekan Selesaikan Sesi akan membuka opsi konfirmasi pengakhiran/penghapusan sesi.";
+          : "Klik Selesaikan Sesi kapan saja jika ingin mengakhiri latihan.";
+
+  if (isPracticumBlocked) {
+    return (
+      <div className="mx-auto mt-10 max-w-xl rounded-2xl border border-amber-200 bg-white p-7 text-center shadow-sm">
+        <div className="mx-auto grid h-12 w-12 place-items-center rounded-2xl bg-amber-100 text-amber-800">
+          <AlertTriangle size={24} />
+        </div>
+        <h1 className="mt-4 font-serif text-xl font-bold text-navy-900">
+          Sesi Praktikum Tidak Dapat Dimulai
+        </h1>
+        <p className="mt-2 text-sm leading-relaxed text-muted">
+          {error ||
+            "Tugas praktikum ini sudah diselesaikan, melewati tenggat, atau kelas Anda sedang diarsipkan."}
+        </p>
+        <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
+          <Link
+            to="/riwayat"
+            className="rounded-xl bg-navy-900 px-4 py-2.5 text-xs font-semibold text-white transition hover:bg-navy-800"
+          >
+            Lihat Riwayat &amp; Rapor
+          </Link>
+          <button
+            type="button"
+            onClick={() => navigate("/simulasi")}
+            className="rounded-xl border border-line bg-white px-4 py-2.5 text-xs font-semibold text-ink transition hover:bg-slate-50"
+          >
+            Kembali ke Daftar Kasus
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  if (!isStarting && !sessionId && error) {
+    return (
+      <div className="mx-auto mt-10 max-w-xl rounded-2xl border border-red-200 bg-white p-7 text-center shadow-sm">
+        <div className="mx-auto grid h-12 w-12 place-items-center rounded-2xl bg-red-50 text-red-600">
+          <AlertTriangle size={24} />
+        </div>
+        <h1 className="mt-4 font-serif text-xl font-bold text-navy-900">
+          Gagal Memulai Sesi Simulasi
+        </h1>
+        <p className="mt-2 text-sm leading-relaxed text-muted">{error}</p>
+        <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
+          <button
+            type="button"
+            onClick={() => void retryStartSession()}
+            className="inline-flex items-center gap-2 rounded-xl bg-navy-900 px-4 py-2.5 text-xs font-semibold text-white transition hover:bg-navy-800"
+          >
+            <RotateCcw size={14} /> Coba Mulai Ulang
+          </button>
+          <button
+            type="button"
+            onClick={handleExitSession}
+            className="rounded-xl border border-line bg-white px-4 py-2.5 text-xs font-semibold text-ink transition hover:bg-slate-50"
+          >
+            Kembali
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="mx-auto flex w-full max-w-[1400px] flex-col gap-4 lg:h-[calc(100vh-7rem)]">
-      <SessionHeader
-        title={personaContext?.judul || "Sesi Simulasi KIE"}
-        modeLabel={mode.toUpperCase()}
-        elapsed={elapsedLabel}
-        limit="10:00"
-        onExit={handleExitSession}
-      />
+      <div data-tour="session-header">
+        <SessionHeader
+          title={personaContext?.judul || "Sesi Simulasi KIE"}
+          modeLabel={mode.toUpperCase()}
+          elapsed={elapsedLabel}
+          limit={simLimitLabel}
+          isOvertime={isSimOvertime}
+          overtimePenalty={timerPolicy.penaltiOvertimeSimulasi}
+          onExit={handleExitSession}
+          showPrescriptionButton={canViewPrescription}
+          onOpenPrescription={() => setShowPrescriptionModal(true)}
+        />
+      </div>
+
+      {isSimOvertime && !isSessionFinished && (
+        <div
+          role="status"
+          className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-2 text-xs font-medium text-amber-900"
+        >
+          Waktu simulasi telah melewati {simLimitLabel}. Anda tetap dapat menyelesaikan konseling
+          hingga tuntas
+          {timerPolicy.penaltiOvertimeSimulasi > 0 ? (
+            <>
+              {" "}
+              dengan pengurangan <b>−{timerPolicy.penaltiOvertimeSimulasi} poin</b> pada nilai
+              gabungan.
+            </>
+          ) : (
+            " tanpa pengurangan poin."
+          )}
+        </div>
+      )}
 
       {isResumed && !isSessionFinished && (
         <div
           role="status"
           className="rounded-xl border border-sky-200 bg-sky-50 px-4 py-2 text-xs font-medium text-sky-900"
         >
-          Sesi dilanjutkan otomatis dari durasi terakhir ({elapsedLabel})
-          {!isPageVisible ? " — timer dijeda karena tab tidak aktif." : "."}
+          Sesi dilanjutkan otomatis dari durasi terakhir ({resumedFromLabel || elapsedLabel})
+          {mode === "mandiri" && !isPageVisible ? " — timer dijeda karena tab tidak aktif." : "."}
         </div>
       )}
 
@@ -344,113 +598,88 @@ export default function SessionPage() {
           role="status"
           className="rounded-xl border border-lime-300 bg-lime-50 px-4 py-2.5 text-xs font-semibold text-lime-900"
         >
-          Sesi telah diakhiri dengan status evaluasi:{" "}
-          <span className="uppercase">{finishResult.evaluationStatus}</span>.
+          Sesi telah selesai. Mengarahkan ke tahap berikutnya...
         </div>
       )}
 
       <div className="grid flex-1 gap-4 lg:min-h-0 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
-        <AvatarPanel
-          modelUrl={patientModelUrl}
-          audioElement={audioElement}
-          alignment={alignment}
-          emotion={patientEmotion}
-          thinking={isSending && !isAudioPlaying}
-          name={patientName}
-          subtitle={subtitle}
-          patientStatus={
-            isStarting
-              ? "Menyiapkan Sesi..."
-              : isSessionFinished
-                ? "Pasien Pamit"
+        <div data-tour="session-avatar" className="min-h-0">
+          <AvatarPanel
+            modelUrl={patientModelUrl}
+            audioElement={audioElement}
+            alignment={alignment}
+            emotion={patientEmotion}
+            emotionSegments={isSessionFinished ? undefined : latestPatientSpeech?.emotionSegments}
+            thinking={isSending && !isAudioPlaying}
+            name={patientName}
+            subtitle={subtitle}
+            patientStatus={
+              isStarting
+                ? "Menyiapkan Sesi..."
+                : isSessionFinished
+                  ? "Pasien Pamit"
+                  : isAudioPlaying
+                    ? "Pasien Berbicara"
+                    : isSending
+                      ? "Pasien Merespons"
+                      : messages.length === 0 && isAcutePrescription
+                        ? "Menunggu Sapaan Apoteker"
+                        : "Pasien Mendengarkan"
+            }
+            virtualStatus={
+              isSessionFinished
+                ? "Sesi Selesai"
                 : isAudioPlaying
-                  ? "Pasien Berbicara"
+                  ? "Sedang Berbicara..."
                   : isSending
-                    ? "Pasien Merespons"
-                    : "Pasien Mendengarkan"
-          }
-          audioLabel={isAudioPlaying ? "Suara Pasien Aktif" : "16kHz Audio Aktif"}
-          virtualStatus={
-            isSessionFinished
-              ? "Sesi Selesai"
-              : isAudioPlaying
-                ? "Sedang Berbicara..."
-                : isSending
-                  ? "Sedang Merespons..."
-                  : "Virtual Pasien Standby"
-          }
-          speaking={isAudioPlaying || isSending}
-        />
+                    ? "Sedang Merespons..."
+                    : "Pasien Virtual Siap"
+            }
+            speaking={isAudioPlaying || isSending}
+          />
+        </div>
 
-        <div className="flex min-h-0 flex-col gap-3">
-          <div className="min-h-0 flex-1">
+        <div className="flex min-h-0 flex-col">
+          <div data-tour="session-transcript" className="min-h-0 flex-1">
             <TranscriptPanel
               messages={messages}
               fontSize={size}
               onFontSize={(d) => setSize((s) => Math.min(22, Math.max(12, s + d)))}
               typing={isSending}
+              emptyHint={
+                isAcutePrescription
+                  ? "Pasien telah menyerahkan salinan resep dokter di loket dan menunggu Anda. Awali sesi dengan sapaan, verifikasi nama lengkap pasien, dan konfirmasi resep baru."
+                  : undefined
+              }
             />
           </div>
-
-          <form
-            onSubmit={handleSendText}
-            className="flex items-center gap-2 rounded-2xl border border-line bg-white px-4 py-2.5 shadow-sm"
-          >
-            <input
-              ref={inputRef}
-              type="text"
-              value={draftText}
-              onChange={(e) => {
-                setDraftText(e.target.value);
-                if (recorderError) clearRecorderError();
-              }}
-              disabled={
-                isSending || isFinishing || isSessionFinished || isPracticumBlocked || isTranscribing
-              }
-              placeholder={
-                isPracticumBlocked
-                  ? "Percobaan praktikum untuk skenario ini sudah selesai."
-                  : isSessionFinished
-                    ? "Sesi percakapan telah selesai."
-                    : isTranscribing
-                      ? "Mentranskripsi suara Anda..."
-                      : isStarting
-                        ? "Ketik tanggapan apoteker di sini (menghubungkan sesi...)"
-                        : "Ketik atau rekam suara tanggapan apoteker (cek istilah obat lalu tekan Enter)..."
-              }
-              className="flex-1 bg-transparent text-sm outline-none placeholder:text-muted/60 disabled:opacity-50"
-            />
-            <button
-              type="submit"
-              disabled={
-                !draftText.trim() ||
-                isSending ||
-                isFinishing ||
-                isSessionFinished ||
-                isPracticumBlocked ||
-                isTranscribing
-              }
-              className="inline-flex items-center gap-1.5 rounded-xl bg-navy-900 px-4 py-2 text-xs font-bold text-white transition hover:bg-navy-800 disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              <Send size={14} /> Kirim
-            </button>
-          </form>
         </div>
       </div>
 
-      <SessionControls
-        recording={isRecording}
-        isTranscribing={isTranscribing}
-        recordTime={recordTime}
-        canFinish={canFinishSession}
-        mode={mode}
-        isFinishing={isFinishing}
-        isSessionFinished={isSessionFinished || isPracticumBlocked}
-        finishHint={finishHint}
-        onToggleRecord={toggleRecording}
-        onCancelRecord={cancelRecording}
-        onFinish={handleFinishClick}
-      />
+      <div data-tour="session-controls">
+        <SessionControls
+          recording={isRecording}
+          isTranscribing={isTranscribing}
+          isSending={isSending || isStarting}
+          recordTime={recordTime}
+          audioLevel={audioLevel}
+          canFinish={canFinishSession}
+          studentTurnCount={studentTurnCount}
+          mode={mode}
+          isFinishing={isFinishing}
+          isSessionFinished={isSessionFinished || isPracticumBlocked}
+          finishHint={finishHint}
+          onToggleRecord={toggleRecording}
+          onCancelRecord={handleCancelRecording}
+          onFinish={handleFinishClick}
+          onDiscardZeroTurn={() => {
+            handleCancelRecording();
+            stopAudio();
+            setPendingMissingItems([]);
+            setShowForceFinishModal(true);
+          }}
+        />
+      </div>
 
       <ForceFinishModal
         open={showForceFinishModal}
@@ -461,6 +690,80 @@ export default function SessionPage() {
         onConfirmSaveAndFinish={handleConfirmSaveAndFinish}
         onConfirmDiscardAndFinish={handleConfirmDiscardAndFinish}
       />
+
+      {showPrescriptionModal && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="prescription-modal-title"
+          onClick={() => setShowPrescriptionModal(false)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-navy-900/45 p-4 backdrop-blur-[1px]"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="flex max-h-[88vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-line bg-cream shadow-2xl"
+          >
+            <div className="flex items-center justify-between gap-3 border-b border-line bg-white px-5 py-3.5">
+              <div className="flex items-center gap-2 text-navy-900">
+                <FileText size={17} />
+                <h2 id="prescription-modal-title" className="text-sm font-bold sm:text-base">
+                  {isChronicPrescription ? "Salinan Resep Kronis" : "Salinan Resep Dokter"}
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowPrescriptionModal(false)}
+                aria-label="Tutup salinan resep"
+                className="rounded-lg p-1.5 text-muted transition hover:bg-slate-100 hover:text-ink"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <div className="overflow-y-auto p-4 sm:p-5">
+              {isChronicPrescription && caseDetail?.chronicRx ? (
+                <ChronicPrescriptionSheet rx={caseDetail.chronicRx} />
+              ) : caseDetail?.prescription ? (
+                <PrescriptionSheet
+                  rx={caseDetail.prescription}
+                  prescriptionNumber={personaContext?.kodeSkenario || caseDetail.caseLabel}
+                />
+              ) : (
+                <div className="rounded-xl border border-line bg-white p-5 text-sm">
+                  <p className="font-semibold text-navy-900">Ringkasan Resep</p>
+                  <ul className="mt-3 space-y-2">
+                    {(personaContext?.briefSummary?.obat ?? []).map((obat, idx) => (
+                      <li key={`${obat}-${idx}`} className="rounded-lg border border-line px-3.5 py-2.5">
+                        <p className="font-semibold text-ink">R/ {obat}</p>
+                        {personaContext?.briefSummary?.signa?.[idx] && (
+                          <p className="mt-0.5 text-xs text-muted">
+                            Signa: {personaContext.briefSummary.signa[idx]}
+                          </p>
+                        )}
+                        {personaContext?.briefSummary?.jumlah?.[idx] && (
+                          <p className="mt-0.5 text-xs text-muted">
+                            Jumlah: {personaContext.briefSummary.jumlah[idx]}
+                          </p>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </div>
+
+            <div className="flex justify-end border-t border-line bg-white px-5 py-3">
+              <button
+                type="button"
+                onClick={() => setShowPrescriptionModal(false)}
+                className="rounded-xl bg-navy-900 px-4 py-2 text-xs font-bold text-white transition hover:bg-navy-800"
+              >
+                Tutup
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {showPracticumConfirmModal && (
         <div
@@ -477,8 +780,9 @@ export default function SessionPage() {
               Akhiri Sesi Praktikum?
             </h2>
             <p className="mt-2 text-sm leading-relaxed text-muted">
-              Setelah diakhiri, percakapan tidak dapat dilanjutkan kembali dan Anda akan
-              langsung diarahkan ke halaman pengisian dokumentasi kefarmasian.
+              Yakin ingin mengakhiri sesi praktikum sekarang? Pastikan seluruh informasi dan edukasi
+              sudah Anda sampaikan. Setelah diakhiri, percakapan tidak bisa dilanjutkan lagi dan
+              Anda akan langsung masuk ke formulir dokumentasi konseling.
             </p>
             <div className="mt-5 flex justify-end gap-2">
               <button

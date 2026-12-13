@@ -244,7 +244,7 @@ def build_patient_persona_context(row: dict[str, Any]) -> PatientPersonaContext:
         versi=_clean_str(row.get("versi")) or "1.0",
         jenis=jenis,
         judul=_clean_str(row.get("judul")),
-        opening_line=_clean_str(row.get("kalimat_pembuka")),
+        opening_line="" if jenis == "resep_akut" else _clean_str(row.get("kalimat_pembuka")),
         patient=_build_patient_info(row, jenis),
         brief_summary=_build_brief_summary(jenis, klinis_khusus),
         patient_facts=_build_patient_facts(jenis, klinis_khusus),

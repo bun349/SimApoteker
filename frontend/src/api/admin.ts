@@ -8,11 +8,14 @@ export type AdminManagedRole = "mahasiswa" | "dosen";
 export interface AdminAuditLogItem {
   id: string;
   action: string;
+  kategori?: string;
   title: string;
   detail: string;
   actor_name: string;
   actor_email: string;
-  status: "sukses" | "peringatan" | "gagal" | string;
+  status: "sukses" | "sebagian" | "peringatan" | "gagal" | string;
+  entitas?: string | null;
+  entitas_id?: string | null;
   meta?: Record<string, unknown>;
   created_at: string;
 }
@@ -27,6 +30,8 @@ export interface AdminHealthStatus {
   database: AdminServiceHealthItem;
   auth_admin: AdminServiceHealthItem;
   ai_evaluator: AdminServiceHealthItem;
+  speech_stt?: AdminServiceHealthItem;
+  patient_tts?: AdminServiceHealthItem;
   checked_at: string;
 }
 
@@ -51,6 +56,7 @@ export interface AdminClassOption {
   kode_kelas: string;
   tahun_ajaran: string;
   is_active: boolean;
+  status?: string;
 }
 
 export interface AdminUserItem {
@@ -115,16 +121,21 @@ export interface AdminClassLecturer {
   peran: string;
 }
 
+export type ClassStatus = "aktif" | "arsip";
+
 export interface AdminClassItem {
   id: string;
   nama_kelas: string;
   kode_kelas: string;
   tahun_ajaran: string;
+  status: ClassStatus;
   is_active: boolean;
   created_at?: string | null;
   lecturers: AdminClassLecturer[];
   member_ids: string[];
   member_count: number;
+  tugas_count: number;
+  can_delete: boolean;
 }
 
 export interface AdminClassesResponse {
@@ -174,7 +185,7 @@ async function adminFetch<T>(path: string, init?: RequestInit): Promise<T> {
     res = await fetch(`${API_BASE}${path}`, { ...init, headers });
   } catch {
     throw new Error(
-      "Backend API tidak dapat dijangkau. Pastikan server FastAPI berjalan dan VITE_API_URL sudah benar.",
+      "Layanan server sedang tidak dapat dijangkau. Periksa koneksi lalu coba muat ulang halaman.",
     );
   }
 
@@ -183,10 +194,36 @@ async function adminFetch<T>(path: string, init?: RequestInit): Promise<T> {
   const body = isJson ? await res.json().catch(() => null) : null;
 
   if (!res.ok) {
-    const detail =
-      (body && (body.detail || body.message)) ||
-      `Permintaan gagal (${res.status} ${res.statusText})`;
-    throw new Error(typeof detail === "string" ? detail : JSON.stringify(detail));
+    const rawDetail = body && (body.detail ?? body.message);
+    if (typeof rawDetail === "string" && rawDetail.trim()) {
+      throw new Error(rawDetail);
+    }
+    if (Array.isArray(rawDetail) && rawDetail.length > 0) {
+      const FIELD_LABELS: Record<string, string> = {
+        nama_kelas: "Nama kelas",
+        kode_kelas: "Kode kelas",
+        tahun_ajaran: "Tahun ajaran",
+        nama_lengkap: "Nama lengkap",
+        nomor_induk: "NPM/NIP",
+        email: "Email",
+        tanggal_lahir: "Tanggal lahir",
+        role: "Peran",
+      };
+      const msgs = rawDetail
+        .slice(0, 3)
+        .map((item: any) => {
+          const loc = Array.isArray(item?.loc) ? item.loc : [];
+          const fieldKey = String(loc[loc.length - 1] || "");
+          const label = FIELD_LABELS[fieldKey] || fieldKey;
+          const msg = String(item?.msg || "format tidak valid");
+          return label ? `${label}: ${msg}` : msg;
+        })
+        .filter(Boolean);
+      if (msgs.length > 0) {
+        throw new Error(`Data belum sesuai — ${msgs.join("; ")}.`);
+      }
+    }
+    throw new Error(`Permintaan gagal (${res.status} ${res.statusText})`);
   }
 
   return body as T;
@@ -302,9 +339,10 @@ export function fetchAdminClassesApi(): Promise<AdminClassesResponse> {
 
 export function createAdminClassApi(payload: {
   nama_kelas: string;
-  kode_kelas: string;
+  kode_kelas?: string;
   tahun_ajaran: string;
   is_active: boolean;
+  status?: ClassStatus;
   lecturers: Array<{ id_dosen: string; peran: string }>;
 }) {
   return adminFetch<AdminClassItem>("/api/admin/classes", {
@@ -320,12 +358,32 @@ export function updateAdminClassApi(
     kode_kelas?: string;
     tahun_ajaran?: string;
     is_active?: boolean;
+    status?: ClassStatus;
   },
 ) {
   return adminFetch<AdminClassItem>(`/api/admin/classes/${encodeURIComponent(classId)}`, {
     method: "PUT",
     body: JSON.stringify(payload),
   });
+}
+
+export function toggleAdminClassStatusApi(classId: string, status: ClassStatus) {
+  return adminFetch<{ id: string; status: ClassStatus; is_active: boolean }>(
+    `/api/admin/classes/${encodeURIComponent(classId)}/status`,
+    {
+      method: "PATCH",
+      body: JSON.stringify({ status }),
+    },
+  );
+}
+
+export function deleteAdminClassApi(classId: string) {
+  return adminFetch<{ id: string; deleted: boolean }>(
+    `/api/admin/classes/${encodeURIComponent(classId)}`,
+    {
+      method: "DELETE",
+    },
+  );
 }
 
 export function plotAdminClassLecturersApi(
@@ -366,9 +424,9 @@ function triggerCsvDownload(filename: string, lines: string[]) {
   URL.revokeObjectURL(url);
 }
 
-export function downloadMahasiswaTemplateCsv(sampleClassCode = "KLS-A") {
+export function downloadMahasiswaTemplateCsv(sampleClassCode = "A2026") {
   triggerCsvDownload("template_impor_mahasiswa_vikie.csv", [
-    "nama_lengkap,npm,email,kelas,tanggal_lahir",
+    "nama_lengkap,npm,email,kode_kelas,tanggal_lahir",
     `Budi Santoso,260110220001,budi22001@mail.unpad.ac.id,${sampleClassCode},2005-08-15`,
     `Siti Rahmawati,260110220002,siti22002@mail.unpad.ac.id,${sampleClassCode},2004-11-03`,
   ]);

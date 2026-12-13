@@ -29,7 +29,7 @@ export function TechChecklist() {
       </h3>
       <div className="mt-4 space-y-2">
         <Row ok={online} label="Koneksi Mesin KIE Farmasi AI" on="Tersambung" off="Terputus" />
-        <Row ok={micReady} label="Izin Akses Mikrofon Browser" on="Granted" off="Belum" />
+        <Row ok={micReady} label="Izin Akses Mikrofon Browser" on="Aktif" off="Belum" />
         <div className="flex items-start gap-3 rounded-lg border border-line bg-cream px-4 py-3 text-sm">
           <Headphones size={18} className="mt-0.5 shrink-0 text-navy-900" />
           <p>

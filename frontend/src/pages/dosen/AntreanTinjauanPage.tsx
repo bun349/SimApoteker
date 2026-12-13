@@ -142,7 +142,7 @@ export default function AntreanTinjauanPage() {
             Antrean &amp; Tinjauan Sesi Praktikum
           </h1>
           <p className="mt-1 text-sm text-muted">
-            Sesi mahasiswa yang perlu verifikasi manual sebelum Nilai Resmi terbit.
+            Sesi mahasiswa yang perlu diperiksa dosen sebelum nilai resmi ditetapkan.
           </p>
         </div>
 
@@ -162,14 +162,14 @@ export default function AntreanTinjauanPage() {
         <div className="flex items-center gap-2.5 rounded-xl border border-gold-400/50 bg-gold-100/75 px-4 py-3 text-xs text-amber-950">
           <AlertTriangle size={15} className="shrink-0 text-amber-700" />
           <p>
-            <strong className="font-semibold">{items.length} sesi</strong> perlu tinjauan manual
-            karena terdeteksi deviasi kritis atau butir evaluasi ambigu.
+            <strong className="font-semibold">{items.length} sesi</strong> perlu diperiksa dosen
+            karena ada kesalahan kritis atau penilaian yang perlu dikonfirmasi.
           </p>
         </div>
       )}
 
       {/* Bar Filter: Cari Nama/NPM + Filter Kelas + Filter Tugas + Info Urutan */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div data-tour="antrean-filter" className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-1 flex-wrap items-center gap-2.5">
           {/* Pencarian Praktikan */}
           <div className="relative min-w-[220px] flex-1 sm:max-w-xs">
@@ -234,7 +234,7 @@ export default function AntreanTinjauanPage() {
       )}
 
       {/* Tabel Antrean Tinjauan */}
-      <section className="overflow-hidden rounded-2xl border border-line bg-white">
+      <section data-tour="antrean-list" className="overflow-hidden rounded-2xl border border-line bg-white">
         {qQueue.isLoading ? (
           <div className="flex flex-col items-center justify-center py-16 text-muted">
             <Loader2 size={26} className="animate-spin text-navy-900" />
@@ -252,8 +252,8 @@ export default function AntreanTinjauanPage() {
             </h2>
             <p className="mx-auto mt-1 max-w-md text-xs text-muted">
               {hasActiveFilter
-                ? "Ubah pilihan kelas, tugas, atau kata kunci pencarian untuk melihat sesi lainnya."
-                : "Seluruh sesi praktikum yang memerlukan verifikasi manual telah selesai ditinjau."}
+                ? "Coba ubah filter kelas, tugas, atau kata kunci pencarian."
+                : "Semua sesi praktikum sudah selesai ditinjau."}
             </p>
             {hasActiveFilter && (
               <button
@@ -336,11 +336,16 @@ export default function AntreanTinjauanPage() {
                       {/* Nilai Sistem */}
                       <td className="whitespace-nowrap px-4 py-4 text-right align-middle tabular-nums">
                         {item.nilai_sistem !== null ? (
-                          <div className="inline-flex items-baseline gap-0.5">
-                            <span className="text-lg font-bold text-navy-900">
-                              {item.nilai_sistem}
-                            </span>
-                            <span className="text-xs text-muted">/100</span>
+                          <div>
+                            <div className="inline-flex items-baseline gap-0.5">
+                              <span className="text-lg font-bold text-navy-900">
+                                {item.nilai_sistem}
+                              </span>
+                              <span className="text-xs text-muted">/100</span>
+                            </div>
+                            {item.target_tab === "dokumentasi" && (
+                              <p className="text-[10px] font-medium text-muted">Dokumentasi</p>
+                            )}
                           </div>
                         ) : (
                           <span className="text-xs text-muted">—</span>
@@ -350,7 +355,9 @@ export default function AntreanTinjauanPage() {
                       {/* Aksi Tinjau */}
                       <td className="whitespace-nowrap px-6 py-4 text-right align-middle">
                         <Link
-                          to={`/dosen/rapor?sesi=${encodeURIComponent(item.id_sesi)}&from=antrean`}
+                          to={`/dosen/rapor?sesi=${encodeURIComponent(item.id_sesi)}&from=antrean${
+                            item.target_tab === "dokumentasi" ? "&tab=dokumentasi" : ""
+                          }`}
                           className={cn(
                             "inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold transition",
                             isTopPriorityRow

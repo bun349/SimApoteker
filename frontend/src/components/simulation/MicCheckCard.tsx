@@ -6,10 +6,10 @@ import { useOnline } from "@/hooks/useOnline";
 import { cn } from "@/lib/utils";
 
 const verdictUi = {
-  idle: { box: "bg-sky-50 text-navy-800", icon: Mic, text: "Klik “Uji Input Suara”, lalu ucapkan satu kalimat seperti saat konseling." },
-  quiet: { box: "bg-amber-50 text-amber-800", icon: AlertTriangle, text: "Suara terlalu pelan. Dekatkan mikrofon atau naikkan volume input di sistem." },
-  optimal: { box: "bg-sky-50 text-navy-800", icon: CheckCircle2, text: "Kualitas input jernih, bebas noise berlebih. Siap digunakan." },
-  clipping: { box: "bg-red-50 text-red-700", icon: AlertTriangle, text: "Suara terlalu keras dan berpotensi pecah. Jauhkan mikrofon atau turunkan gain." },
+  idle: { box: "bg-sky-50 text-navy-800", icon: Mic, text: "Klik “Tes Mikrofon” lalu ucapkan satu kalimat untuk mengecek suara." },
+  quiet: { box: "bg-amber-50 text-amber-800", icon: AlertTriangle, text: "Suara terlalu pelan. Dekatkan mikrofon atau naikkan volume input." },
+  optimal: { box: "bg-sky-50 text-navy-800", icon: CheckCircle2, text: "Suara terdengar jelas. Mikrofon siap dipakai." },
+  clipping: { box: "bg-red-50 text-red-700", icon: AlertTriangle, text: "Suara terlalu keras. Jauhkan mikrofon sedikit agar tidak pecah." },
 } as const;
 
 function Chip({ ok, icon: Icon, children }: { ok: boolean; icon: typeof Wifi; children: React.ReactNode }) {
@@ -91,7 +91,7 @@ export function MicCheckCard({ compact = false }: { compact?: boolean }) {
           className="flex flex-1 items-center justify-center gap-2 rounded-lg bg-sky-100 py-3 text-sm font-semibold text-navy-900 hover:bg-sky-200 disabled:opacity-60"
         >
           <AudioLines size={16} />
-          {running ? "Mendengarkan..." : ready ? "Uji Input Suara (Tes Mic)" : "Coba Lagi"}
+          {running ? "Mendengarkan..." : ready ? "Tes Mikrofon" : "Coba Lagi"}
         </button>
         <button
           onClick={() => setShowDevices((s) => !s)}
@@ -127,11 +127,17 @@ export function MicCheckCard({ compact = false }: { compact?: boolean }) {
             <ListChecks size={14} /> Status Kesiapan Teknis
           </p>
           <div className="mt-3 flex flex-wrap gap-2">
-            <Chip ok={online} icon={Wifi}>{online ? "Koneksi AI Stabil" : "Koneksi Terputus"}</Chip>
+            <Chip ok={online} icon={Wifi}>{online ? "Koneksi Internet Aktif" : "Koneksi Terputus"}</Chip>
             <Chip ok={ready} icon={Mic}>{ready ? "Izin Mic Aktif" : "Izin Mic Belum Aktif"}</Chip>
-            <Chip ok={hasHeadset || !ready} icon={Headphones}>
+            <span
+              className={cn(
+                "inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium",
+                hasHeadset ? "bg-lime-100 text-lime-900" : "bg-sky-50 text-navy-800",
+              )}
+            >
+              <Headphones size={12} />
               {hasHeadset ? "Headset Terdeteksi" : "Headset Disarankan"}
-            </Chip>
+            </span>
           </div>
         </div>
       )}

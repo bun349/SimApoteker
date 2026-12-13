@@ -1,5 +1,6 @@
-import { createBrowserRouter } from "react-router";
+import { createBrowserRouter, Outlet } from "react-router";
 import { AppShell } from "@/components/layout/AppShell";
+import { InteractiveTour } from "@/components/tour/InteractiveTour";
 import { RequireAuth } from "@/components/auth/RequireAuth";
 import { RequireRole } from "@/components/auth/RequireRole";
 import LoginPage from "@/pages/LoginPage";
@@ -12,7 +13,6 @@ import DocumentationEvaluationPage from "@/pages/DocumentationEvaluationPage";
 import RaporPage from "@/pages/RaporPage";
 import RiwayatSimulasiPage from "@/pages/RiwayatSimulasiPage";
 import BankKasusPage from "@/pages/dosen/BankKasusPage";
-import PlaceholderPage from "@/pages/PlaceholderPage";
 import ScenarioWizardPage from "@/pages/dosen/ScenarioWizardPage";
 import DetailKasusPage from "@/pages/dosen/DetailKasusPage";
 import PenugasanPage from "@/pages/dosen/PenugasanPage";
@@ -22,21 +22,31 @@ import DosenRaporReviewPage from "@/pages/dosen/DosenRaporReviewPage";
 import DosenDashboardPage from "@/pages/dosen/DosenDashboardPage";
 import AccountSettingsPage from "@/pages/AccountSettingsPage";
 import ForceChangePasswordPage from "@/pages/ForceChangePasswordPage";
+import ResetPasswordPage from "@/pages/ResetPasswordPage";
+import TataTertibPage from "@/pages/TataTertibPage";
+import NotFoundPage from "@/pages/NotFoundPage";
 import AdminDashboardPage from "@/pages/admin/AdminDashboardPage";
 import AdminUsersPage from "@/pages/admin/AdminUsersPage";
 import AdminClassesPage from "@/pages/admin/AdminClassesPage";
 import AdminAuditPage from "@/pages/admin/AdminAuditPage";
-import UserGuidePage from "@/pages/UserGuidePage";
 
-const page = (path: string, title: string) => ({
-  path,
-  element: <PlaceholderPage title={title} />,
-});
+function RootTourLayout() {
+  return (
+    <>
+      <Outlet />
+      <InteractiveTour />
+    </>
+  );
+}
 
 export const router = createBrowserRouter([
-  { path: "/login", element: <LoginPage /> },
   {
-    element: <RequireAuth />,
+    element: <RootTourLayout />,
+    children: [
+      { path: "/login", element: <LoginPage /> },
+      { path: "/reset-password", element: <ResetPasswordPage /> },
+      {
+        element: <RequireAuth />,
     children: [
       { path: "ganti-password", element: <ForceChangePasswordPage /> },
       {
@@ -56,9 +66,7 @@ export const router = createBrowserRouter([
               { path: "rapor", element: <RaporPage /> },
               { path: "rapor/:sessionId", element: <RaporPage /> },
               { path: "riwayat", element: <RiwayatSimulasiPage /> },
-              // Placeholder untuk menu mahasiswa yang baru ditambahkan
-              page("rekam-medis", "Arsip Rekam Medis (Formulir 5 & 7)"),
-              { path: "panduan", element: <UserGuidePage /> },
+              { path: "tata-tertib", element: <TataTertibPage /> },
               { path: "pengaturan", element: <AccountSettingsPage /> },
             ],
           },
@@ -78,9 +86,7 @@ export const router = createBrowserRouter([
               { path: "dosen/kasus/baru", element: <ScenarioWizardPage /> },
               { path: "dosen/kasus/:id/susun", element: <ScenarioWizardPage /> },
               { path: "dosen/kasus/:id", element: <DetailKasusPage /> },
-              page("dosen/kasus/:id/uji", "Uji Coba Skenario"),
               { path: "dosen/penugasan", element: <PenugasanPage /> },
-              { path: "dosen/panduan", element: <UserGuidePage /> },
               { path: "dosen/pengaturan", element: <AccountSettingsPage /> },
             ],
           },
@@ -92,12 +98,14 @@ export const router = createBrowserRouter([
               { path: "admin/pengguna", element: <AdminUsersPage /> },
               { path: "admin/kelas", element: <AdminClassesPage /> },
               { path: "admin/audit", element: <AdminAuditPage /> },
-              { path: "admin/panduan", element: <UserGuidePage /> },
               { path: "admin/pengaturan", element: <AccountSettingsPage /> },
+            ],
+          },
             ],
           },
         ],
       },
+      { path: "*", element: <NotFoundPage /> },
     ],
   },
 ]);

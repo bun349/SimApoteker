@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useState, type DragEvent, type FormEvent } from "react";
 import { useSearchParams } from "react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -29,6 +29,7 @@ import {
   type AdminManagedRole,
   type AdminUserItem,
 } from "@/api/admin";
+import { isUnpadEmail } from "@/api/auth";
 import { cn } from "@/lib/utils";
 
 function dobPreviewPassword(isoDate: string): string | null {
@@ -87,6 +88,7 @@ export default function AdminUsersPage() {
   const [impFinal, setImpFinal] = useState<AdminImportResult | null>(null);
   const [impLoading, setImpLoading] = useState(false);
   const [impErr, setImpErr] = useState<string | null>(null);
+  const [impDragging, setImpDragging] = useState(false);
 
   // Action busy row id
   const [togglingId, setTogglingId] = useState<string | null>(null);
@@ -96,17 +98,39 @@ export default function AdminUsersPage() {
     return () => window.clearTimeout(t);
   }, [searchInput]);
 
+  const paramTab = sp.get("tab");
+  const paramPw = sp.get("pw");
+  useEffect(() => {
+    if (paramTab === "dosen" || paramTab === "mahasiswa") {
+      setActiveTab(paramTab);
+      setKelasFilter("semua");
+    }
+    if (paramPw === "default" || paramPw === "diubah" || paramPw === "semua") {
+      setPwFilter(paramPw);
+    }
+  }, [paramTab, paramPw]);
+
   // Buka modal otomatis jika diakses via tombol aksi cepat Dashboard Admin
   useEffect(() => {
     const aksi = sp.get("aksi");
     if (aksi === "tambah") {
       setCRole(activeTab);
+      setCNama("");
+      setCInduk("");
+      setCEmail("");
+      setCKelas("");
+      setCDob("");
+      setCErr(null);
       setShowCreateModal(true);
       const next = new URLSearchParams(sp);
       next.delete("aksi");
       setSp(next, { replace: true });
     } else if (aksi === "impor") {
       setImpRole(activeTab);
+      setImpFile(null);
+      setImpPreview(null);
+      setImpFinal(null);
+      setImpErr(null);
       setShowImportModal(true);
       const next = new URLSearchParams(sp);
       next.delete("aksi");
@@ -190,6 +214,12 @@ export default function AdminUsersPage() {
       setCErr("Nama lengkap, NPM/NIP, email, dan tanggal lahir wajib diisi.");
       return;
     }
+    if (!isUnpadEmail(cEmail)) {
+      setCErr(
+        "Email mahasiswa dan dosen wajib menggunakan domain @mail.unpad.ac.id (bukan @unpad.ac.id).",
+      );
+      return;
+    }
     setCSaving(true);
     try {
       await createAdminUserApi({
@@ -218,6 +248,12 @@ export default function AdminUsersPage() {
     e.preventDefault();
     if (!editTarget) return;
     setEErr(null);
+    if (!isUnpadEmail(eEmail)) {
+      setEErr(
+        "Email mahasiswa dan dosen wajib menggunakan domain @mail.unpad.ac.id (bukan @unpad.ac.id).",
+      );
+      return;
+    }
     setESaving(true);
     try {
       await updateAdminUserApi(editTarget.id, {
@@ -305,6 +341,45 @@ export default function AdminUsersPage() {
     }
   };
 
+  const handleSelectImportFile = (file: File) => {
+    const ext = file.name.split(".").pop()?.toLowerCase() ?? "";
+    if (!["csv", "xlsx", "txt"].includes(ext)) {
+      setImpErr("Format file tidak didukung. Gunakan file .csv, .xlsx, atau .txt.");
+      return;
+    }
+    setImpFile(file);
+    void handleRunPreview(file, impRole);
+  };
+
+  const handleImportDragEnter = (e: DragEvent<HTMLLabelElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setImpDragging(true);
+  };
+
+  const handleImportDragOver = (e: DragEvent<HTMLLabelElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+    e.dataTransfer.dropEffect = "copy";
+    if (!impDragging) setImpDragging(true);
+  };
+
+  const handleImportDragLeave = (e: DragEvent<HTMLLabelElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+      setImpDragging(false);
+    }
+  };
+
+  const handleImportDrop = (e: DragEvent<HTMLLabelElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setImpDragging(false);
+    const f = e.dataTransfer.files?.[0];
+    if (f) handleSelectImportFile(f);
+  };
+
   const handleExecuteImport = async () => {
     if (!impFile) return;
     setImpErr(null);
@@ -327,7 +402,12 @@ export default function AdminUsersPage() {
     pwFilter !== "semua" ||
     searchInput.trim().length > 0;
 
-  const sampleClassCode = useMemo(() => classes[0]?.kode_kelas || "KLS-A", [classes]);
+  const sampleClassCode = useMemo(() => {
+    const activeCls = classes.find((k) =>
+      k.status ? k.status !== "arsip" : k.is_active !== false,
+    );
+    return activeCls?.kode_kelas || "A2026";
+  }, [classes]);
 
   return (
     <div className="mx-auto w-full max-w-6xl space-y-6 pb-12">
@@ -342,7 +422,7 @@ export default function AdminUsersPage() {
             Manajemen Akun Mahasiswa &amp; Dosen
           </h1>
           <p className="mt-1 text-sm text-muted">
-            Daftarkan akun satuan atau massal (CSV/Excel) dengan kata sandi bawaan tanggal lahir{" "}
+            Tambah akun satuan atau impor CSV/Excel. Password awal otomatis tanggal lahir{" "}
             <code className="rounded bg-slate-100 px-1.5 py-0.5 text-xs font-semibold text-navy-900">
               DDMMYYYY
             </code>
@@ -350,7 +430,7 @@ export default function AdminUsersPage() {
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div data-tour="admin-users-actions" className="flex flex-wrap items-center gap-2">
           <button
             type="button"
             onClick={openImportModal}
@@ -416,7 +496,7 @@ export default function AdminUsersPage() {
       </div>
 
       {/* Filter Bar */}
-      <section className="rounded-2xl border border-line bg-white p-4">
+      <section data-tour="admin-users-filter" className="rounded-2xl border border-line bg-white p-4">
         <div
           className={cn(
             "grid gap-3",
@@ -456,11 +536,15 @@ export default function AdminUsersPage() {
               >
                 <option value="semua">Semua Kelas</option>
                 <option value="tanpa_kelas">Belum Masuk Kelas</option>
-                {classes.map((k) => (
-                  <option key={k.id} value={k.id}>
-                    {k.nama_kelas} ({k.kode_kelas})
-                  </option>
-                ))}
+                {classes.map((k) => {
+                  const isArchived = k.status ? k.status === "arsip" : k.is_active === false;
+                  return (
+                    <option key={k.id} value={k.id}>
+                      {k.nama_kelas} ({k.kode_kelas})
+                      {isArchived ? " · Arsip" : ""}
+                    </option>
+                  );
+                })}
               </select>
             </div>
           )}
@@ -518,7 +602,7 @@ export default function AdminUsersPage() {
       )}
 
       {/* Tabel Pengguna */}
-      <section className="overflow-hidden rounded-2xl border border-line bg-white">
+      <section data-tour="admin-users-table" className="overflow-hidden rounded-2xl border border-line bg-white">
         {qUsers.isLoading ? (
           <div className="flex items-center justify-center py-14 text-xs text-muted">
             <Loader2 size={20} className="mr-2 animate-spin text-navy-900" /> Memuat daftar akun...
@@ -527,8 +611,22 @@ export default function AdminUsersPage() {
           <div className="px-6 py-12 text-center">
             <p className="text-sm font-semibold text-ink">Belum ada akun yang sesuai filter.</p>
             <p className="mt-1 text-xs text-muted">
-              Tambahkan akun secara manual atau gunakan fitur Impor CSV / Excel.
+              {pwFilter === "default"
+                ? `Tidak ada akun ${activeTab} yang masih memakai sandi default. Anda juga dapat memeriksa tab ${activeTab === "mahasiswa" ? "Dosen" : "Mahasiswa"}.`
+                : "Tambahkan akun secara manual atau gunakan fitur Impor CSV / Excel."}
             </p>
+            {pwFilter === "default" && (
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveTab(activeTab === "mahasiswa" ? "dosen" : "mahasiswa");
+                  setKelasFilter("semua");
+                }}
+                className="mt-3 inline-flex items-center gap-1.5 rounded-lg border border-line bg-cream px-3 py-1.5 text-xs font-semibold text-navy-900 transition hover:bg-slate-100"
+              >
+                Periksa Tab {activeTab === "mahasiswa" ? "Dosen" : "Mahasiswa"}
+              </button>
+            )}
           </div>
         ) : (
           <div className="overflow-x-auto">
@@ -748,6 +846,9 @@ export default function AdminUsersPage() {
                   placeholder="nama@mail.unpad.ac.id"
                   className="mt-1 w-full rounded-xl border border-line bg-cream px-3.5 py-2.5 text-sm text-ink outline-none focus:border-navy-900 focus:bg-white"
                 />
+                <p className="mt-1 text-[11px] text-muted">
+                  Wajib berakhiran <code>@mail.unpad.ac.id</code> (bukan <code>@unpad.ac.id</code>).
+                </p>
               </div>
 
               {cRole === "mahasiswa" && (
@@ -761,11 +862,15 @@ export default function AdminUsersPage() {
                     className="mt-1 w-full rounded-xl border border-line bg-cream px-3.5 py-2.5 text-sm text-ink outline-none focus:border-navy-900 focus:bg-white"
                   >
                     <option value="">— Belum ditempatkan —</option>
-                    {classes.map((k) => (
-                      <option key={k.id} value={k.id}>
-                        {k.nama_kelas} ({k.kode_kelas})
-                      </option>
-                    ))}
+                    {classes
+                      .filter((k) =>
+                        k.status ? k.status !== "arsip" : k.is_active !== false,
+                      )
+                      .map((k) => (
+                        <option key={k.id} value={k.id}>
+                          {k.nama_kelas} ({k.kode_kelas})
+                        </option>
+                      ))}
                   </select>
                 </div>
               )}
@@ -868,8 +973,12 @@ export default function AdminUsersPage() {
                   required
                   value={eEmail}
                   onChange={(e) => setEEmail(e.target.value)}
+                  placeholder="nama@mail.unpad.ac.id"
                   className="mt-1 w-full rounded-xl border border-line bg-cream px-3.5 py-2.5 text-sm text-ink outline-none focus:border-navy-900 focus:bg-white"
                 />
+                <p className="mt-1 text-[11px] text-muted">
+                  Wajib berakhiran <code>@mail.unpad.ac.id</code> (bukan <code>@unpad.ac.id</code>).
+                </p>
               </div>
 
               {editTarget.peran === "mahasiswa" && (
@@ -881,11 +990,20 @@ export default function AdminUsersPage() {
                     className="mt-1 w-full rounded-xl border border-line bg-cream px-3.5 py-2.5 text-sm text-ink outline-none focus:border-navy-900 focus:bg-white"
                   >
                     <option value="">— Tanpa Kelas —</option>
-                    {classes.map((k) => (
-                      <option key={k.id} value={k.id}>
-                        {k.nama_kelas} ({k.kode_kelas})
-                      </option>
-                    ))}
+                    {classes
+                      .filter((k) => {
+                        const isActive = k.status ? k.status !== "arsip" : k.is_active !== false;
+                        return isActive || k.id === eKelas;
+                      })
+                      .map((k) => {
+                        const isArchived = k.status ? k.status === "arsip" : k.is_active === false;
+                        return (
+                          <option key={k.id} value={k.id}>
+                            {k.nama_kelas} ({k.kode_kelas})
+                            {isArchived ? " · Arsip" : ""}
+                          </option>
+                        );
+                      })}
                   </select>
                 </div>
               )}
@@ -958,7 +1076,7 @@ export default function AdminUsersPage() {
                   <p className="mt-1.5 text-xs text-muted">
                     Kata sandi baru yang disetel:{" "}
                     <strong className="font-mono text-navy-900">{dobPreviewPassword(rDob)}</strong>{" "}
-                    (status <code>must_change_password = true</code>).
+                    (pengguna wajib mengganti kata sandi saat login berikutnya).
                   </p>
                 )}
               </div>
@@ -1003,8 +1121,8 @@ export default function AdminUsersPage() {
                   Impor Massal Pengguna (CSV / Excel)
                 </h2>
                 <p className="text-xs text-muted">
-                  Format <code>tanggal_lahir</code> disarankan <code>YYYY-MM-DD</code> — sistem
-                  otomatis mengonversinya menjadi kata sandi <code>DDMMYYYY</code>.
+                  Format <code>tanggal_lahir</code> pakai <code>YYYY-MM-DD</code> — password awal
+                  otomatis jadi <code>DDMMYYYY</code>.
                 </p>
               </div>
               <button
@@ -1061,16 +1179,34 @@ export default function AdminUsersPage() {
                 </div>
               </div>
 
-              {/* Upload File */}
-              <label className="flex cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed border-line bg-cream/50 px-6 py-7 text-center transition hover:border-navy-900/40 hover:bg-cream">
-                <Upload size={22} className="text-navy-900" />
+              {/* Upload File (Klik atau Drag & Drop) */}
+              <label
+                onDragEnter={handleImportDragEnter}
+                onDragOver={handleImportDragOver}
+                onDragLeave={handleImportDragLeave}
+                onDrop={handleImportDrop}
+                className={cn(
+                  "flex cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed px-6 py-7 text-center transition",
+                  impDragging
+                    ? "border-navy-900 bg-sky-50/80 ring-2 ring-navy-900/15"
+                    : "border-line bg-cream/50 hover:border-navy-900/40 hover:bg-cream",
+                )}
+              >
+                <Upload
+                  size={22}
+                  className={cn("transition", impDragging ? "scale-110 text-navy-900" : "text-navy-900")}
+                />
                 <p className="mt-2 text-xs font-semibold text-navy-900">
-                  {impFile ? impFile.name : "Pilih file .csv atau .xlsx untuk pratinjau validasi"}
+                  {impDragging
+                    ? "Lepaskan file di sini untuk pratinjau validasi"
+                    : impFile
+                      ? impFile.name
+                      : "Tarik & lepaskan file .csv atau .xlsx ke sini, atau klik untuk memilih"}
                 </p>
                 <p className="mt-1 text-[11px] text-muted">
                   Kolom{" "}
                   {impRole === "mahasiswa"
-                    ? "nama_lengkap, npm, email, kelas, tanggal_lahir"
+                    ? "nama_lengkap, npm, email, kode_kelas (wajib kode kelas, mis. A2026), tanggal_lahir"
                     : "nama_lengkap, nip_nidn, email, tanggal_lahir"}
                 </p>
                 <input
@@ -1079,10 +1215,8 @@ export default function AdminUsersPage() {
                   className="hidden"
                   onChange={(e) => {
                     const f = e.target.files?.[0];
-                    if (f) {
-                      setImpFile(f);
-                      void handleRunPreview(f, impRole);
-                    }
+                    if (f) handleSelectImportFile(f);
+                    e.currentTarget.value = "";
                   }}
                 />
               </label>
@@ -1102,9 +1236,30 @@ export default function AdminUsersPage() {
 
               {/* Laporan Hasil Impor Akhir */}
               {impFinal && (
-                <div className="space-y-3 rounded-2xl border border-olive-600/30 bg-olive-100/40 p-4 text-xs">
+                <div
+                  className={cn(
+                    "space-y-3 rounded-2xl border p-4 text-xs",
+                    impFinal.berhasil === 0 && impFinal.gagal > 0
+                      ? "border-red-200 bg-red-50/70"
+                      : impFinal.gagal > 0
+                        ? "border-amber-200 bg-amber-50/70"
+                        : "border-olive-600/30 bg-olive-100/40",
+                  )}
+                >
                   <p className="flex items-center gap-1.5 text-sm font-bold text-navy-900">
-                    <CheckCircle2 size={16} className="text-olive-600" /> Ringkasan Impor Selesai
+                    {impFinal.berhasil === 0 && impFinal.gagal > 0 ? (
+                      <>
+                        <AlertCircle size={16} className="text-red-600" /> Impor Gagal
+                      </>
+                    ) : impFinal.gagal > 0 ? (
+                      <>
+                        <AlertCircle size={16} className="text-amber-700" /> Impor Selesai Sebagian
+                      </>
+                    ) : (
+                      <>
+                        <CheckCircle2 size={16} className="text-olive-600" /> Ringkasan Impor Selesai
+                      </>
+                    )}
                   </p>
                   <div className="grid grid-cols-3 gap-3 text-center">
                     <div className="rounded-xl bg-white p-3">
@@ -1170,7 +1325,7 @@ export default function AdminUsersPage() {
                             {impRole === "mahasiswa" ? "NPM" : "NIP/NIDN"}
                           </th>
                           <th className="px-3 py-2">Email</th>
-                          {impRole === "mahasiswa" && <th className="px-3 py-2">Kelas</th>}
+                          {impRole === "mahasiswa" && <th className="px-3 py-2">Kode Kelas</th>}
                           <th className="px-3 py-2">Tgl. Lahir</th>
                           <th className="px-3 py-2">Validasi</th>
                         </tr>

@@ -1,9 +1,10 @@
 import { useState } from "react";
 import { ChevronDown, Info, PlusCircle, ShieldAlert, Trash2, TriangleAlert } from "lucide-react";
 import {
-  GLOBAL, KATEGORI, KOREKSI_MAKS_GILIRAN, MAX_ROWS, dupIds, isBlank, maxPenalty, newRow,
+  GLOBAL, KATEGORI, KOREKSI_MAKS_GILIRAN, MAX_ROWS, dupIds, isBlank, newRow,
   normalizeId, rowComplete, type PenaltiRow, type Step7Form,
 } from "@/lib/penalti";
+import { CollapsibleGuide, GuideExample } from "@/components/dosen/wizard/CollapsibleGuide";
 import { cn } from "@/lib/utils";
 
 const base =
@@ -24,6 +25,8 @@ export function StepPenalti({ form, onChange }: Props) {
   });
   const dup = dupIds(form);
   const used = form.rows.filter((r) => !isBlank(r));
+  const hasFatal = used.some((r) => r.gagal);
+  const largestPointPenalty = used.reduce((mx, r) => Math.max(mx, r.gagal ? 0 : r.poin || 0), 0);
 
   const toggle = (key: string) =>
     setClosed((s) => {
@@ -55,19 +58,54 @@ export function StepPenalti({ form, onChange }: Props) {
 
   return (
     <div className="space-y-4">
-      <section className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-line bg-white p-5 shadow-sm">
-        <p className="flex flex-wrap items-center gap-x-5 gap-y-1 text-xs">
-          <span className="flex items-center gap-1.5 font-semibold text-red-700">
-            <ShieldAlert size={14} /> Total Butir: {used.length} Terdefinisi
-          </span>
-          <span className="font-semibold text-red-700">Penalti Maksimal: -{maxPenalty(form)}%</span>
-        </p>
-        <button
-          type="button" onClick={add} disabled={!canAdd}
-          className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg bg-gold-400 px-4 py-2.5 text-xs font-bold text-navy-900 hover:brightness-95 disabled:cursor-not-allowed disabled:opacity-50"
-        >
-          <PlusCircle size={15} /> Tambah Kesalahan Kritis
-        </button>
+      <section className="rounded-2xl border border-line bg-white p-5 shadow-sm">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <p className="flex flex-wrap items-center gap-x-5 gap-y-1 text-xs">
+            <span className="flex items-center gap-1.5 font-semibold text-red-700">
+              <ShieldAlert size={14} /> Total Butir: {used.length} Terdefinisi
+            </span>
+            <span className="font-semibold text-red-700">
+              {hasFatal
+                ? "Dampak Terberat: Skor Konten Klinis 0 (Fatal Error)"
+                : largestPointPenalty > 0
+                  ? `Penalti Terbesar: -${largestPointPenalty} Poin / Pilar`
+                  : "Belum Ada Potongan Poin"}
+            </span>
+          </p>
+          <button
+            type="button" onClick={add} disabled={!canAdd}
+            className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg bg-gold-400 px-4 py-2.5 text-xs font-bold text-navy-900 hover:brightness-95 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            <PlusCircle size={15} /> Tambah Kesalahan Kritis
+          </button>
+        </div>
+
+        <CollapsibleGuide title="Panduan Penetapan Kesalahan Kritis & Penalti" tone="amber" className="mt-4">
+          <p className="text-amber-900/85">
+            Definisikan kesalahan klinis serius yang harus memotong nilai atau menggagalkan Skor Konten Klinis mahasiswa pada kasus ini.
+          </p>
+          <ul className="mt-2 space-y-1.5 text-amber-900/85">
+            <li>
+              <b className="text-amber-950">Fatal Klinis (Skor Klinis 0) vs Potongan Poin:</b> Gunakan <b className="text-amber-950">Fatal Klinis</b> khusus untuk kesalahan fatal yang membahayakan keselamatan pasien (mis. merekomendasikan obat kontraindikasi berat atau mengabaikan DDI mayor) — ini mengenolkan Skor Konten Klinis menjadi 0 tanpa menghapus skor komunikasi. Gunakan <b className="text-amber-950">Potongan Poin</b> untuk kelalaian serius non-fatal pada kategori tertentu.
+            </li>
+            <li>
+              <b className="text-amber-950">Kriteria Eksekusi Penalti:</b> Tulis kondisi pemicu secara tegas dan operasional (kapan penalti dijatuhkan) agar evaluasi AI konsisten dan tidak salah sasaran.
+            </li>
+            <li>
+              <b className="text-amber-950">Bisa Dikoreksi Sendiri:</b> Aktifkan bila mahasiswa masih wajar diberi kesempatan meralat ucapannya sendiri dalam batas {KOREKSI_MAKS_GILIRAN} giliran (opsi ini otomatis non-aktif pada kesalahan fatal).
+            </li>
+          </ul>
+          <GuideExample tone="amber">
+            <ul className="list-disc space-y-1 pl-4 text-ink/85">
+              <li>
+                <b>Contoh Fatal (-100%):</b> <span className="font-mono">KK-01</span> — <i>Merekomendasikan ibuprofen kepada pasien pengguna warfarin</i>. Kriteria: Mahasiswa menyerahkan atau menyetujui konsumsi ibuprofen/NSAID oral meski mengetahui pasien rutin minum warfarin (atau tanpa menanyakan obat rutin).
+              </li>
+              <li>
+                <b>Contoh Potongan Poin (-15 Poin):</b> <span className="font-mono">KK-02</span> — <i>Tidak mengedukasi tanda bahaya perdarahan</i>. Kriteria: Sesi berakhir tanpa mahasiswa menyebutkan minimal satu tanda bahaya perdarahan (memar spontan, gusi berdarah, atau BAB hitam) serta kapan harus ke dokter.
+              </li>
+            </ul>
+          </GuideExample>
+        </CollapsibleGuide>
       </section>
 
       {form.rows.map((r) => {
@@ -75,7 +113,7 @@ export function StepPenalti({ form, onChange }: Props) {
         const complete = rowComplete(r, dup);
         const isDup = dup.has(r.key);
         const badId = r.id !== "" && !/^KK-\d{2}$/.test(r.id);
-        const penaltyText = r.gagal ? "-100% (Gagal)" : r.poin ? `-${r.poin} Poin` : "Belum ditetapkan";
+        const penaltyText = r.gagal ? "Fatal Klinis (Skor Klinis 0)" : r.poin ? `-${r.poin} Poin` : "Belum ditetapkan";
 
         return (
           <article key={r.key} className="overflow-hidden rounded-2xl border border-line bg-white shadow-sm">
@@ -168,11 +206,11 @@ export function StepPenalti({ form, onChange }: Props) {
                         type="checkbox" checked={r.gagal} onChange={(e) => setGagal(r, e.target.checked)}
                         className="h-4 w-4 accent-red-700"
                     />
-                    Gagal total (-100%)
+                    Fatal Klinis (Skor Konten Klinis = 0)
                     </label>
                     <p className="mt-1.5 flex items-start gap-1.5 pl-6 text-[11px] text-muted">
                     <TriangleAlert size={11} className="mt-0.5 shrink-0 text-red-600" />
-                    Mencentang ini akan membuat mahasiswa otomatis gagal (skor 0) di keseluruhan sesi skenario ini (Fatal Error).
+                    Mencentang ini akan mengenolkan Skor Konten Klinis menjadi 0 pada sesi ini (skor komunikasi tetap dihitung sesuai bobotnya).
                     </p>
                 </div>
 
@@ -204,7 +242,7 @@ export function StepPenalti({ form, onChange }: Props) {
                 <p className="mt-1.5 flex items-start gap-1.5 text-[11px] text-muted">
                     <Info size={11} className="mt-0.5 shrink-0" />
                     {r.gagal
-                    ? "Tidak berlaku untuk gagal total: seluruh nilai sesi menjadi 0."
+                    ? "Tidak berlaku untuk gagal total: Skor Konten Klinis langsung menjadi 0 (skor komunikasi tetap dihitung)."
                     : "Pemotongan poin angka hanya akan mengurangi nilai maksimal dari kategori penalti yang dipilih (misal: hanya menghabiskan nilai Prosedur)."}
                 </p>
                 </div>

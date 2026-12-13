@@ -1,3 +1,8 @@
+import {
+  getAuthHeaders,
+  isClientAuthOrStateError,
+  throwIfClientHttpError,
+} from "@/api/authHeaders";
 import { supabase } from "@/lib/supabase";
 import type { DocumentationRecord, RaporReviewerInfo } from "@/api/evaluation";
 
@@ -82,6 +87,11 @@ export interface DocumentationEvaluationBundle {
   session_id: string;
   exists: boolean;
   persisted?: boolean;
+  session?: {
+    id?: string;
+    mode?: string;
+    status_evaluasi?: string;
+  };
   documentation: DocumentationRecord | null;
   evaluation: PenilaianDokumentasiRecord | null;
   reviewer?: RaporReviewerInfo | null;
@@ -103,6 +113,7 @@ export interface SubmitDosenDocReviewPayload {
   skorAkurasiDosen?: number | null;
   skorKonsistensiDosen?: number | null;
   nilaiResmiDokumentasi: number;
+  isOverridden?: boolean;
   komentarDosenDokumentasi?: string;
   alasanPerubahan?: string;
 }
@@ -234,7 +245,7 @@ function buildDeterministicFallbackEval(
     umpan_balik_dokumentasi: {
       yang_sudah_baik: ["Formulir dokumentasi telah tersimpan."],
       perlu_dilengkapi: [
-        "Jalankan Evaluasi Ulang saat backend aktif untuk analisis Akurasi Klinis & Anti-Fabrikasi AI.",
+        "Jalankan Evaluasi Ulang saat server aktif untuk analisis Akurasi Klinis & Kesesuaian Transkrip.",
       ],
       saran_perbaikan: [],
     },
@@ -243,11 +254,19 @@ function buildDeterministicFallbackEval(
 }
 
 async function fetchDocEvalFromSupabase(sessionId: string): Promise<DocumentationEvaluationBundle> {
-  const [docRes, evalRes] = await Promise.all([
+  const [sessRes, docRes, evalRes] = await Promise.all([
+    supabase
+      .from("sesi_simulasi")
+      .select("id, mode, status_evaluasi")
+      .eq("id", sessionId)
+      .limit(1),
     supabase.from("dokumentasi_konseling").select("*").eq("id_sesi", sessionId).limit(1),
     supabase.from("penilaian_dokumentasi").select("*").eq("id_sesi", sessionId).limit(1),
   ]);
 
+  const sessRow = ((sessRes.data || [])[0] || null) as
+    | { id?: string; mode?: string; status_evaluasi?: string }
+    | null;
   const doc = ((docRes.data || [])[0] || null) as DocumentationRecord | null;
   const savedEval =
     !evalRes.error && evalRes.data && evalRes.data.length > 0
@@ -256,11 +275,19 @@ async function fetchDocEvalFromSupabase(sessionId: string): Promise<Documentatio
 
   let reviewer: RaporReviewerInfo | null = null;
   if (savedEval?.id_dosen_peninjau) {
-    const { data: revData } = await supabase
+    let { data: revData } = await supabase
       .from("pengguna")
       .select("id, nama_lengkap, nomor_induk, email")
       .eq("auth_user_id", savedEval.id_dosen_peninjau)
       .limit(1);
+    if (!revData || revData.length === 0) {
+      const byId = await supabase
+        .from("pengguna")
+        .select("id, nama_lengkap, nomor_induk, email")
+        .eq("id", savedEval.id_dosen_peninjau)
+        .limit(1);
+      revData = byId.data;
+    }
     const r = (revData || [])[0] as Record<string, any> | undefined;
     if (r?.id) {
       reviewer = {
@@ -276,6 +303,7 @@ async function fetchDocEvalFromSupabase(sessionId: string): Promise<Documentatio
     session_id: sessionId,
     exists: doc !== null,
     persisted: savedEval !== null,
+    session: sessRow ?? undefined,
     documentation: doc,
     evaluation: savedEval ?? buildDeterministicFallbackEval(sessionId, doc),
     reviewer,
@@ -291,13 +319,17 @@ export async function fetchDocumentationEvaluationApi(
   if (options?.force) qs.set("force", "true");
 
   try {
+    const headers = await getAuthHeaders();
     const res = await fetch(
       `${API_BASE}/api/evaluation/dokumentasi/${encodeURIComponent(sessionId)}?${qs.toString()}`,
+      { headers },
     );
     if (res.ok) {
       return (await res.json()) as DocumentationEvaluationBundle;
     }
-  } catch {
+    await throwIfClientHttpError(res, "Akses penilaian dokumentasi tidak diizinkan.");
+  } catch (err) {
+    if (isClientAuthOrStateError(err)) throw err;
     // Fallback langsung ke Supabase jika backend belum direstart / tidak terjangkau
   }
 
@@ -307,9 +339,10 @@ export async function fetchDocumentationEvaluationApi(
 export async function recalculateDocumentationEvaluationApi(
   sessionId: string,
 ): Promise<DocumentationEvaluationBundle> {
+  const headers = await getAuthHeaders();
   const res = await fetch(
     `${API_BASE}/api/evaluation/dokumentasi/${encodeURIComponent(sessionId)}?force=true`,
-    { method: "POST" },
+    { method: "POST", headers },
   );
   if (!res.ok) {
     const err = await res.json().catch(() => null);
@@ -322,28 +355,28 @@ export async function submitDosenDocumentationReviewApi(
   payload: SubmitDosenDocReviewPayload,
 ): Promise<void> {
   try {
+    const headers = await getAuthHeaders({ "Content-Type": "application/json" });
     const res = await fetch(
       `${API_BASE}/api/evaluation/dosen/dokumentasi/${encodeURIComponent(payload.sessionId)}/review`,
       {
         method: "PUT",
-        headers: { "Content-Type": "application/json" },
+        headers,
         body: JSON.stringify({
           id_dosen: payload.idDosen,
           skor_kelengkapan_dosen: payload.skorKelengkapanDosen ?? null,
           skor_akurasi_dosen: payload.skorAkurasiDosen ?? null,
           skor_konsistensi_dosen: payload.skorKonsistensiDosen ?? null,
           nilai_resmi_dokumentasi: payload.nilaiResmiDokumentasi,
+          is_overridden: payload.isOverridden ?? null,
           komentar_dosen_dokumentasi: payload.komentarDosenDokumentasi ?? null,
           alasan_perubahan: payload.alasanPerubahan ?? null,
         }),
       },
     );
     if (res.ok) return;
-    if (res.status === 400) {
-      const err = await res.json().catch(() => null);
-      throw new Error(err?.detail || "Dokumentasi belum dapat dinilai.");
-    }
+    await throwIfClientHttpError(res, "Dokumentasi belum dapat dinilai atau akses ditolak.");
   } catch (err) {
+    if (isClientAuthOrStateError(err)) throw err;
     if (err instanceof Error && /belum diisi|belum dapat dinilai/i.test(err.message)) {
       throw err;
     }
@@ -363,7 +396,19 @@ export async function submitDosenDocumentationReviewApi(
   }
 
   const existing = rows[0] as Record<string, any>;
-  const nowIso = new Date().toISOString();
+  const nowDate = new Date();
+  const nowIso = nowDate.toISOString();
+  const wibStr = new Intl.DateTimeFormat("id-ID", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+    timeZone: "Asia/Jakarta",
+  })
+    .format(nowDate)
+    .replace(/\./g, ":");
   const prevScore = existing.nilai_resmi_dokumentasi ?? existing.skor_dokumentasi_tampil ?? "—";
   const prevStatus = String(existing.status_penilaian || "otomatis");
   const cleanNote = payload.komentarDosenDokumentasi?.trim() || null;
@@ -371,7 +416,7 @@ export async function submitDosenDocumentationReviewApi(
 
   const auditEntry =
     `[TINJAUAN DOSEN] Nilai resmi dokumentasi diperbarui dari ${prevScore} menjadi ${payload.nilaiResmiDokumentasi} ` +
-    `(status sebelumnya: ${prevStatus}) oleh ${payload.namaDosen || "Dosen Penguji"}` +
+    `(status sebelumnya: ${prevStatus}) oleh ${payload.namaDosen || "Dosen Penguji"} pada ${wibStr} WIB` +
     (reason ? ` — catatan: ${reason.slice(0, 220)}` : "");
 
   const nextLogs = [
@@ -381,11 +426,28 @@ export async function submitDosenDocumentationReviewApi(
     auditEntry,
   ];
 
+  const pillarDiffers = (submitted: number | null | undefined, sysVal: unknown): boolean => {
+    if (submitted == null) return false;
+    if (sysVal == null) return true;
+    return Math.abs(Number(submitted) - Number(sysVal)) >= 0.5;
+  };
+  const kelChanged = pillarDiffers(payload.skorKelengkapanDosen, existing.skor_kelengkapan);
+  const akuChanged = pillarDiffers(payload.skorAkurasiDosen, existing.skor_akurasi_klinis);
+  const konChanged = pillarDiffers(payload.skorKonsistensiDosen, existing.skor_konsistensi_transkrip);
+  const sysScore = existing.skor_dokumentasi_tampil;
+  const finalChanged =
+    sysScore != null && Math.abs(payload.nilaiResmiDokumentasi - Math.round(Number(sysScore))) > 0;
+
+  const computedOverridden =
+    payload.isOverridden != null
+      ? payload.isOverridden
+      : finalChanged || kelChanged || akuChanged || konChanged;
+
   const updateBody: Record<string, unknown> = {
-    is_overridden: true,
-    skor_kelengkapan_dosen: payload.skorKelengkapanDosen ?? null,
-    skor_akurasi_dosen: payload.skorAkurasiDosen ?? null,
-    skor_konsistensi_dosen: payload.skorKonsistensiDosen ?? null,
+    is_overridden: computedOverridden,
+    skor_kelengkapan_dosen: kelChanged ? payload.skorKelengkapanDosen ?? null : null,
+    skor_akurasi_dosen: akuChanged ? payload.skorAkurasiDosen ?? null : null,
+    skor_konsistensi_dosen: konChanged ? payload.skorKonsistensiDosen ?? null : null,
     nilai_resmi_dokumentasi: payload.nilaiResmiDokumentasi,
     komentar_dosen_dokumentasi: cleanNote,
     waktu_ditinjau: nowIso,

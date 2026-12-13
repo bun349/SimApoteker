@@ -4,6 +4,7 @@ import {
   MAX_ROWS, duplicateKeys, newRow, parseCsv,
   type KamusRow, type Step5Form,
 } from "@/lib/kamus";
+import { CollapsibleGuide, GuideExample } from "@/components/dosen/wizard/CollapsibleGuide";
 import { cn } from "@/lib/utils";
 
 const cell =
@@ -131,8 +132,32 @@ export function StepKamus({ form, onChange }: Props) {
       </button>
       <p className="mt-3 flex items-start gap-1.5 text-xs text-muted">
         <Plus size={12} className="mt-0.5 shrink-0 rotate-45" />
-        Beberapa padanan awam dipisah titik koma.CSV: kolom istilah, padanan, butir.
+        Beberapa padanan awam dipisah titik koma. CSV: kolom istilah, padanan.
       </p>
+
+      <CollapsibleGuide title="Panduan Pengisian Kamus Istilah Medis & Padanan Awam" className="mt-4">
+        <p className="text-muted">
+          Kamus ini menjadi rujukan AI untuk menilai apakah mahasiswa menggunakan <b className="text-ink">bahasa awam yang mudah dipahami pasien</b> (Tool E) alih-alih jargon medis tanpa penjelasan.
+        </p>
+        <ul className="mt-2 space-y-1.5 text-muted">
+          <li>
+            <b className="text-ink">Istilah Medis:</b> Masukkan istilah teknis yang berpotensi muncul pada kasus ini (mis. <span className="italic">hipoglikemia</span>, <span className="italic">melena</span>, <span className="italic">anafilaksis</span>, <span className="italic">rekonstitusi</span>). Pastikan tidak ada istilah ganda.
+          </li>
+          <li>
+            <b className="text-ink">Padanan Awam yang Diterima:</b> Tulis beberapa padanan yang wajar dipisahkan dengan titik koma (<span className="font-mono text-ink">;</span>), misalnya <span className="italic">gula darah turun drastis; gula darah terlalu rendah</span>.
+          </li>
+          <li>
+            <b className="text-ink">Impor CSV Cepat:</b> Anda dapat mengunggah file <span className="font-mono text-ink">.csv</span> dengan dua kolom (<span className="font-mono text-ink">istilah,padanan</span>) untuk mengisi banyak istilah sekaligus.
+          </li>
+        </ul>
+        <GuideExample>
+          <ul className="list-disc space-y-1 pl-4 text-ink/85">
+            <li><b>hematoma</b> → <span className="italic">memar; lebam kebiruan; bengkak biru di kulit</span></li>
+            <li><b>melena</b> → <span className="italic">BAB hitam; tinja berwarna hitam pekat seperti aspal</span></li>
+            <li><b>hipoglikemia</b> → <span className="italic">gula darah turun drastis; gula darah terlalu rendah</span></li>
+          </ul>
+        </GuideExample>
+      </CollapsibleGuide>
     </section>
   );
 }

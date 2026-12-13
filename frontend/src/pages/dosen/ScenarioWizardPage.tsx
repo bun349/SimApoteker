@@ -1,12 +1,14 @@
 import { useEffect, useRef, useState } from "react";
-import { Link, useNavigate, useParams, useSearchParams } from "react-router";
+import { useNavigate, useParams, useSearchParams } from "react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, CheckCircle2 } from "lucide-react";
 import { createDraft, fetchDraft, updateDraft, type Draft, type DraftPatch, arsipkanVersiLama, fetchVersiRilis } from "@/api/wizard";
+import { createTugas, fetchKelasDosen } from "@/api/penugasan";
 import { useAuthStore } from "@/store/authStore";
+import { useGoBack } from "@/hooks/useGoBack";
 import { useKodeAvailability } from "@/hooks/useKodeAvailability";
 import { STATUS_GROUPS, jenisMeta } from "@/lib/skenario";
-import { formatShortDate } from "@/lib/utils";
+import { formatShortDate, parseWibDatetimeLocal } from "@/lib/utils";
 import { buildKlinis, getKlinisConfig, parseKlinisTambahan, parseStep3, step3Checks, type Step3Form } from "@/lib/klinis";
 import { StepKlinis } from "@/components/dosen/wizard/StepKlinis";
 import { buildPemicu, parseStep4, step4Checks, type Step4Form } from "@/lib/pemicu";
@@ -17,7 +19,7 @@ import { buildKunci, parseStep6, step6Checks, type Step6Form } from "@/lib/rubri
 import { buildKesalahan, parseStep7, step7Checks, type Step7Form } from "@/lib/penalti";
 import { StepPenalti } from "@/components/dosen/wizard/StepPenalti";
 import { StepRubrik } from "@/components/dosen/wizard/StepRubrik";
-import { klinisOf, parseStep8, step8Checks, targetVersi, type Step8Form } from "@/lib/finalisasi";
+import { klinisOf, normalizeModes, parseStep8, step8Checks, targetVersi, type Step8Form } from "@/lib/finalisasi";
 import { StepFinal } from "@/components/dosen/wizard/StepFinal";
 import {
   JUDUL_MAX, JUDUL_MIN, STEPS, TOTAL_STEPS, buildProfil, completedCount, parseStep2, step2Checks,
@@ -30,14 +32,23 @@ import { WizardSidePanel, type Msg } from "@/components/dosen/wizard/WizardSideP
 
 const isEditable = (d: Draft) => STATUS_GROUPS.draft.includes(d.status) && !d.beku;
 
-const Notice = ({ children }: { children: React.ReactNode }) => (
-  <div className="mx-auto max-w-xl rounded-2xl border border-line bg-white p-8 text-center text-sm shadow-sm">
-    {children}
-    <p className="mt-4">
-      <Link to="/dosen/kasus" className="font-semibold text-navy-900 underline">Kembali ke Bank Kasus</Link>
-    </p>
-  </div>
-);
+const Notice = ({ children }: { children: React.ReactNode }) => {
+  const goBack = useGoBack("/dosen/kasus");
+  return (
+    <div className="mx-auto max-w-xl rounded-2xl border border-line bg-white p-8 text-center text-sm shadow-sm">
+      {children}
+      <p className="mt-4">
+        <button
+          type="button"
+          onClick={() => goBack()}
+          className="font-semibold text-navy-900 underline"
+        >
+          Kembali
+        </button>
+      </p>
+    </div>
+  );
+};
 
 export default function ScenarioWizardPage() {
   const { id } = useParams();
@@ -62,6 +73,7 @@ export default function ScenarioWizardPage() {
 
 function WizardBody({ draft }: { draft: (Draft & { profil: any; kalimat: string }) | null }) {
   const navigate = useNavigate();
+  const goBack = useGoBack("/dosen/kasus");
   const qc = useQueryClient();
   const [sp, setSp] = useSearchParams();
 
@@ -72,6 +84,8 @@ function WizardBody({ draft }: { draft: (Draft & { profil: any; kalimat: string 
     kode: draft?.kode ?? "",
     jenis: draft?.jenis ?? "",
     judul: draft?.judul ?? "",
+    fokusKie: draft?.fokusKie ?? "",
+    instruksiTugas: draft?.instruksiTugas ?? "",
   });
 
   const [p2, setP2] = useState<Step2Form>(() =>
@@ -114,6 +128,12 @@ function WizardBody({ draft }: { draft: (Draft & { profil: any; kalimat: string 
     queryFn: () => fetchVersiRilis(draft!.kode, ownerId!, draft!.id),
     enabled: isRevision && !!ownerId,
   });
+  const kelasQuery = useQuery({
+    queryKey: ["kelas", "dropdown", ownerId],
+    queryFn: () => fetchKelasDosen(ownerId!),
+    enabled: !!ownerId,
+  });
+  const kelasList = kelasQuery.data ?? [];
   const versiLama = (prev.data ?? []).map((v) => v.versi);
   const [saving, setSaving] = useState(false);
   const [msg, setMsg] = useState<Msg | null>(null);
@@ -128,10 +148,13 @@ function WizardBody({ draft }: { draft: (Draft & { profil: any; kalimat: string 
   // ===== Validasi per langkah =====
   const kodeStatus = useKodeAvailability(form.kode, draft?.id);
   const judulLen = form.judul.trim().length;
+  const kodeValid = isRevision
+    ? form.kode.trim().length > 0 && (kodeStatus === "ok" || form.kode === draft?.kode)
+    : kodeStatus === "ok";
   const checks1 = [
-    { label: "Kode Skenario Unik", ok: kodeStatus === "ok" },
+    { label: "Kode Skenario Unik", ok: kodeValid },
     { label: "Jenis Kasus Terpilih", ok: !!form.jenis },
-    { label: "Judul Memuat Faktor Kunci", ok: judulLen >= JUDUL_MIN && judulLen <= JUDUL_MAX },
+    { label: "Judul Skenario Terisi", ok: judulLen >= JUDUL_MIN && judulLen <= JUDUL_MAX },
     { label: "Identitas Asesor Sah", ok: !!ownerId && profile?.peran === "dosen" },
   ];
 
@@ -145,7 +168,7 @@ function WizardBody({ draft }: { draft: (Draft & { profil: any; kalimat: string 
   const stepOkList = [checks1, checks2, checks3, checks4, checks5, checks6, checks7].map((c) => c.every((x) => x.ok));
   const incomplete = STEPS.slice(0, 7).filter((_, i) => !stepOkList[i]).map((s) => `${s.n}. ${s.label}`);
   const allStepsOk = incomplete.length === 0;
-  const checks8 = step8Checks(p8, allStepsOk);
+  const checks8 = step8Checks(p8, allStepsOk, kelasList.length > 0);
   const stepChecks =
     step === 1 ? checks1 : step === 2 ? checks2 : step === 3 ? checks3 :
     step === 4 ? checks4 : step === 5 ? checks5 : step === 6 ? checks6 :
@@ -160,6 +183,8 @@ function WizardBody({ draft }: { draft: (Draft & { profil: any; kalimat: string 
   async function persist(advanceFrom?: number, finalize = false): Promise<Draft | null> {
     if (!ownerId) return null;
     const judul = form.judul.trim();
+    const fokusKie = form.fokusKie.trim();
+    const instruksiTugas = form.instruksiTugas.trim();
     const progres = advanceFrom ? Math.min(advanceFrom + 1, TOTAL_STEPS) : undefined;
 
     setSaving(true);
@@ -170,16 +195,17 @@ function WizardBody({ draft }: { draft: (Draft & { profil: any; kalimat: string 
       if (!draft) {
         if (kodeStatus !== "ok" || !form.jenis || !judul)
           throw new Error("Isi kode yang valid, jenis, dan judul terlebih dahulu untuk membuat draf.");
-        saved = await createDraft(ownerId, { kode: form.kode, jenis: form.jenis, judul, progres: progres ?? 1 });
+        saved = await createDraft(ownerId, { kode: form.kode, jenis: form.jenis, judul, fokusKie, instruksiTugas, progres: progres ?? 1 });
       } else {
-        const patch: DraftPatch = { judul };
+        const patch: DraftPatch = { judul, fokusKie, instruksiTugas };
         if (form.jenis) patch.jenis = form.jenis;
 
         if (kodeStatus === "ok" || form.kode === draft.kode) patch.kode = form.kode;
 
         if (isRevision || step >= 2) {
-          patch.profil = buildProfil(draft.profil, p2);
-          patch.kalimat = p2.kalimat.trim();
+          const isAkut = form.jenis === "resep_akut" || form.jenis === "RESEP AKUT";
+          patch.profil = buildProfil(draft.profil, isAkut ? { ...p2, kalimat: "", memuatIk: false } : p2);
+          patch.kalimat = isAkut ? "" : p2.kalimat.trim();
           patch.riwayatAlergi = p2.riwayatAlergi;
           patch.kondisiPenyerta = p2.kondisiPenyerta;
 
@@ -198,7 +224,7 @@ function WizardBody({ draft }: { draft: (Draft & { profil: any; kalimat: string 
         }
         if ((isRevision || step >= 3) && cfg && cur3) {
           const baseKlinis = patch.klinis ?? draft.klinis;
-          patch.klinis = buildKlinis(baseKlinis, cfg, cur3);
+          patch.klinis = buildKlinis(baseKlinis, cfg, cur3, { createdAt: draft.createdAt });
           patch.butir = cur3.butir;
           patch.obatLainSuplemen = obatLainSuplemen;
           patch.interaksiDitanam = interaksiDitanam;
@@ -219,7 +245,7 @@ function WizardBody({ draft }: { draft: (Draft & { profil: any; kalimat: string 
         if (isRevision || step >= 8) {
           patch.bobotKomunikasi = p8.kom;
           patch.bobotKonten = klinisOf(p8.kom);
-          patch.modeRilis = p8.modes;
+          patch.modeRilis = normalizeModes(p8.modes);
         }
         if (finalize) patch.finalize = { versi: targetVersi(draft.versi) };
         if (progres) patch.progres = Math.max(draft.progres, progres);
@@ -267,14 +293,85 @@ function WizardBody({ draft }: { draft: (Draft & { profil: any; kalimat: string 
   const onFinalize = async () => {
     if (!draft || !stepChecks.every((c) => c.ok)) return;
     const arsip = isRevision && arsipLama && versiLama.length > 0;
-    const ok = window.confirm(
-      `Terbitkan ${draft.kode} sebagai v${targetVersi(draft.versi)}? Setelah diterbitkan, skenario dibekukan dan tidak dapat diubah.` +
-        (arsip ? `\n\nVersi v${versiLama.join(", v")} akan otomatis diarsipkan.` : ""),
-    );
+    const isPraktikum = p8.modes.includes("praktikum");
+    const shouldAssignNow =
+      isPraktikum &&
+      p8.praktikumAssignment.jadwalkanSekarang &&
+      kelasList.length > 0 &&
+      p8.praktikumAssignment.kelasIds.length > 0 &&
+      p8.praktikumAssignment.deadline.trim().length > 0;
+
+    const selectedKelasNames = p8.praktikumAssignment.kelasIds
+      .map((kid) => kelasList.find((k) => k.id === kid)?.nama_kelas)
+      .filter((n): n is string => Boolean(n));
+
+    const deadlineMs = parseWibDatetimeLocal(p8.praktikumAssignment.deadline);
+    const deadlineDisplay =
+      shouldAssignNow && Number.isFinite(deadlineMs)
+        ? `${new Intl.DateTimeFormat("id-ID", {
+            day: "2-digit",
+            month: "short",
+            year: "numeric",
+            hour: "2-digit",
+            minute: "2-digit",
+            hour12: false,
+            timeZone: "Asia/Jakarta",
+          })
+            .format(new Date(deadlineMs))
+            .replace(/\./g, ":")} WIB`
+        : "";
+
+    const confirmLines = [
+      `Terbitkan ${draft.kode} sebagai v${targetVersi(draft.versi)}?`,
+      "Skenario otomatis masuk ke Katalog Latihan Mandiri dan dibekukan sehingga tidak dapat diubah.",
+    ];
+    if (shouldAssignNow) {
+      confirmLines.push(
+        `\nSekaligus ditugaskan sebagai Tugas Praktikum (Aktif) ke kelas: ${selectedKelasNames.join(", ")} (Tenggat: ${deadlineDisplay}).`,
+      );
+    } else if (isPraktikum) {
+      confirmLines.push(
+        "\nMode Praktikum diaktifkan. Anda dapat menjadwalkannya ke kelas kapan saja melalui menu Penugasan Praktikum.",
+      );
+    }
+    if (arsip) {
+      confirmLines.push(`\nVersi v${versiLama.join(", v")} akan otomatis diarsipkan.`);
+    }
+
+    const ok = window.confirm(confirmLines.join(" "));
     if (!ok) return;
 
     const saved = await persist(undefined, true);
     if (!saved) return;
+
+    if (shouldAssignNow && ownerId) {
+      const failedKelas: string[] = [];
+      for (const idKelas of p8.praktikumAssignment.kelasIds) {
+        try {
+          await createTugas(ownerId, {
+            id_skenario: saved.id,
+            id_kelas: idKelas,
+            deadline: p8.praktikumAssignment.deadline,
+            izinkan_terlambat: p8.praktikumAssignment.izinkanTerlambat,
+            penalti_terlambat: p8.praktikumAssignment.penaltiTerlambat,
+            penalti_overtime_simulasi: p8.praktikumAssignment.penaltiOvertimeSimulasi,
+            penalti_overtime_dokumentasi: p8.praktikumAssignment.penaltiOvertimeDokumentasi,
+            maks_durasi_simulasi_menit: p8.praktikumAssignment.maksDurasiSimulasiMenit,
+            maks_durasi_dokumentasi_menit: p8.praktikumAssignment.maksDurasiDokumentasiMenit,
+            status: "Aktif",
+          });
+        } catch {
+          const nama = kelasList.find((k) => k.id === idKelas)?.nama_kelas ?? idKelas;
+          failedKelas.push(nama);
+        }
+      }
+      void qc.invalidateQueries({ queryKey: ["penugasan"] });
+      if (failedKelas.length > 0) {
+        window.alert(
+          `Skenario berhasil diterbitkan, tetapi tugas praktikum gagal dibuat untuk kelas: ${failedKelas.join(", ")}. Anda dapat menjadwalkannya secara manual di menu Penugasan Praktikum.`,
+        );
+      }
+    }
 
     if (arsip && ownerId) {
       try {
@@ -332,9 +429,13 @@ function WizardBody({ draft }: { draft: (Draft & { profil: any; kalimat: string 
 
   return (
     <div className="mx-auto w-full max-w-[1400px] space-y-4">
-      <Link to="/dosen/kasus" className="inline-flex items-center gap-2 text-sm text-muted hover:text-ink">
-        <ArrowLeft size={15} /> Kembali ke Bank Kasus & Studio
-      </Link>
+      <button
+        type="button"
+        onClick={() => goBack()}
+        className="inline-flex items-center gap-2 text-sm text-muted hover:text-ink"
+      >
+        <ArrowLeft size={15} /> Kembali
+      </button>
 
       {draft && (
         <header className="rounded-2xl border border-line bg-white px-5 py-4 shadow-sm">
@@ -351,17 +452,18 @@ function WizardBody({ draft }: { draft: (Draft & { profil: any; kalimat: string 
           {isRevision && (
             <p className="mt-2 text-xs text-muted">
               {versiLama.length > 0 ? `Revisi dari v${versiLama[0]}. ` : ""}
-              Seluruh isian sudah terisi dari versi sebelumnya. Anda bisa membuka langkah mana pun dan
-              mengubah hanya bagian yang perlu direvisi.
+              Semua data dari versi lama sudah terisi. Ubah bagian yang perlu direvisi lalu terbitkan.
             </p>
           )}
         </header>
       )}
 
       <div className="grid items-start gap-5 xl:grid-cols-[250px_minmax(0,1fr)_260px]">
-        <WizardStepper current={step} maxStep={maxStep} completed={completed} busy={saving} onGo={goTo} allDone={isRevision} />
+        <div data-tour="wizard-stepper">
+          <WizardStepper current={step} maxStep={maxStep} completed={completed} busy={saving} onGo={goTo} allDone={isRevision} />
+        </div>
 
-        <div className="min-w-0 space-y-5">
+        <div data-tour="wizard-content" className="min-w-0 space-y-5">
           {step === 1 ? (
             <section className="rounded-2xl border border-line bg-white p-6 shadow-sm sm:p-8">
               {header}
@@ -372,6 +474,7 @@ function WizardBody({ draft }: { draft: (Draft & { profil: any; kalimat: string 
                   kodeStatus={kodeStatus}
                   versi={draft?.versi ?? "0.1"}
                   beku={draft?.beku ?? false}
+                  isRevision={isRevision}
                   author={profile?.nama_lengkap ?? "-"}
                   dateLabel={formatShortDate(draft?.createdAt ?? new Date().toISOString())}
                   isLocked={!!draft}
@@ -414,7 +517,7 @@ function WizardBody({ draft }: { draft: (Draft & { profil: any; kalimat: string 
               ) : step === 5 ? (
                 <StepKamus form={p5} onChange={setP5} />
               ) : step === 6 ? (
-                <StepRubrik form={p6} onChange={setP6} />
+                <StepRubrik form={p6} onChange={setP6} jenisSkenario={jenis} profil={p2} klinisValues={cur3?.values} />
               ) : step === 7 ? (
                 <StepPenalti form={p7} onChange={setP7} />
               ) : step === 8 ? (
@@ -433,6 +536,8 @@ function WizardBody({ draft }: { draft: (Draft & { profil: any; kalimat: string 
                   versiLama={isRevision ? versiLama : []}
                   arsipLama={arsipLama}
                   onArsipLama={setArsipLama}
+                  kelasList={kelasList}
+                  kelasLoading={kelasQuery.isLoading}
                 />
               ) : null}
             </>

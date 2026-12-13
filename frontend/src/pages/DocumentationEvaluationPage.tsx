@@ -1,17 +1,24 @@
 import { useState } from "react";
-import { Link, useLocation, useNavigate, useSearchParams } from "react-router";
+import { useLocation, useSearchParams } from "react-router";
 import { ArrowLeft, FileText } from "lucide-react";
 import { DocumentationEvaluationPanel } from "@/components/rapor/DocumentationEvaluationPanel";
 import { useAuthStore } from "@/store/authStore";
+import { useGoBack } from "@/hooks/useGoBack";
 
 export default function DocumentationEvaluationPage() {
   const [sp] = useSearchParams();
   const location = useLocation();
-  const navigate = useNavigate();
   const profile = useAuthStore((s) => s.profile);
   const isDosenView = profile?.peran === "dosen" || location.pathname.startsWith("/dosen");
   const sessionId = sp.get("sesi") ?? "";
   const raporPath = isDosenView ? "/dosen/rapor" : "/rapor";
+  const goBack = useGoBack(
+    sessionId
+      ? `${raporPath}?sesi=${encodeURIComponent(sessionId)}`
+      : isDosenView
+        ? "/dosen/rekap"
+        : "/rapor",
+  );
   const [answersOpen, setAnswersOpen] = useState(false);
   const [hasDocumentation, setHasDocumentation] = useState(false);
 
@@ -21,10 +28,10 @@ export default function DocumentationEvaluationPage() {
         <p className="text-sm text-muted">ID sesi tidak ditemukan.</p>
         <button
           type="button"
-          onClick={() => navigate(isDosenView ? "/dosen/rekap" : "/rapor")}
+          onClick={() => goBack()}
           className="mt-4 rounded-xl bg-navy-900 px-4 py-2 text-xs font-semibold text-white"
         >
-          {isDosenView ? "Kembali ke Rekap Kelas" : "Kembali ke Rapor"}
+          Kembali
         </button>
       </div>
     );
@@ -32,13 +39,14 @@ export default function DocumentationEvaluationPage() {
 
   return (
     <div className="mx-auto flex w-full max-w-5xl flex-col gap-5 pb-12">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <Link
-          to={`${raporPath}?sesi=${encodeURIComponent(sessionId)}`}
+      <div data-tour="doc-eval-header" className="flex flex-wrap items-center justify-between gap-3 print:hidden">
+        <button
+          type="button"
+          onClick={() => goBack()}
           className="inline-flex items-center gap-1.5 text-xs font-semibold text-navy-900 hover:underline"
         >
-          <ArrowLeft size={14} /> Kembali ke Rapor Evaluasi KIE
-        </Link>
+          <ArrowLeft size={14} /> Kembali
+        </button>
 
         {hasDocumentation && (
           <button
@@ -57,21 +65,23 @@ export default function DocumentationEvaluationPage() {
           <span className="font-semibold text-olive-600">Penilaian Dokumentasi</span>
         </p>
         <h1 className="mt-1 text-2xl font-bold text-navy-900">
-          Penilaian Dokumentasi Kefarmasian
+          Rapor Dokumentasi Konseling
         </h1>
         <p className="mt-1 text-xs text-muted">
-          Evaluasi hibrida 3 pilar (Kelengkapan, Akurasi Klinis, dan Konsistensi Anti-Fabrikasi)
-          berdasarkan Formulir 5 &amp; 7 Permenkes No. 73/2016.
+          Penilaian berdasarkan Kelengkapan, Akurasi Klinis, dan Kesesuaian Transkrip (Formulir 5 &amp; 7
+          Permenkes 73/2016).
         </p>
       </header>
 
-      <DocumentationEvaluationPanel
+      <div data-tour="doc-eval-panel">
+        <DocumentationEvaluationPanel
         sessionId={sessionId}
         isDosenView={isDosenView}
         answersModalOpen={answersOpen}
         onCloseAnswersModal={() => setAnswersOpen(false)}
         onHasDocumentationChange={setHasDocumentation}
       />
+      </div>
     </div>
   );
 }

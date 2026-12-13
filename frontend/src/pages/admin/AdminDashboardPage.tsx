@@ -22,7 +22,9 @@ import { cn, formatDate } from "@/lib/utils";
 
 function logBadge(action: string, status: string) {
   if (status === "gagal") return "bg-red-50 text-red-700 border-red-200";
-  if (status === "peringatan") return "bg-gold-100 text-amber-900 border-gold-400/50";
+  if (status === "sebagian" || status === "peringatan") {
+    return "bg-gold-100 text-amber-900 border-gold-400/50";
+  }
   if (action === "import_users") return "bg-sky-50 text-navy-900 border-navy-900/20";
   if (action === "reset_password") return "bg-gold-100 text-amber-900 border-gold-400/50";
   return "bg-olive-100 text-olive-700 border-olive-600/25";
@@ -30,12 +32,16 @@ function logBadge(action: string, status: string) {
 
 function formatLogTime(iso: string) {
   try {
-    return new Date(iso).toLocaleString("id-ID", {
+    return `${new Intl.DateTimeFormat("id-ID", {
       day: "2-digit",
       month: "short",
       hour: "2-digit",
       minute: "2-digit",
-    });
+      hour12: false,
+      timeZone: "Asia/Jakarta",
+    })
+      .format(new Date(iso))
+      .replace(/\./g, ":")} WIB`;
   } catch {
     return formatDate(iso);
   }
@@ -68,7 +74,7 @@ export default function AdminDashboardPage() {
             Halo, {profile?.nama_lengkap || "Administrator"}
           </h1>
           <p className="mt-1 text-sm text-muted">
-            Ringkasan operasional akun pengguna, struktur kelas akademik, dan status keamanan akses.
+            Ringkasan akun mahasiswa, dosen, kelas aktif, dan status layanan.
           </p>
         </div>
 
@@ -112,7 +118,7 @@ export default function AdminDashboardPage() {
       )}
 
       {/* 4 Kartu KPI Utama */}
-      <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <section data-tour="admin-kpi" className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <Link
           to="/admin/pengguna?tab=mahasiswa"
           className="group rounded-2xl border border-line bg-white p-5 transition hover:border-navy-900/30"
@@ -154,7 +160,7 @@ export default function AdminDashboardPage() {
           className="group rounded-2xl border border-line bg-white p-5 transition hover:border-navy-900/30"
         >
           <div className="flex items-center justify-between">
-            <p className="text-xs font-semibold text-muted">Kelas / Blok Aktif</p>
+            <p className="text-xs font-semibold text-muted">Kelas Aktif</p>
             <span className="grid h-9 w-9 place-items-center rounded-xl bg-sky-50 text-navy-900">
               <Building2 size={17} />
             </span>
@@ -194,14 +200,12 @@ export default function AdminDashboardPage() {
       {/* Baris Bawah: Riwayat Impor & Aktivitas Terbaru + Status Layanan Sistem */}
       <div className="grid gap-5 lg:grid-cols-[1.45fr_1fr]">
         {/* Riwayat Impor & Aktivitas */}
-        <section className="overflow-hidden rounded-2xl border border-line bg-white">
+        <section data-tour="admin-logs" className="overflow-hidden rounded-2xl border border-line bg-white">
           <div className="flex items-center justify-between border-b border-line px-5 py-4">
             <div>
-              <h2 className="text-sm font-bold text-navy-900">
-                Riwayat Impor &amp; Aktivitas Terbaru
-              </h2>
+              <h2 className="text-sm font-bold text-navy-900">Aktivitas Terbaru</h2>
               <p className="mt-0.5 text-xs text-muted">
-                Catatan impor massal, pendaftaran akun, reset sandi, dan pembaruan kelas.
+                Catatan impor massal, pendaftaran akun, reset password, dan pembaruan kelas.
               </p>
             </div>
             <Link
@@ -237,7 +241,6 @@ export default function AdminDashboardPage() {
                       >
                         {item.title}
                       </span>
-                      <span className="text-[11px] text-muted">{item.actor_name}</span>
                     </div>
                     <p className="mt-1 font-medium text-ink">{item.detail}</p>
                   </div>
@@ -262,12 +265,18 @@ export default function AdminDashboardPage() {
                 onClick={() => void qOverview.refetch()}
                 className="inline-flex items-center gap-1 text-[11px] font-semibold text-muted hover:text-navy-900"
               >
-                <RefreshCw size={11} className={qOverview.isFetching ? "animate-spin" : ""} /> Segarkan
+                <RefreshCw size={11} className={qOverview.isFetching ? "animate-spin" : ""} /> Muat Ulang
               </button>
             </div>
 
             <div className="mt-4 space-y-2.5">
-              {[health?.database, health?.auth_admin, health?.ai_evaluator].map((svc, i) => (
+              {[
+                health?.database,
+                health?.auth_admin,
+                health?.ai_evaluator,
+                health?.speech_stt,
+                health?.patient_tts,
+              ].map((svc, i) => (
                 <div
                   key={svc?.label || i}
                   className="flex items-center justify-between gap-3 rounded-xl border border-line bg-cream/60 px-3.5 py-2.5 text-xs"

@@ -45,9 +45,9 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         set({ session, profile, initializing: false });
       } catch (error) {
         console.error("Gagal memuat profil:", error);
-        // PENTING: Jika profil gagal dimuat (misal terhapus di database namun token masih ada),
-        // paksa state menjadi null agar UI tidak me-render halaman tanpa 'role' yang valid.
-        set({ session: null, profile: null, initializing: false });
+        // Pertahankan session dengan profile=null agar RequireAuth dapat menampilkan layar
+        // "Akun belum memiliki peran" dan tombol keluar, bukan mengembalikan ke /login secara diam-diam.
+        set({ session, profile: null, initializing: false });
       }
     };
 

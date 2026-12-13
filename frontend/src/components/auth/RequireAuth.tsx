@@ -2,9 +2,10 @@ import { Navigate, Outlet, useLocation } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { useAuthStore } from "@/store/authStore";
 import { signOut } from "@/api/auth";
+import { clearVikieSessionStorage } from "@/lib/utils";
 
 export function RequireAuth() {
-  const { session, profile, initializing } = useAuthStore();
+  const { session, profile, initializing, refreshProfile } = useAuthStore();
   const location = useLocation();
   const qc = useQueryClient();
 
@@ -17,17 +18,27 @@ export function RequireAuth() {
     return (
       <div className="grid min-h-screen place-items-center bg-cream p-6">
         <div className="max-w-sm rounded-2xl border border-line bg-white p-6 text-center text-sm shadow-sm">
-          <p className="font-semibold text-navy-900">Akun belum memiliki peran</p>
+          <p className="font-semibold text-navy-900">Profil akun belum dapat dimuat</p>
           <p className="mt-2 text-muted">
-            Akun Anda berhasil masuk, tetapi belum terdaftar sebagai mahasiswa, dosen, atau admin.
-            Hubungi Admin Program Studi.
+            Akun Anda berhasil masuk, tetapi data peran belum tersedia atau terjadi gangguan jaringan
+            sementara. Coba muat ulang terlebih dahulu, atau hubungi Admin Program Studi.
           </p>
-          <button
-            onClick={async () => { await signOut(); qc.clear(); }}
-            className="mt-4 rounded-lg bg-navy-900 px-4 py-2 font-semibold text-white"
-          >
-            Keluar
-          </button>
+          <div className="mt-4 flex items-center justify-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => void refreshProfile()}
+              className="rounded-lg border border-line bg-white px-4 py-2 font-semibold text-navy-900 hover:bg-slate-50"
+            >
+              Coba Muat Ulang
+            </button>
+            <button
+              type="button"
+              onClick={async () => { clearVikieSessionStorage(); await signOut(); qc.clear(); }}
+              className="rounded-lg bg-navy-900 px-4 py-2 font-semibold text-white hover:bg-navy-800"
+            >
+              Keluar
+            </button>
+          </div>
         </div>
       </div>
     );
@@ -36,13 +47,14 @@ export function RequireAuth() {
     return (
       <div className="grid min-h-screen place-items-center bg-cream p-6">
         <div className="max-w-sm rounded-2xl border border-line bg-white p-6 text-center text-sm shadow-sm">
-          <p className="font-semibold text-navy-900">Akun Dinonaktifkan</p>
+          <p className="font-semibold text-navy-900">Akun Sudah Nonaktif</p>
           <p className="mt-2 text-muted">
-            Akses akun Anda saat ini sedang dinonaktifkan oleh Administrator Program Studi.
-            Riwayat simulasi dan nilai Anda tetap tersimpan dengan aman.
+            Akun Anda saat ini dinonaktifkan oleh Admin. Hubungi Admin jika perlu diaktifkan
+            kembali.
           </p>
           <button
             onClick={async () => {
+              clearVikieSessionStorage();
               await signOut();
               qc.clear();
             }}

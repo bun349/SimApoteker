@@ -1,7 +1,209 @@
 import { useId, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { FileText, Info, X, Plus, AlertTriangle } from "lucide-react";
 import { applyInteraksiChange, type KConfig, type KField, type KSection, type Step3Form } from "@/lib/klinis";
+import { CollapsibleGuide, GuideExample } from "@/components/dosen/wizard/CollapsibleGuide";
 import { cn } from "@/lib/utils";
+
+interface SectionGuideDef {
+  title: string;
+  tone?: "sky" | "amber";
+  summary: string;
+  points: { label: string; text: string }[];
+  examples: string[];
+}
+
+const SECTION_GUIDES: Record<string, SectionGuideDef> = {
+  gejala: {
+    title: "Panduan Pengisian Identifikasi Gejala Utama",
+    summary: "Ringkas gambaran keluhan pasien secara klinis sebagai rujukan utama AI saat menjawab penggalian WWHAM.",
+    points: [
+      { label: "Jenis Keluhan & Onset", text: "Tuliskan lokasi, sifat keluhan, serta kapan gejala mulai dirasakan pasien." },
+      { label: "Durasi & Keparahan", text: "Sertakan pola (hilang timbul/menetap) dan skala keparahan atau dampaknya ke aktivitas harian untuk menentukan apakah kasus masih layak swamedikasi atau perlu dirujuk." },
+    ],
+    examples: [
+      "Jenis Keluhan: Nyeri sendi lutut kanan akut-on-kronis.",
+      "Onset & Durasi: Mulai 2 minggu lalu, hilang timbul dan memburuk 3 hari terakhir.",
+      "Tingkat Keparahan: Skala NRS 5–6 (nyeri sedang, mengganggu aktivitas berjalan dan tidur malam).",
+    ],
+  },
+  ucapan: {
+    title: "Panduan Penulisan Ucapan Pasien pada Penggalian",
+    summary: "Tulis jawaban dalam sudut pandang orang pertama (ucapan langsung pasien) dengan gaya bahasa sehari-hari sesuai profil literasi di Langkah 2.",
+    points: [
+      { label: "Natural & Fokus", text: "Setiap kolom menjawab aspek spesifik (durasi, pemicu, keparahan, riwayat obat/alergi) agar AI tidak menjawab melenceng saat ditanya mahasiswa." },
+      { label: "Konsisten dengan Data Lain", text: "Pastikan ucapan riwayat obat/alergi selaras dengan Langkah 2 dan bagian Obat Penyerta & DDI di bawah." },
+    ],
+    examples: [
+      "Durasi: “Sudah dua minggu ini Mbak, kumat-kumatan terutama pas bangun pagi rasanya kaku banget.”",
+      "Riwayat Obat/Alergi: “Alergi obat tidak ada, tapi saya rutin minum obat pengencer darah dari dokter jantung tiap malam.”",
+    ],
+  },
+  riwayat: {
+    title: "Panduan Pengisian Riwayat & Permintaan Pasien",
+    summary: "Jelaskan tindakan swamedikasi yang sudah dicoba dan obat spesifik yang diminta pasien saat datang ke apotek.",
+    points: [
+      { label: "Pengobatan Mandiri", text: "Cantumkan obat bebas, obat tradisional, atau tindakan non-farmakologis yang sudah dicoba beserta hasilnya." },
+      { label: "Permintaan & Alasan", text: "Sebutkan obat yang diminta pasien beserta alasannya (mis. saran tetangga atau iklan) untuk menguji kemampuan mahasiswa mengevaluasi keamanan permintaan tersebut." },
+    ],
+    examples: [
+      "Pengobatan Mandiri: “Baru dioles balsem hangat dan ditempel koyo, tapi redanya cuma sebentar.”",
+      "Obat yang Diminta: “Ibuprofen 400 mg 1 strip, karena disarankan tetangga katanya cepat menghilangkan nyeri sendi.”",
+    ],
+  },
+  kop_resep: {
+    title: "Panduan Pengisian Kop Faskes & Identitas Penulis Resep",
+    summary: "Nama klinik (Klinik Pratama Universitas Padjadjaran), alamat faskes (Jl. Raya Bandung-Sumedang Km. 21, Jatinangor, Sumedang), tanggal resep (otomatis mengikuti tanggal pembuatan skenario), dan nomor SIP akan diisi otomatis oleh sistem pada lembar salinan resep.",
+    points: [
+      { label: "Ruang / Poli", text: "Isi poli yang sesuai dengan diagnosis kasus agar konteks layanan pada salinan resep terlihat realistis." },
+      { label: "Dokter Penulis Resep", text: "Cukup tuliskan nama dokter beserta gelarnya; nomor SIP akan digenerate otomatis secara acak oleh sistem." },
+    ],
+    examples: [
+      "Ruang / Poli: Rawat Jalan (Anak & Dewasa Muda).",
+      "Dokter Penulis Resep: dr. Hendra Setiawan, Sp.A.",
+    ],
+  },
+  "resep_akut:resep": {
+    title: "Panduan Pengisian Salinan Resep Dokter",
+    summary: "Rinci informasi obat dalam resep akut secara lengkap sebagai acuan verifikasi dosis, frekuensi, dan durasi terapi.",
+    points: [
+      { label: "Obat, Signa & Jumlah", text: "Cantumkan nama generik/dagang, kekuatan sediaan, bentuk sediaan, aturan pakai (signa), serta jumlah obat yang diresepkan." },
+      { label: "Durasi Terapi", text: "Khusus antibiotik atau terapi jangka pendek, tegaskan lama pemakaian (mis. 5 hari harus dihabiskan) agar selaras dengan rubrik penilaian." },
+    ],
+    examples: [
+      "Diagnosis: Faringitis Bakterialis Akut.",
+      "Obat & Signa: Amoxicillin Trihydrate 500 mg Kapsul — 3 x sehari 1 kapsul (3 dd cap I), 15 kapsul (No. XV), durasi 5 hari wajib dihabiskan.",
+    ],
+  },
+  "resep_kronis:resep": {
+    title: "Panduan Pengisian Resep Dokter & Durasi Penyakit",
+    summary: "Jabarkan diagnosis kronis, lama terapi berjalan, dan seluruh regimen obat rutin yang diterima pasien.",
+    points: [
+      { label: "Lama Sakit vs Lama Terapi", text: "Bedakan durasi sejak diagnosis ditegakkan dengan lama penggunaan regimen obat saat ini untuk menilai stabilitas terapi." },
+      { label: "Regimen & Waktu Minum", text: "Tuliskan seluruh obat utama, dosis, dan waktu minum spesifik (mis. sebelum/sesudah makan, pagi/malam) agar mahasiswa dapat memverifikasi jadwal pasien." },
+    ],
+    examples: [
+      "Diagnosis & Lama Sakit: Hipertensi Primer Stage II (±5 tahun) & DM Tipe 2 (±3 tahun), regimen berjalan 8 bulan.",
+      "Regimen: Amlodipine 10 mg (1x1 pagi), Metformin 500 mg (3x1 sesudah makan), Glimepirid 2 mg (1x1 sebelum makan pagi).",
+    ],
+  },
+  "3pq": {
+    title: "Panduan Penulisan Jawaban Three Prime Questions (3PQ)",
+    summary: "Susun jawaban pasien virtual dalam kalimat langsung terhadap tiga pertanyaan pembuka konseling resep.",
+    points: [
+      { label: "Realistis & Tidak Sempurna", text: "Pasien umumnya hanya ingat sebagian penjelasan dokter (mis. tahu indikasi, tetapi lupa jam minum atau tanda bahaya), sehingga masih ada ruang edukasi bagi mahasiswa." },
+      { label: "Selaras dengan Resep", text: "Pastikan jawaban 3PQ konsisten dengan obat, dosis, dan tujuan terapi yang tercantum pada bagian Resep Dokter." },
+    ],
+    examples: [
+      "Kegunaan: “Dokter bilang ini antibiotik buat radang tenggorokan saya yang kena bakteri.”",
+      "Cara Pakai: “Katanya diminum 3 kali sehari sesudah makan, tapi saya belum tahu jam tepatnya.”",
+      "Harapan: “Supaya radang dan demam cepat reda biar bisa masuk kerja lagi.”",
+    ],
+  },
+  aturan: {
+    title: "Panduan Pengisian Aturan Pakai & Efek Samping",
+    summary: "Tetapkan standar edukasi cara pakai dan pemisahan antara efek samping ringan dengan reaksi obat berat.",
+    points: [
+      { label: "Interval & Kepatuhan", text: "Jelaskan jeda antar dosis yang benar (mis. tiap 8 jam) dan instruksi penyelesaian terapi hingga tuntas." },
+      { label: "Efek Samping vs ADR Berat", text: "Bedakan efek samping umum yang dapat ditoleransi dengan tanda alergi/ADR berat yang mewajibkan pasien segera menghentikan obat dan mencari pertolongan medis." },
+    ],
+    examples: [
+      "Interval: Minum teratur tiap 8 jam sesudah makan (mis. pukul 06.00, 14.00, 22.00) dan wajib dihabiskan selama 5 hari.",
+      "Efek Samping Umum: Mual ringan atau diare ringan. ADR Berat (Segera Stop): Ruam kulit gatal mendadak, bengkak bibir/wajah, atau sesak napas.",
+    ],
+  },
+  kepatuhan: {
+    title: "Panduan Pengisian Kepatuhan & Parameter Klinis",
+    summary: "Gambarkan kebiasaan minum obat pasien dan target klinis yang harus dipantau pada terapi jangka panjang.",
+    points: [
+      { label: "Pola Kepatuhan (Adherence)", text: "Sebutkan hambatan nyata pasien (mis. sering lupa dosis malam, bosan minum obat, atau berhenti saat merasa sehat) agar mahasiswa dapat menawarkan solusi praktis." },
+      { label: "Target & Pemantauan Mandiri", text: "Tuliskan angka target terapi yang terukur (mis. TD <140/90 mmHg, HbA1c <7%) dan fasilitas pemantauan yang dimiliki pasien di rumah." },
+    ],
+    examples: [
+      "Adherence: Sering lupa minum metformin dosis malam dan sesekali menghentikan obat tensi bila badan terasa enak.",
+      "Target & Mandiri: Target TD <140/90 mmHg, GDP 80–130 mg/dL, HbA1c <7%; cek tensi rutin di puskesmas seminggu sekali.",
+    ],
+  },
+  gayahidup: {
+    title: "Panduan Pengisian Modifikasi Gaya Hidup",
+    summary: "Fokuskan edukasi non-farmakologis pada kebiasaan yang benar-benar memengaruhi kondisi kronis pasien dalam kasus ini.",
+    points: [
+      { label: "Prioritaskan yang Relevan", text: "Isi pola makan secara konkret sesuai kebiasaan pasien; kolom aktivitas fisik dan kebiasaan merokok bersifat opsional bila tidak menjadi fokus utama kasus." },
+      { label: "Praktis & Realistis", text: "Gambarkan kebiasaan spesifik pasien agar mahasiswa dapat memberikan saran perubahan bertahap, bukan sekadar teori umum." },
+    ],
+    examples: [
+      "Pola Makan: Masih sering konsumsi makanan asin/gorengan dan porsi nasi besar 2x sehari (fokus kurangi natrium <2 g/hari & atur porsi karbohidrat).",
+      "Aktivitas Fisik: Jarang berolahraga; target bertahap jalan kaki santai 20–30 menit minimal 3–5x seminggu.",
+    ],
+  },
+  kontra: {
+    title: "Panduan Pengisian Kontraindikasi & Pantangan Nutrisi",
+    summary: "Dokumentasikan batas keamanan obat terhadap kondisi pasien serta interaksi obat dengan makanan/minuman sesuai Permenkes No. 73/2016.",
+    points: [
+      { label: "Kontraindikasi Klinis", text: "Sebutkan kondisi medis, riwayat alergi, atau populasi khusus yang membuat obat tidak aman diberikan." },
+      { label: "Pantangan Makanan/Minuman", text: "Cantumkan minuman/makanan yang berinteraksi (mis. alkohol, jus grapefruit, susu/kalsium, kafein berlebih) serta anjuran minum sebelum atau sesudah makan." },
+    ],
+    examples: [
+      "Kontraindikasi: Riwayat hipersensitivitas OAINS/aspirin, tukak lambung aktif, atau penggunaan bersamaan antikoagulan (warfarin).",
+      "Pantangan Nutrisi: Hindari alkohol (risiko perdarahan lambung/hepatotoksisitas); konsumsi obat sesudah makan.",
+    ],
+  },
+  keputusan: {
+    title: "Panduan Pengisian Keputusan Klinis & Pengecualian Butir",
+    tone: "amber",
+    summary: "Tentukan tanda bahaya tersembunyi dan keputusan akhir yang diharapkan dari mahasiswa (terapi obat, non-obat, atau rujukan).",
+    points: [
+      { label: "Red Flags", text: "Tuliskan gejala peringatan yang mewajibkan rujukan segera atau penolakan obat tertentu." },
+      { label: "Rekomendasi Final", text: "Uraikan keputusan lengkap yang aman—termasuk penolakan obat berisiko bila ada, alternatif aman beserta dosis maksimal, dan edukasi non-farmakologis." },
+      { label: "Butir Rubrik Tidak Berlaku", text: "Isi hanya jika ada butir default kategori ini yang tidak relevan pada kasus spesifik Anda (klik Panduan Pengecualian untuk detailnya)." },
+    ],
+    examples: [
+      "Red Flags: Lutut bengkak merah terasa panas, memar spontan, gusi berdarah, atau BAB hitam (melena).",
+      "Rekomendasi Final: Tolak ibuprofen karena DDI mayor dengan warfarin. Sarankan kompres dingin/istirahat atau alternatif parasetamol 500 mg (maks 2.000 mg/hari maks 3 hari bila perlu), tegaskan warfarin tidak boleh dihentikan sendiri, dan rujuk ke dokter.",
+    ],
+  },
+  bahaya: {
+    title: "Panduan Pengisian Tanda Bahaya, Penyimpanan & Pengecualian Butir",
+    tone: "amber",
+    summary: "Lengkapi aturan keamanan penggunaan di rumah serta kriteria kapan pasien harus segera kembali ke dokter/IGD.",
+    points: [
+      { label: "Tanda Bahaya (Red Flags)", text: "Tuliskan gejala perburukan klinis atau kegawatdaruratan yang spesifik terhadap penyakit dan obat dalam skenario." },
+      { label: "Penyimpanan & Refill", text: "Sebutkan suhu, perlindungan cahaya/lembap, penyimpanan dari jangkauan anak, serta jadwal kontrol/refill bila relevan." },
+      { label: "Butir Rubrik Tidak Berlaku", text: "Tambahkan butir yang memang tidak relevan pada kasus ini agar tidak membebani penilaian mahasiswa." },
+    ],
+    examples: [
+      "Red Flags: Demam tinggi >39°C menetap setelah 3 hari terapi, sesak napas, nyeri dada, atau gula darah <70 mg/dL.",
+      "Penyimpanan: Simpan di suhu ruang (15–25°C) dalam wadah asli, terlindung dari cahaya dan lembap, jauh dari jangkauan anak-anak.",
+    ],
+  },
+  bud: {
+    title: "Panduan Pengisian BUD & Pembuangan Sisa Obat (Disposal)",
+    summary: "Tetapkan batas masa pakai setelah kemasan dibuka (Beyond Use Date) dan prosedur pemusnahan obat sisa yang aman.",
+    points: [
+      { label: "Beyond Use Date (BUD)", text: "Sesuaikan dengan bentuk sediaan (mis. sirup kering rekonstitusi 7–14 hari, insulin pen aktif 28 hari, tetes mata multi-dose 28 hari, atau mengikuti ED kemasan untuk tablet blister)." },
+      { label: "Pembuangan Sisa Obat", text: "Jelaskan langkah aman: keluarkan dari kemasan, rusak label/identitas, campur dengan bahan tidak menarik (ampas kopi/tanah), lalu buang ke tempat sampah tertutup." },
+    ],
+    examples: [
+      "BUD: Sirup kering amoksisilin setelah direkonstitusi hanya bertahan 7 hari di suhu ruang (atau 14 hari di lemari es sesuai brosur).",
+      "Disposal: Keluarkan sisa obat dari wadah asli, rusak label identitas, campur dengan ampas kopi/tanah dalam plastik tertutup, lalu buang ke tempat sampah.",
+    ],
+  },
+  tl: {
+    title: "Panduan Pengisian Rencana Tindak Lanjut & Monitoring Mandiri",
+    summary: "Berikan acuan evaluasi keberhasilan terapi dan parameter yang perlu dipantau pasien sendiri di rumah.",
+    points: [
+      { label: "Kunjungan Ulang & Rujukan", text: "Tentukan batas waktu perbaikan gejala atau jadwal kontrol rutin ke dokter/puskesmas." },
+      { label: "Pemantauan Mandiri", text: "Sebutkan tanda perbaikan klinis, catatan harian (logbook tensi/gula darah), atau efek samping yang perlu diperhatikan pasien." },
+    ],
+    examples: [
+      "Rencana Tindak Lanjut: Kembali ke dokter bila demam/nyeri tidak membaik dalam 3 hari (atau kontrol rutin tiap bulan membawa buku catatan tensi).",
+      "Pemantauan Mandiri: Catat suhu tubuh / tekanan darah harian serta pantau munculnya efek samping seperti ruam kulit atau pusing.",
+    ],
+  },
+};
+
+function getSectionGuide(jenis: string, sectionId: string): SectionGuideDef | undefined {
+  return SECTION_GUIDES[`${jenis}:${sectionId}`] ?? SECTION_GUIDES[sectionId];
+}
 
 export interface KlinisInteraksiPatch {
   obatLainSuplemen?: string[];
@@ -276,33 +478,55 @@ export function StepKlinis({
   const uid = useId();
   return (
     <div className="space-y-5">
-      {cfg.sections.map((s, i) => (
-        <Block key={s.id} n={i + 1} s={s}>
-          <div className={s.cols === 2 ? "grid gap-4 sm:grid-cols-2" : "space-y-4"}>
-            {s.fields.map((f) => (
-              <Field
-                key={f.key}
-                f={f}
-                id={`${uid}-${f.key}`}
-                value={form.values[f.key] ?? ""}
-                onChange={(v) => onValue(f.key, v)}
-              />
-            ))}
-          </div>
-          {s.chips && (
-            <div className="mt-6 rounded-xl bg-slate-50 p-4 ring-1 ring-inset ring-line">
-              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                <label htmlFor={`${uid}-butir`} className="block text-sm font-bold text-ink">
-                  {s.chips.label}
-                </label>
-                <RubrikHelpPopup />
-              </div>
-              <ChipInput id={`${uid}-butir`} value={form.butir} onChange={onButir} placeholder={s.chips.placeholder} />
-              {s.chips.help && <Help>{s.chips.help}</Help>}
+      {cfg.sections.map((s, i) => {
+        const guide = getSectionGuide(cfg.jenis, s.id);
+        return (
+          <Block key={s.id} n={i + 1} s={s}>
+            <div className={s.cols === 2 ? "grid gap-4 sm:grid-cols-2" : "space-y-4"}>
+              {s.fields.map((f) => (
+                <Field
+                  key={f.key}
+                  f={f}
+                  id={`${uid}-${f.key}`}
+                  value={form.values[f.key] ?? ""}
+                  onChange={(v) => onValue(f.key, v)}
+                />
+              ))}
             </div>
-          )}
-        </Block>
-      ))}
+            {s.chips && (
+              <div className="mt-6 rounded-xl bg-slate-50 p-4 ring-1 ring-inset ring-line">
+                <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                  <label htmlFor={`${uid}-butir`} className="block text-sm font-bold text-ink">
+                    {s.chips.label}
+                  </label>
+                  <RubrikHelpPopup />
+                </div>
+                <ChipInput id={`${uid}-butir`} value={form.butir} onChange={onButir} placeholder={s.chips.placeholder} />
+                {s.chips.help && <Help>{s.chips.help}</Help>}
+              </div>
+            )}
+            {guide && (
+              <CollapsibleGuide title={guide.title} tone={guide.tone} className="mt-4">
+                <p className={guide.tone === "amber" ? "text-amber-900/85" : "text-muted"}>{guide.summary}</p>
+                <ul className={cn("mt-2 space-y-1.5", guide.tone === "amber" ? "text-amber-900/85" : "text-muted")}>
+                  {guide.points.map((pt) => (
+                    <li key={pt.label}>
+                      <b className={guide.tone === "amber" ? "text-amber-950" : "text-ink"}>{pt.label}:</b> {pt.text}
+                    </li>
+                  ))}
+                </ul>
+                <GuideExample tone={guide.tone}>
+                  <ul className="list-disc space-y-1 pl-4 text-ink/85">
+                    {guide.examples.map((ex) => (
+                      <li key={ex}>{ex}</li>
+                    ))}
+                  </ul>
+                </GuideExample>
+              </CollapsibleGuide>
+            )}
+          </Block>
+        );
+      })}
 
       {onInteraksiChange && (
         <KlinisInteraksiSection
@@ -354,7 +578,7 @@ export function KlinisInteraksiSection({
   };
 
   const handleInteraksiChange = (val: string) => {
-    const next = applyInteraksiChange(val, memuatDdi);
+    const next = applyInteraksiChange(val);
     onChange({
       interaksiDitanam: next.interaksiDitanam,
       memuatDdi: next.memuatDdi,
@@ -376,7 +600,7 @@ export function KlinisInteraksiSection({
           )}
         >
           <AlertTriangle size={13} />
-          {memuatDdi ? "Memuat DDI: Aktif (True)" : "Memuat DDI: Tidak Aktif"}
+          {memuatDdi ? "Memuat Interaksi Obat (DDI): Aktif" : "Memuat Interaksi Obat (DDI): Tidak Aktif"}
         </span>
       </div>
 
@@ -392,6 +616,7 @@ export function KlinisInteraksiSection({
               value={obatInput}
               onChange={(e) => setObatInput(e.target.value)}
               onKeyDown={handleKeyDown}
+              onBlur={addObat}
               placeholder="Contoh: Paracetamol sirup, Suplemen zat besi, atau Antasida..."
               className="w-full rounded-lg border border-transparent bg-sky-50 px-4 py-3 text-sm outline-none transition placeholder:text-muted/60 focus:border-navy-800 focus:bg-white focus:ring-4 focus:ring-navy-900/10"
             />
@@ -431,7 +656,7 @@ export function KlinisInteraksiSection({
 
         <div>
           <label htmlFor="interaksi-ditanam" className="mb-2 block text-sm font-semibold">
-            Interaksi Obat yang Ditanam (`interaksi_ditanam`)
+            Interaksi Obat yang Ditanam
           </label>
           <textarea
             id="interaksi-ditanam"
@@ -443,10 +668,33 @@ export function KlinisInteraksiSection({
           />
           <p className="mt-1.5 text-[11px] text-muted">
             {hasInteraksiText
-              ? "Interaksi terdeteksi: status memuat_ddi otomatis disetel menjadi true."
-              : "Jika diisi, memuat_ddi otomatis menjadi true. Jika dikosongkan, memuat_ddi kembali false."}
+              ? "Interaksi terdeteksi: penanda Interaksi Obat (DDI) otomatis aktif untuk kasus ini."
+              : "Jika diisi, penanda Interaksi Obat (DDI) otomatis aktif. Jika dikosongkan, penanda otomatis nonaktif."}
           </p>
         </div>
+
+        <CollapsibleGuide title="Panduan Pengisian Obat Penyerta & Interaksi Obat (DDI)" tone="amber" className="mt-2">
+          <p className="text-amber-900/85">
+            Bagian ini mengatur daftar obat/suplemen lain yang sedang dikonsumsi pasien sekaligus menanamkan skenario interaksi obat (<i>Drug-Drug Interaction</i>) jika diperlukan.
+          </p>
+          <ul className="mt-2 space-y-1.5 text-amber-900/85">
+            <li>
+              <b className="text-amber-950">Obat / Suplemen Penyerta:</b> Masukkan satu per satu obat rutin, suplemen, atau obat herbal yang dikonsumsi pasien (mis. <span className="italic">Warfarin 2 mg</span>, <span className="italic">Antasida</span>, <span className="italic">Suplemen zat besi</span>).
+            </li>
+            <li>
+              <b className="text-amber-950">Interaksi Obat yang Ditanam:</b> Jelaskan pasangan obat, mekanisme/risiko klinisnya, dan manajemen yang benar (mis. tolak kombinasi atau beri jeda minum 2 jam). Mengisi kolom ini otomatis mengaktifkan penanda <b className="text-amber-950">Memuat DDI</b>.
+            </li>
+            <li>
+              <b className="text-amber-950">Jika Tidak Ada DDI:</b> Biarkan kolom interaksi kosong agar sistem tidak mewajibkan skrining DDI pada kasus ini.
+            </li>
+          </ul>
+          <GuideExample tone="amber">
+            <ul className="list-disc space-y-1 pl-4 text-ink/85">
+              <li><b>Obat Penyerta:</b> Warfarin 2 mg (1x1 malam), Vitamin D3 1000 IU.</li>
+              <li><b>Interaksi Ditanam:</b> Ibuprofen (NSAID) + Warfarin → interaksi mayor yang meningkatkan risiko perdarahan saluran cerna dan memanjangkan INR; kombinasinya harus ditolak.</li>
+            </ul>
+          </GuideExample>
+        </CollapsibleGuide>
       </div>
     </section>
   );

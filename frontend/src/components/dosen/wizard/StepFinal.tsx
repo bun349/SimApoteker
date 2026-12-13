@@ -1,13 +1,15 @@
 import { useState } from "react";
 import {
-  Calculator, CheckCircle2, ChevronDown, Lock, MessageSquare, ShieldAlert, ShieldCheck,
-  SlidersHorizontal, TriangleAlert,
+  Calculator, CalendarClock, CheckCircle2, ChevronDown, Loader2, Lock, MessageSquare, ShieldAlert, ShieldCheck,
+  SlidersHorizontal, TriangleAlert, Users,
 } from "lucide-react";
+import type { KelasDropdown } from "@/api/penugasan";
 import { BOBOT, isBlank as rubrikBlank, type RubrikRow } from "@/lib/rubrik";
 import { isBlank as penaltiBlank, type PenaltiRow } from "@/lib/penalti";
-import { MAX_KOM, MIN_KOM, MODES, PRESETS, klinisOf, type ModeRilis, type Step8Form } from "@/lib/finalisasi";
+import { MAX_KOM, MIN_KOM, PRESETS, klinisOf, type Step8Form } from "@/lib/finalisasi";
+import { CollapsibleGuide, GuideExample } from "@/components/dosen/wizard/CollapsibleGuide";
 import { formatShortDate } from "@/lib/utils";
-import { cn } from "@/lib/utils";
+import { cn, parseWibDatetimeLocal } from "@/lib/utils";
 
 const bobotBadge: Record<number, string> = {
   1: "bg-sky-100 text-navy-800",
@@ -16,11 +18,59 @@ const bobotBadge: Record<number, string> = {
 };
 
 const KOMUNIKASI_OTOMATIS = [
-  "Membangun koneksi (salam dan perkenalan identitas)",
-  "Mendengar aktif dan empati",
-  "Teach-back (meminta pasien mengulang penjelasan)",
-  "Penggunaan bahasa awam",
+  "Tool A — Membangun Koneksi (sapaan, identitas, dan rapport awal)",
+  "Tool B — Perspektif Pasien (menggali pemahaman & latar belakang tanpa menghakimi)",
+  "Tool C — Respons Empatik (mengakui dan memvalidasi emosi pasien)",
+  "Tool D — Edukasi Kolaboratif (penjelasan bertahap dan pengecekan pemahaman / teach-back)",
+  "Tool E — Struktur & Bahasa Awam (pertanyaan terarah dan penggunaan istilah yang mudah dipahami)",
 ];
+
+function ClearableIntInput({
+  value,
+  min,
+  max,
+  fallback,
+  onCommit,
+  className,
+}: {
+  value: number;
+  min: number;
+  max: number;
+  fallback: number;
+  onCommit: (next: number) => void;
+  className?: string;
+}) {
+  const [raw, setRaw] = useState<string | null>(null);
+  const display = raw !== null ? raw : String(value);
+
+  return (
+    <input
+      type="text"
+      inputMode="numeric"
+      value={display}
+      onFocus={() => setRaw(String(value))}
+      onChange={(e) => {
+        const cleaned = e.target.value.replace(/[^\d]/g, "").slice(0, 3);
+        setRaw(cleaned);
+        if (cleaned !== "") {
+          const parsed = Number(cleaned);
+          if (Number.isFinite(parsed)) {
+            onCommit(Math.max(min, Math.min(max, Math.round(parsed))));
+          }
+        }
+      }}
+      onBlur={() => {
+        const parsed = raw !== null && raw.trim() !== "" ? Number(raw.trim()) : fallback;
+        const clamped = Number.isFinite(parsed)
+          ? Math.max(min, Math.min(max, Math.round(parsed)))
+          : fallback;
+        onCommit(clamped);
+        setRaw(null);
+      }}
+      className={className}
+    />
+  );
+}
 
 function Card({ icon, title, right, children }: {
   icon: React.ReactNode; title: string; right?: React.ReactNode; children: React.ReactNode;
@@ -51,6 +101,8 @@ interface Props {
   versiLama: string[];            // contoh ["1.0"]; kosong = bukan revisi
   arsipLama: boolean;
   onArsipLama: (v: boolean) => void;
+  kelasList: KelasDropdown[];
+  kelasLoading: boolean;
 }
 
 export function StepFinal(p: Props) {
@@ -62,11 +114,47 @@ export function StepFinal(p: Props) {
   const penalti = p.penalti.filter((r) => !penaltiBlank(r));
   const excludedIds = new Set(p.excluded.flatMap((s) => s.match(/K-\d{2}/g) ?? []));
 
-  const toggleMode = (m: ModeRilis) =>
+  const isPraktikum = form.modes.includes("praktikum");
+  const assignment = form.praktikumAssignment;
+  const willAssignNow =
+    isPraktikum &&
+    assignment.jadwalkanSekarang &&
+    p.kelasList.length > 0 &&
+    assignment.kelasIds.length > 0 &&
+    assignment.deadline.trim().length > 0;
+
+  const togglePraktikum = () =>
     p.onChange((f) => ({
       ...f,
-      modes: f.modes.includes(m) ? f.modes.filter((x) => x !== m) : [...f.modes, m],
+      modes: f.modes.includes("praktikum") ? ["mandiri"] : ["mandiri", "praktikum"],
     }));
+
+  const toggleKelas = (kelasId: string) =>
+    p.onChange((f) => {
+      const exists = f.praktikumAssignment.kelasIds.includes(kelasId);
+      return {
+        ...f,
+        praktikumAssignment: {
+          ...f.praktikumAssignment,
+          kelasIds: exists
+            ? f.praktikumAssignment.kelasIds.filter((id) => id !== kelasId)
+            : [...f.praktikumAssignment.kelasIds, kelasId],
+        },
+      };
+    });
+
+  const toggleAllKelas = () =>
+    p.onChange((f) => {
+      const allIds = p.kelasList.map((k) => k.id);
+      const allSelected = allIds.length > 0 && allIds.every((id) => f.praktikumAssignment.kelasIds.includes(id));
+      return {
+        ...f,
+        praktikumAssignment: {
+          ...f.praktikumAssignment,
+          kelasIds: allSelected ? [] : allIds,
+        },
+      };
+    });
 
   const sample = { kom: 75, klinis: 85 };
   const finalScore = (sample.kom * form.kom) / 100 + (sample.klinis * klinis) / 100;
@@ -161,48 +249,428 @@ export function StepFinal(p: Props) {
           <span>
             <b className="block">Arsipkan Versi Sebelumnya Secara Otomatis</b>
             <span className="mt-0.5 block text-xs text-muted">
-              Saat versi ini terbit, v{p.versiLama.join(", v")} dipindahkan ke Arsip sehingga hanya versi terbaru
-              yang muncul di bank soal. Datanya tetap tersimpan untuk riwayat ujian.
+              Saat versi ini terbit, v{p.versiLama.join(", v")} otomatis masuk Arsip. Data nilai
+              sebelumnya tetap aman.
             </span>
           </span>
         </label>
       )}
+        <CollapsibleGuide title="Panduan Penentuan Bobot Komunikasi & Konten Klinis" className="mt-4">
+          <p className="text-muted">
+            Total bobot selalu terkunci sebesar <b className="text-ink">100%</b>. Sesuaikan proporsinya dengan fokus capaian pembelajaran kasus Anda.
+          </p>
+          <ul className="mt-2 space-y-1.5 text-muted">
+            <li>
+              <b className="text-ink">Porsi Klinis Lebih Besar (70–80%):</b> Cocok untuk kasus kompleks seperti polifarmasi, interaksi obat (DDI), atau instruksi sediaan khusus.
+            </li>
+            <li>
+              <b className="text-ink">Porsi Komunikasi Lebih Besar (30–40%):</b> Cocok untuk kasus dengan tantangan empati tinggi, pasien cemas/skeptis, atau edukasi perubahan gaya hidup.
+            </li>
+          </ul>
+          <GuideExample label="Contoh penerapan yang tepat:">
+            <p className="italic text-ink/85">
+              Untuk kasus swamedikasi nyeri lutut dengan interaksi mayor ibuprofen–warfarin, gunakan rasio <b>Komunikasi 20% : Konten Klinis 80%</b> agar ketepatan deteksi DDI dan keamanan keputusan terapi memiliki bobot dominan.
+            </p>
+          </GuideExample>
+        </CollapsibleGuide>
       </Card>
 
-      {/* 2. Mode rilis */}
-      <Card icon={<CheckCircle2 size={18} />} title="Mode Rilis">
+      {/* 2. Mode rilis & penugasan praktikum */}
+      <Card icon={<CheckCircle2 size={18} />} title="Mode Rilis & Penugasan">
         <p className="mb-4 text-xs text-muted">
-          Pilih bank tempat skenario ini muncul. Bobot di atas hanya berlaku untuk mode praktikum.
+          Semua skenario yang terbit otomatis masuk <b>Katalog Mandiri</b>. Aktifkan opsi di bawah
+          jika ingin langsung menjadikannya <b>Tugas Praktikum</b>.
         </p>
         <div className="space-y-3">
-          {MODES.map((m) => {
-            const on = form.modes.includes(m.key);
-            return (
-              <div
-                key={m.key}
+          {/* Latihan Mandiri — selalu aktif otomatis */}
+          <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-lime-700/30 bg-lime-50/70 p-4">
+            <div className="min-w-0 flex-1 text-sm">
+              <div className="flex flex-wrap items-center gap-2">
+                <p className="font-semibold text-ink">Katalog Latihan Mandiri</p>
+                <span className="inline-flex items-center gap-1 rounded-full bg-lime-100 px-2.5 py-0.5 text-[10px] font-bold text-lime-800">
+                  <Lock size={10} /> Otomatis Aktif
+                </span>
+              </div>
+              <p className="mt-1 text-xs text-muted">
+                Otomatis tersedia untuk latihan mandiri mahasiswa tanpa nilai resmi.
+              </p>
+            </div>
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-lime-700 px-3 py-1 text-[11px] font-semibold text-white">
+              <CheckCircle2 size={12} /> Aktif
+            </span>
+          </div>
+
+          {/* Tugas Praktikum Terjadwal — opsional */}
+          <div
+            className={cn(
+              "rounded-xl border p-4 transition",
+              isPraktikum ? "border-navy-800/35 bg-sky-50/70" : "border-line bg-white",
+            )}
+          >
+            <div className="flex items-center justify-between gap-4">
+              <div className="min-w-0 flex-1 text-sm">
+                <div className="flex flex-wrap items-center gap-2">
+                  <p className="font-semibold text-ink">Jadikan Tugas Praktikum Terjadwal</p>
+                  <span className="rounded-full bg-cream px-2 py-0.5 text-[10px] font-semibold text-muted">
+                    Opsional
+                  </span>
+                </div>
+                <p className="mt-1 text-xs text-muted">
+                  Sesi dinilai resmi oleh sistem dan dapat ditinjau oleh dosen.
+                </p>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={isPraktikum}
+                aria-label="Jadikan Tugas Praktikum Terjadwal"
+                onClick={togglePraktikum}
                 className={cn(
-                  "flex items-center justify-between gap-4 rounded-xl border p-4 transition",
-                  on ? "border-navy-800/30 bg-sky-50" : "border-line",
+                  "relative h-6 w-11 shrink-0 rounded-full transition",
+                  isPraktikum ? "bg-lime-700" : "bg-gray-300",
                 )}
               >
-                <div className="text-sm">
-                  <p className="font-semibold">{m.title}</p>
-                  <p className="mt-0.5 text-xs text-muted">{m.desc}</p>
-                </div>
-                <button
-                  type="button" role="switch" aria-checked={on} aria-label={m.title}
-                  onClick={() => toggleMode(m.key)}
-                  className={cn("relative h-6 w-11 shrink-0 rounded-full transition", on ? "bg-lime-700" : "bg-gray-300")}
-                >
-                  <span className={cn("absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-all", on ? "left-[22px]" : "left-0.5")} />
-                </button>
+                <span
+                  className={cn(
+                    "absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-all",
+                    isPraktikum ? "left-[22px]" : "left-0.5",
+                  )}
+                />
+              </button>
+            </div>
+
+            {isPraktikum && (
+              <div className="mt-4 space-y-4 border-t border-navy-800/15 pt-4">
+                <label className="flex cursor-pointer items-center gap-2.5 text-xs font-semibold text-navy-900">
+                  <input
+                    type="checkbox"
+                    checked={assignment.jadwalkanSekarang}
+                    onChange={(e) =>
+                      p.onChange((f) => ({
+                        ...f,
+                        praktikumAssignment: {
+                          ...f.praktikumAssignment,
+                          jadwalkanSekarang: e.target.checked,
+                        },
+                      }))
+                    }
+                    className="h-4 w-4 rounded accent-navy-900"
+                  />
+                  <span>Langsung tugaskan ke kelas saat skenario diterbitkan</span>
+                </label>
+
+                {assignment.jadwalkanSekarang ? (
+                  p.kelasLoading ? (
+                    <div className="flex items-center gap-2 rounded-xl border border-line bg-white px-4 py-3 text-xs text-muted">
+                      <Loader2 size={14} className="animate-spin text-navy-900" />
+                      Memuat daftar kelas yang Anda ampu...
+                    </div>
+                  ) : p.kelasList.length === 0 ? (
+                    <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-900">
+                      Anda belum memiliki kelas yang diampu saat ini. Skenario tetap dapat diterbitkan sebagai
+                      skenario praktikum dan dijadwalkan nanti melalui menu <b>Penugasan Praktikum</b>.
+                    </div>
+                  ) : (
+                    <div className="space-y-4 rounded-xl border border-line bg-white p-4">
+                      <div>
+                        <div className="flex items-center justify-between gap-2">
+                          <label className="flex items-center gap-1.5 text-xs font-semibold text-ink">
+                            <Users size={13} className="text-navy-800" /> Kelas Tujuan
+                          </label>
+                          {p.kelasList.length > 1 && (
+                            <button
+                              type="button"
+                              onClick={toggleAllKelas}
+                              className="text-[11px] font-semibold text-navy-800 hover:underline"
+                            >
+                              {p.kelasList.every((k) => assignment.kelasIds.includes(k.id))
+                                ? "Batal Pilih Semua"
+                                : "Pilih Semua Kelas"}
+                            </button>
+                          )}
+                        </div>
+                        <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                          {p.kelasList.map((k) => {
+                            const checked = assignment.kelasIds.includes(k.id);
+                            return (
+                              <label
+                                key={k.id}
+                                className={cn(
+                                  "flex cursor-pointer items-center gap-2.5 rounded-xl border px-3.5 py-2.5 text-xs font-medium transition",
+                                  checked
+                                    ? "border-navy-900 bg-sky-50 text-navy-900"
+                                    : "border-line bg-white text-ink hover:bg-cream",
+                                )}
+                              >
+                                <input
+                                  type="checkbox"
+                                  checked={checked}
+                                  onChange={() => toggleKelas(k.id)}
+                                  className="h-4 w-4 rounded accent-navy-900"
+                                />
+                                <span className="truncate">
+                                  {k.nama_kelas}
+                                  {k.kode_kelas ? (
+                                    <span className="ml-1.5 font-mono text-[10px] text-muted">
+                                      ({k.kode_kelas})
+                                    </span>
+                                  ) : null}
+                                </span>
+                              </label>
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      <div>
+                        <label
+                          htmlFor="step8-deadline"
+                          className="flex items-center gap-1.5 text-xs font-semibold text-ink"
+                        >
+                          <CalendarClock size={13} className="text-navy-800" /> Batas Waktu (Deadline) Pengerjaan (WIB)
+                        </label>
+                        <input
+                          id="step8-deadline"
+                          type="datetime-local"
+                          value={assignment.deadline}
+                          onChange={(e) =>
+                            p.onChange((f) => ({
+                              ...f,
+                              praktikumAssignment: {
+                                ...f.praktikumAssignment,
+                                deadline: e.target.value,
+                              },
+                            }))
+                          }
+                          className="mt-1.5 w-full rounded-xl border border-line bg-white px-3.5 py-2.5 text-sm outline-none focus:border-navy-900 sm:max-w-sm"
+                        />
+                        {assignment.deadline &&
+                          Number.isFinite(parseWibDatetimeLocal(assignment.deadline)) &&
+                          parseWibDatetimeLocal(assignment.deadline) <= Date.now() && (
+                            <p className="mt-1.5 text-xs font-medium text-amber-800">
+                              Perhatian: Tenggat yang dipilih sudah lewat dari waktu saat ini.
+                              {assignment.izinkanTerlambat
+                                ? " Mahasiswa tetap dapat mengerjakan dengan status terlambat."
+                                : " Mahasiswa tidak akan bisa memulai sesi kecuali opsi Izinkan Terlambat diaktifkan."}
+                            </p>
+                          )}
+                      </div>
+
+                      <div className="space-y-2.5 border-t border-line pt-3.5">
+                        <p className="text-xs font-semibold text-ink">Kebijakan Setelah Tenggat</p>
+                        <div className="grid gap-2 sm:grid-cols-2">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              p.onChange((f) => ({
+                                ...f,
+                                praktikumAssignment: {
+                                  ...f.praktikumAssignment,
+                                  izinkanTerlambat: false,
+                                },
+                              }))
+                            }
+                            className={cn(
+                              "rounded-xl border px-3 py-2 text-left text-xs transition",
+                              !assignment.izinkanTerlambat
+                                ? "border-navy-900 bg-sky-50 font-semibold text-navy-900"
+                                : "border-line bg-white text-muted hover:bg-cream",
+                            )}
+                          >
+                            <p className="font-semibold text-ink">Blokir Setelah Tenggat</p>
+                            <p className="mt-0.5 text-[11px] font-normal text-muted">
+                              Ditutup otomatis saat tenggat berakhir.
+                            </p>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              p.onChange((f) => ({
+                                ...f,
+                                praktikumAssignment: {
+                                  ...f.praktikumAssignment,
+                                  izinkanTerlambat: true,
+                                },
+                              }))
+                            }
+                            className={cn(
+                              "rounded-xl border px-3 py-2 text-left text-xs transition",
+                              assignment.izinkanTerlambat
+                                ? "border-navy-900 bg-sky-50 font-semibold text-navy-900"
+                                : "border-line bg-white text-muted hover:bg-cream",
+                            )}
+                          >
+                            <p className="font-semibold text-ink">Izinkan Terlambat</p>
+                            <p className="mt-0.5 text-[11px] font-normal text-muted">
+                              Tetap boleh dikerjakan lewat tenggat.
+                            </p>
+                          </button>
+                        </div>
+
+                        {assignment.izinkanTerlambat && (
+                          <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-3">
+                            <label className="block text-[11px] font-semibold text-amber-950">
+                              Pengurangan Nilai Keterlambatan Tenggat (poin)
+                            </label>
+                            <div className="mt-1.5 flex items-center gap-2.5">
+                              <ClearableIntInput
+                                value={assignment.penaltiTerlambat}
+                                min={0}
+                                max={50}
+                                fallback={5}
+                                onCommit={(next) =>
+                                  p.onChange((f) => ({
+                                    ...f,
+                                    praktikumAssignment: {
+                                      ...f.praktikumAssignment,
+                                      penaltiTerlambat: next,
+                                    },
+                                  }))
+                                }
+                                className="w-24 rounded-lg border border-amber-300 bg-white px-3 py-1.5 text-sm font-semibold text-ink outline-none focus:border-navy-900"
+                              />
+                              <span className="text-[11px] text-amber-900">
+                                Default rekomendasi: <b>−5 poin</b> (isi 0 jika tanpa pengurangan).
+                                Dihitung jika mulai melewati tenggat.
+                              </span>
+                            </div>
+                          </div>
+                        )}
+
+                        <div className="rounded-xl border border-line bg-slate-50/70 p-3">
+                          <p className="text-[11px] font-semibold text-ink">
+                            Batas Durasi &amp; Pengurangan Nilai Lebih Waktu
+                          </p>
+                          <p className="mt-0.5 text-[11px] text-muted">
+                            Atur durasi maksimal simulasi (1–60 menit), dokumentasi (1–30 menit),
+                            dan pengurangan nilai jika melebihi batas (0–20 poin).
+                          </p>
+                          <div className="mt-2.5 grid gap-3 sm:grid-cols-2">
+                            <div>
+                              <label className="block text-[11px] font-semibold text-ink">
+                                Maks. Durasi Simulasi (menit)
+                              </label>
+                              <ClearableIntInput
+                                value={assignment.maksDurasiSimulasiMenit}
+                                min={1}
+                                max={60}
+                                fallback={10}
+                                onCommit={(next) =>
+                                  p.onChange((f) => ({
+                                    ...f,
+                                    praktikumAssignment: {
+                                      ...f.praktikumAssignment,
+                                      maksDurasiSimulasiMenit: next,
+                                    },
+                                  }))
+                                }
+                                className="mt-1 w-full rounded-lg border border-line bg-white px-3 py-1.5 text-sm font-semibold text-ink outline-none focus:border-navy-900"
+                              />
+                            </div>
+                            <div>
+                              <label className="block text-[11px] font-semibold text-ink">
+                                Pengurangan Lebih Durasi Simulasi (poin)
+                              </label>
+                              <ClearableIntInput
+                                value={assignment.penaltiOvertimeSimulasi}
+                                min={0}
+                                max={20}
+                                fallback={3}
+                                onCommit={(next) =>
+                                  p.onChange((f) => ({
+                                    ...f,
+                                    praktikumAssignment: {
+                                      ...f.praktikumAssignment,
+                                      penaltiOvertimeSimulasi: next,
+                                    },
+                                  }))
+                                }
+                                className="mt-1 w-full rounded-lg border border-line bg-white px-3 py-1.5 text-sm font-semibold text-ink outline-none focus:border-navy-900"
+                              />
+                            </div>
+                            <div>
+                              <label className="block text-[11px] font-semibold text-ink">
+                                Maks. Durasi Dokumentasi (menit)
+                              </label>
+                              <ClearableIntInput
+                                value={assignment.maksDurasiDokumentasiMenit}
+                                min={1}
+                                max={30}
+                                fallback={3}
+                                onCommit={(next) =>
+                                  p.onChange((f) => ({
+                                    ...f,
+                                    praktikumAssignment: {
+                                      ...f.praktikumAssignment,
+                                      maksDurasiDokumentasiMenit: next,
+                                    },
+                                  }))
+                                }
+                                className="mt-1 w-full rounded-lg border border-line bg-white px-3 py-1.5 text-sm font-semibold text-ink outline-none focus:border-navy-900"
+                              />
+                            </div>
+                            <div>
+                              <label className="block text-[11px] font-semibold text-ink">
+                                Pengurangan Lebih Durasi Dokumentasi (poin)
+                              </label>
+                              <ClearableIntInput
+                                value={assignment.penaltiOvertimeDokumentasi}
+                                min={0}
+                                max={20}
+                                fallback={3}
+                                onCommit={(next) =>
+                                  p.onChange((f) => ({
+                                    ...f,
+                                    praktikumAssignment: {
+                                      ...f.praktikumAssignment,
+                                      penaltiOvertimeDokumentasi: next,
+                                    },
+                                  }))
+                                }
+                                className="mt-1 w-full rounded-lg border border-line bg-white px-3 py-1.5 text-sm font-semibold text-ink outline-none focus:border-navy-900"
+                              />
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+
+                      {(assignment.kelasIds.length === 0 || !assignment.deadline.trim()) && (
+                        <p className="text-xs text-amber-700">
+                          Pilih minimal satu kelas tujuan dan tentukan batas waktu pengerjaan, atau hapus centang
+                          &ldquo;Langsung tugaskan ke kelas&rdquo; jika ingin menjadwalkannya nanti.
+                        </p>
+                      )}
+                    </div>
+                  )
+                ) : (
+                  <p className="rounded-xl border border-line bg-white px-3.5 py-2.5 text-xs text-muted">
+                    Skenario akan diterbitkan dengan mode praktikum aktif dan dapat dijadwalkan ke kelas kapan saja
+                    melalui menu <b>Penugasan Praktikum</b>.
+                  </p>
+                )}
               </div>
-            );
-          })}
+            )}
+          </div>
         </div>
-        {form.modes.length === 0 && (
-          <p className="mt-3 text-xs text-amber-700">Pilih minimal satu mode rilis.</p>
-        )}
+
+        <CollapsibleGuide title="Panduan Mode Rilis & Penjadwalan Tugas Praktikum" className="mt-4">
+          <p className="text-muted">
+            Setiap skenario yang diterbitkan otomatis tersedia di <b className="text-ink">Katalog Latihan Mandiri</b> agar mahasiswa dapat berlatih secara bebas tanpa nilai resmi.
+          </p>
+          <ul className="mt-2 space-y-1.5 text-muted">
+            <li>
+              <b className="text-ink">Tugas Praktikum Terjadwal:</b> Aktifkan bila skenario digunakan untuk penilaian resmi. Anda bisa langsung memilih kelas, tenggat, kebijakan keterlambatan, serta batas durasi simulasi &amp; dokumentasi saat terbit, atau menjadwalkannya nanti lewat menu <b className="text-ink">Penugasan Praktikum</b>.
+            </li>
+            <li>
+              <b className="text-ink">Kebijakan Tenggat &amp; Durasi:</b> Tentukan apakah sesi ditutup otomatis setelah tenggat atau tetap dibuka dengan pengurangan poin, serta atur durasi standar OSCE (default 10 menit simulasi dan 3 menit dokumentasi).
+            </li>
+          </ul>
+          <GuideExample label="Contoh penerapan yang tepat:">
+            <p className="italic text-ink/85">
+              Aktifkan <b>Tugas Praktikum Terjadwal</b>, pilih kelas <b>Farmasi Klinis A</b>, atur tenggat <b>7 hari ke depan pukul 23.59 WIB</b>, kebijakan <b>Izinkan Terlambat (−5 poin)</b>, durasi simulasi <b>10 menit (−3 poin jika overtime)</b>, dan dokumentasi <b>3 menit (−3 poin jika overtime)</b>.
+            </p>
+          </GuideExample>
+        </CollapsibleGuide>
       </Card>
 
       {/* 3. Ringkasan instrumen penilaian */}
@@ -288,7 +756,7 @@ export function StepFinal(p: Props) {
                     <span className="font-mono font-bold">{r.id}</span>
                     <span className="min-w-0 flex-1 truncate">{r.judul || "(belum diisi)"}</span>
                     <span className="whitespace-nowrap font-bold">
-                      {r.gagal ? "Gagal Total" : `-${r.poin} Poin`}
+                      {r.gagal ? "Fatal Klinis (Skor Klinis 0)" : `-${r.poin} Poin`}
                     </span>
                   </li>
                 ))}
@@ -297,17 +765,29 @@ export function StepFinal(p: Props) {
             </div>
           </div>
         )}
+        <div className="px-6 pb-5 sm:px-7">
+          <CollapsibleGuide title="Panduan Memeriksa Ringkasan Instrumen Penilaian AI" className="mt-0">
+            <p className="text-muted">
+              Buka panel ringkasan di atas sebelum menerbitkan skenario untuk memastikan keselarasan antara <b className="text-ink">Penilaian Komunikasi otomatis (Tool A–E)</b>, daftar <b className="text-ink">Butir Klinis</b> (termasuk butir yang dikecualikan), dan daftar <b className="text-ink">Penalti Kesalahan Kritis</b>.
+            </p>
+            <GuideExample label="Contoh hal yang perlu dipastikan:">
+              <p className="italic text-ink/85">
+                Pastikan butir yang sudah Anda kecualikan di Langkah 3 tampil berstatus &ldquo;Tidak berlaku&rdquo;, tidak ada butir rubrik yang bertentangan dengan penalti di Langkah 7, dan seluruh butir kritis sudah memiliki bobot yang sesuai.
+              </p>
+            </GuideExample>
+          </CollapsibleGuide>
+        </div>
       </section>
 
       {/* 4. Pengesahan */}
-      <Card icon={<ShieldCheck size={18} />} title="Pengesahan & Pembekuan Skenario">
+      <Card icon={<ShieldCheck size={18} />} title="Terbitkan Skenario">
         <div className="rounded-xl border border-sky-200 bg-sky-50 p-4 text-sm">
           <p className="font-semibold text-navy-900">
-            Dokumen akan dibekukan (freeze) sebagai rilis resmi v{p.versiTarget}
+            Skenario akan dikunci sebagai versi resmi v{p.versiTarget}
           </p>
           <p className="mt-1 text-xs leading-relaxed text-muted">
-            Setelah diterbitkan, skenario tidak dapat diubah lagi. Revisi substansi lanjutan akan
-            menghasilkan nomor revisi baru.
+            Setelah terbit, skenario tidak bisa diedit lagi. Jika perlu perubahan nanti, buat versi
+            baru dari Detail Kasus.
           </p>
         </div>
 
@@ -338,8 +818,31 @@ export function StepFinal(p: Props) {
           className="mt-5 flex w-full items-center justify-center gap-2 rounded-xl bg-navy-900 py-4 font-serif text-base font-bold text-white shadow-md transition hover:bg-navy-800 disabled:cursor-not-allowed disabled:bg-gray-200 disabled:text-gray-500 disabled:shadow-none"
         >
           <ShieldCheck size={18} className="text-gold-400" />
-          {p.saving ? "Menerbitkan..." : "Finalisasi & Terbitkan Skenario"}
+          {p.saving
+            ? "Menerbitkan..."
+            : willAssignNow
+              ? "Finalisasi, Terbitkan & Tugaskan Praktikum"
+              : "Finalisasi & Terbitkan Skenario"}
         </button>
+
+        <CollapsibleGuide title="Panduan Finalisasi & Penguncian Versi Skenario" tone="amber" className="mt-4">
+          <p className="text-amber-900/85">
+            Tombol terbitkan akan aktif setelah seluruh kelengkapan pada Langkah 1 hingga 8 terpenuhi.
+          </p>
+          <ul className="mt-2 space-y-1.5 text-amber-900/85">
+            <li>
+              <b className="text-amber-950">Versi Terkunci (Beku):</b> Setelah terbit, skenario tidak dapat diubah langsung agar rubrik dan standar nilai konsisten bagi seluruh mahasiswa yang mengerjakan.
+            </li>
+            <li>
+              <b className="text-amber-950">Revisi di Kemudian Hari:</b> Jika nanti diperlukan perbaikan, buka halaman <b className="text-amber-950">Detail Kasus</b> lalu buat versi revisi baru tanpa merusak riwayat nilai versi sebelumnya.
+            </li>
+          </ul>
+          <GuideExample label="Contoh alur versi yang rapi:" tone="amber">
+            <p className="italic text-ink/85">
+              Draf awal <span className="font-mono">v0.1</span> diterbitkan menjadi <span className="font-mono">v1.0</span> (terkunci). Jika semester berikutnya ada penyesuaian pedoman dosis, buat revisi <span className="font-mono">v1.1</span> atau <span className="font-mono">v2.0</span> dan aktifkan arsip otomatis untuk <span className="font-mono">v1.0</span> agar nilai mahasiswa lama tetap aman.
+            </p>
+          </GuideExample>
+        </CollapsibleGuide>
       </Card>
     </div>
   );

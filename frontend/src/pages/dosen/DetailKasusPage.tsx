@@ -7,7 +7,6 @@ import {
   ClipboardCheck,
   FilePlus2,
   Pencil,
-  Play,
   RotateCcw,
   SlidersHorizontal,
   Stethoscope,
@@ -15,9 +14,11 @@ import {
 } from "lucide-react";
 import { buatVersiBaru, fetchDraft } from "@/api/wizard";
 import { useAuthStore } from "@/store/authStore";
+import { useGoBack } from "@/hooks/useGoBack";
 import { useChangeStatus } from "@/hooks/useSkenario";
 import { jenisMeta } from "@/lib/skenario";
-import { MODES } from "@/lib/finalisasi";
+import { MODES, normalizeModes } from "@/lib/finalisasi";
+import { parseFokusKiePoints } from "@/lib/wizard";
 import { cn } from "@/lib/utils";
 import { TabInstrumen, TabKlinis, TabNilai, TabProfil } from "@/components/dosen/detail/DetailTabs";
 
@@ -103,20 +104,28 @@ function Dialog({
   );
 }
 
-const Notice = ({ children }: { children: ReactNode }) => (
-  <div className="mx-auto max-w-xl rounded-2xl border border-line bg-white p-8 text-center text-sm shadow-sm">
-    {children}
-    <p className="mt-4">
-      <Link to="/dosen/kasus" className="font-semibold text-navy-900 underline">
-        Kembali ke Bank Kasus
-      </Link>
-    </p>
-  </div>
-);
+const Notice = ({ children }: { children: ReactNode }) => {
+  const goBack = useGoBack("/dosen/kasus");
+  return (
+    <div className="mx-auto max-w-xl rounded-2xl border border-line bg-white p-8 text-center text-sm shadow-sm">
+      {children}
+      <p className="mt-4">
+        <button
+          type="button"
+          onClick={() => goBack()}
+          className="font-semibold text-navy-900 underline"
+        >
+          Kembali
+        </button>
+      </p>
+    </div>
+  );
+};
 
 export default function DetailKasusPage() {
   const { id } = useParams();
   const navigate = useNavigate();
+  const goBack = useGoBack("/dosen/kasus");
   const qc = useQueryClient();
   const [sp, setSp] = useSearchParams();
   const ownerId = useAuthStore((s) => s.profile?.id);
@@ -163,7 +172,8 @@ export default function DetailKasusPage() {
         ? "bg-gray-200 text-gray-700"
         : "bg-gold-100 text-amber-800";
 
-  const modes = MODES.filter((m) => d.modeRilis.includes(m.key));
+  const effectiveModes = normalizeModes(d.modeRilis);
+  const modes = MODES.filter((m) => effectiveModes.includes(m.key));
   const canRevise = d.status === "rilis";
   const archived = d.status === "arsip";
 
@@ -182,12 +192,16 @@ export default function DetailKasusPage() {
 
   return (
     <div className="mx-auto w-full max-w-[1200px] space-y-5">
-      <Link to="/dosen/kasus" className="inline-flex items-center gap-2 text-sm text-muted hover:text-ink">
-        <ArrowLeft size={15} /> Kembali ke Bank Kasus &amp; Studio
-      </Link>
+      <button
+        type="button"
+        onClick={() => goBack()}
+        className="inline-flex items-center gap-2 text-sm text-muted hover:text-ink"
+      >
+        <ArrowLeft size={15} /> Kembali
+      </button>
 
       {/* Header */}
-      <header className="rounded-2xl border border-line bg-white p-6 shadow-sm">
+      <header data-tour="detail-kasus-header" className="rounded-2xl border border-line bg-white p-6 shadow-sm">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
@@ -201,17 +215,36 @@ export default function DetailKasusPage() {
               <span className={cn("rounded-full px-2.5 py-1 text-[11px] font-semibold", statusCls)}>{statusLabel}</span>
               {modes.map((m) => (
                 <span key={m.key} className="rounded-full border border-line px-2.5 py-1 text-[11px] font-medium">
-                  {m.key === "praktikum" ? "Bank Praktikum" : "Bank Mandiri"}
+                  {m.key === "praktikum" ? "Tugas Praktikum" : "Katalog Mandiri"}
                 </span>
               ))}
             </div>
             <h1 className="mt-3 font-serif text-2xl font-bold leading-snug sm:text-3xl">{d.judul}</h1>
+            {d.instruksiTugas && (
+              <p className="mt-2 text-sm leading-relaxed text-muted">
+                <span className="font-semibold text-ink">Instruksi Tugas (Brief Mahasiswa):</span>{" "}
+                {d.instruksiTugas}
+              </p>
+            )}
+            {(() => {
+              const fokusPoints = parseFokusKiePoints(d.fokusKie);
+              if (fokusPoints.length === 0) return null;
+              return (
+                <div className="mt-2.5 rounded-xl border border-line bg-cream/70 px-4 py-3 text-sm">
+                  <p className="text-xs font-semibold uppercase tracking-wide text-navy-900">
+                    Fokus KIE (Kompetensi Klinis Inti)
+                  </p>
+                  <ul className="mt-1.5 list-disc space-y-1 pl-5 text-xs leading-relaxed text-ink/85">
+                    {fokusPoints.map((pt, i) => (
+                      <li key={i}>{pt}</li>
+                    ))}
+                  </ul>
+                </div>
+              );
+            })()}
           </div>
 
           <div className="flex flex-wrap gap-2">
-            <Link to={`/dosen/kasus/${d.id}/uji`} className={cn(btn, "border border-line bg-white hover:bg-cream")}>
-              <Play size={15} /> Uji Coba Skenario
-            </Link>
             {canRevise && (
               <button
                 type="button"
@@ -255,7 +288,7 @@ export default function DetailKasusPage() {
       </header>
 
       {/* Tab */}
-      <div role="tablist" className="flex gap-1 overflow-x-auto rounded-xl border border-line bg-white p-1 shadow-sm">
+      <div data-tour="detail-kasus-tabs" role="tablist" className="flex gap-1 overflow-x-auto rounded-xl border border-line bg-white p-1 shadow-sm">
         {TABS.map((t) => (
           <button
             key={t.key}
@@ -289,8 +322,8 @@ export default function DetailKasusPage() {
           onConfirm={() => revise.mutate()}
           onClose={() => setDialog(false)}
         >
-          Revisi pada skenario ini akan menghasilkan dokumen draf versi baru (misal v{nextGuess(d.versi)}).
-          Skenario versi lama (v{d.versi}) akan tetap tersimpan untuk riwayat ujian. Lanjutkan?
+          Revisi akan membuat draf versi baru (v{nextGuess(d.versi)}). Versi lama (v{d.versi}) tetap
+          tersimpan untuk riwayat ujian. Lanjutkan?
         </Dialog>
       )}
     </div>

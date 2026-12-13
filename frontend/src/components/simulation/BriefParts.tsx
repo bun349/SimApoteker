@@ -2,20 +2,23 @@ import { ArrowLeft, ArrowRight, Info, Keyboard } from "lucide-react";
 import { Link, useNavigate, useSearchParams } from "react-router";
 import { useMicStore } from "@/store/micStore";
 import { useOnline } from "@/hooks/useOnline";
+import { useGoBack } from "@/hooks/useGoBack";
 import { cn } from "@/lib/utils";
 import type { SessionKind } from "./SwamedikasiBrief";
 
 export function BriefTopBar({ mode, crumb }: { mode: SessionKind; crumb?: string }) {
+  const goBack = useGoBack(mode === "mandiri" ? "/?mode=mandiri" : "/");
   const graded = mode === "praktikum";
   return (
     <div className="flex flex-wrap items-center justify-between gap-3">
       <div className="flex items-center gap-3 text-sm">
-        <Link
-          to="/"
+        <button
+          type="button"
+          onClick={() => goBack()}
           className="inline-flex items-center gap-2 whitespace-nowrap rounded-lg border border-line bg-white px-4 py-2 font-medium hover:bg-cream"
         >
-          <ArrowLeft size={15} /> Kembali ke Dashboard
-        </Link>
+          <ArrowLeft size={15} /> Kembali
+        </button>
         {crumb && (<><span className="text-muted">/</span><span className="font-semibold">{crumb}</span></>)}
       </div>
       {graded ? (
@@ -31,22 +34,14 @@ export function BriefTopBar({ mode, crumb }: { mode: SessionKind; crumb?: string
   );
 }
 
-export function ProtocolCard({ graded }: { graded: boolean }) {
+export function ProtocolCard() {
   return (
     <section className="flex gap-3 rounded-2xl border border-sky-200 bg-sky-50 p-5">
       <Info size={18} className="mt-0.5 shrink-0 text-navy-800" />
       <div className="text-sm">
-        <p className="font-semibold text-navy-800">
-          {graded ? "Ketentuan Protokol Evaluasi:" : "Ketentuan Latihan Mandiri:"}
-        </p>
+        <p className="font-semibold text-navy-800">Aturan Sesi Simulasi:</p>
         <p className="mt-1">
-          {graded ? (
-            <>Dalam mode praktikum, tombol <b>“Selesaikan Sesi”</b> hanya akan aktif setelah penggalian
-            informasi klinis terpenuhi dengan tuntas sesuai ambang rubrik KIE.</>
-          ) : (
-            <>Sesi latihan mandiri tidak dinilai resmi. Anda boleh mengakhiri sesi kapan saja dan mendapat
-            umpan balik formatif dari AI.</>
-          )}
+          Tombol <b>“Selesaikan Sesi”</b> aktif setelah Anda melakukan minimal satu percakapan dengan pasien.
         </p>
       </div>
     </section>
@@ -60,10 +55,10 @@ export function PushToTalkCard() {
         <Keyboard size={18} />
       </span>
       <div className="min-w-0 flex-1 text-sm leading-relaxed">
-        <p className="font-semibold text-navy-900">Mekanisme Suara: Push-to-Talk Aktif</p>
+        <p className="font-semibold text-navy-900">Cara Bicara (Push-to-Talk)</p>
         <p className="mt-1">
-          Gunakan tombol <b>Space</b> atau klik ikon mikrofon untuk berbicara. Tekan sekali untuk merekam,
-          lalu tekan kembali untuk mengirim pesan Anda ke pasien.
+          Tahan tombol <b>Space</b> atau klik ikon mikrofon untuk merekam suara, lalu lepas atau klik
+          lagi untuk mengirim.
         </p>
       </div>
       <kbd className="rounded-lg border border-line bg-white px-3 py-2 font-serif text-xs font-bold shadow-sm">
@@ -101,6 +96,7 @@ export function StartButton({
   return (
     <>
       <button
+        data-tour="brief-start"
         disabled={!canStart}
         onClick={() => navigate(targetUrl)}
         className={cn(

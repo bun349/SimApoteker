@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { Link, useNavigate, useParams, useSearchParams } from "react-router";
+import { useParams, useSearchParams } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   AlertTriangle,
@@ -10,10 +10,13 @@ import {
   FileText,
   Flag,
   History,
+  Info,
   Loader2,
   MessageSquare,
   PencilLine,
   Plus,
+  Printer,
+  RefreshCw,
   RotateCcw,
   Save,
   ShieldAlert,
@@ -25,15 +28,28 @@ import {
 } from "lucide-react";
 import {
   fetchSessionRaporApi,
+  recalculateSessionRaporApi,
   type RaporBundleResponse,
   type StatusRapor,
 } from "@/api/evaluation";
 import { submitDosenReviewApi } from "@/api/antrean";
+import {
+  ScoreBreakdownModal,
+  type ScoreModalTarget,
+} from "@/components/rapor/ScoreBreakdownModal";
 import { TranscriptDrawer } from "@/components/rapor/TranscriptDrawer";
 import { VocalChart } from "@/components/rapor/VocalChart";
 import { DocumentationEvaluationPanel } from "@/components/rapor/DocumentationEvaluationPanel";
 import { formatMmSs } from "@/hooks/useSimulationSession";
+import {
+  formatClinicalStatusLabel,
+  formatPactLevelLabel,
+  formatPactStatusLabel,
+  formatPlainItemReason,
+} from "@/lib/raporFormatters";
 import { useAuthStore } from "@/store/authStore";
+import { useGoBack } from "@/hooks/useGoBack";
+import { parseFokusKiePoints } from "@/lib/wizard";
 import { cn } from "@/lib/utils";
 
 type EvidenceTab = "klinis" | "pact" | "umpanBalik" | "vokal" | "dokumentasi" | "audit";
@@ -49,7 +65,7 @@ const OVERRIDE_TARGET_PRESETS = [
   "Tool B (Perspektif)",
   "Tool C (Empati)",
   "Tool D (Edukasi)",
-  "Tool E (Finesse)",
+  "Tool E (Komunikasi Efektif)",
   "Prosedur Klinis",
   "Penanganan DDI",
   "Kelengkapan Konseling",
@@ -128,20 +144,30 @@ function parseOverrideNotes(raw: Record<string, unknown> | null | undefined): Ov
 export default function DosenRaporReviewPage() {
   const { sessionId: paramSessionId } = useParams();
   const [sp] = useSearchParams();
-  const navigate = useNavigate();
   const qc = useQueryClient();
   const profile = useAuthStore((s) => s.profile);
 
   const sessionId = paramSessionId || sp.get("sesi") || "";
   const fromAntrean = sp.get("from") === "antrean";
   const backPath = fromAntrean ? "/dosen/antrean" : "/dosen/rekap";
-  const backLabel = fromAntrean ? "Antrean & Tinjauan" : "Rekap Kelas & Analitik";
+  const goBack = useGoBack(backPath);
+
+  const requestedTab = sp.get("tab");
+  const initialTab: EvidenceTab =
+    requestedTab === "dokumentasi" ||
+    requestedTab === "pact" ||
+    requestedTab === "umpanBalik" ||
+    requestedTab === "vokal" ||
+    requestedTab === "audit"
+      ? requestedTab
+      : "klinis";
 
   const [bundle, setBundle] = useState<RaporBundleResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [activeTab, setActiveTab] = useState<EvidenceTab>("klinis");
+  const [activeTab, setActiveTab] = useState<EvidenceTab>(initialTab);
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [scoreModalTarget, setScoreModalTarget] = useState<ScoreModalTarget | null>(null);
 
   // Filter ringan untuk rincian di dalam masing-masing aspek
   const [klinisOnlyIssues, setKlinisOnlyIssues] = useState(false);
@@ -163,8 +189,34 @@ export default function DosenRaporReviewPage() {
   const [alasanAuditInput, setAlasanAuditInput] = useState("");
 
   const [saving, setSaving] = useState(false);
+  const [recalculating, setRecalculating] = useState(false);
   const [saveSuccess, setSaveSuccess] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
+
+  // Sinkronkan tab aktif bila parameter ?tab= berubah saat komponen tetap mounted
+  useEffect(() => {
+    setActiveTab(initialTab);
+  }, [initialTab]);
+
+  const handleRecalculateOral = async () => {
+    if (!sessionId || recalculating) return;
+    setRecalculating(true);
+    setSaveError(null);
+    setSaveSuccess(null);
+    try {
+      const updated = await recalculateSessionRaporApi(sessionId);
+      setBundle(updated);
+      hydrateFormFromBundle(updated);
+      void qc.invalidateQueries({ queryKey: ["dosen", "antrean"] });
+      void qc.invalidateQueries({ queryKey: ["dosen", "rekap"] });
+      void qc.invalidateQueries({ queryKey: ["dosen", "dashboard"] });
+      setSaveSuccess("Rapor konseling lisan berhasil dievaluasi ulang.");
+    } catch (err) {
+      setSaveError(err instanceof Error ? err.message : "Gagal mengevaluasi ulang rapor.");
+    } finally {
+      setRecalculating(false);
+    }
+  };
 
   const hydrateFormFromBundle = useCallback((res: RaporBundleResponse) => {
     const r = res.rapor;
@@ -209,8 +261,8 @@ export default function DosenRaporReviewPage() {
 
   const weights = useMemo(() => {
     const meta = (bundle?.rapor.metadata_evaluasi || {}) as Record<string, unknown>;
-    const rawKom = Number(meta.bobot_komunikasi ?? bundle?.scenario.bobot_komunikasi ?? 0.4);
-    const rawKon = Number(meta.bobot_konten ?? bundle?.scenario.bobot_konten ?? 0.6);
+    const rawKom = Number(meta.bobot_komunikasi ?? bundle?.scenario.bobot_komunikasi ?? 0.2);
+    const rawKon = Number(meta.bobot_konten ?? bundle?.scenario.bobot_konten ?? 0.8);
     const wKom = rawKom > 1 ? rawKom / 100 : rawKom;
     const wKon = rawKon > 1 ? rawKon / 100 : rawKon;
     const total = wKom + wKon || 1;
@@ -220,6 +272,13 @@ export default function DosenRaporReviewPage() {
       komPct: Math.round((wKom / total) * 100),
       konPct: Math.round((wKon / total) * 100),
     };
+  }, [bundle]);
+
+  const timePenalties = useMemo(() => {
+    const meta = (bundle?.rapor.metadata_evaluasi || {}) as Record<string, unknown>;
+    const overtime = Math.max(0, Number(meta.penalti_waktu_simulasi ?? 0) || 0);
+    const late = Math.max(0, Number(meta.penalti_keterlambatan_tenggat ?? 0) || 0);
+    return { overtime, late, total: overtime + late };
   }, [bundle]);
 
   useEffect(() => {
@@ -239,10 +298,13 @@ export default function DosenRaporReviewPage() {
       typeof effKon === "number" &&
       Number.isFinite(effKon)
     ) {
-      const calc = Math.max(0, Math.min(100, Math.round(effKom * weights.kom + effKon * weights.kon)));
+      const calc = Math.max(
+        0,
+        Math.min(100, Math.round(effKom * weights.kom + effKon * weights.kon - timePenalties.total)),
+      );
       setFinalInput(String(calc));
     }
-  }, [autoCalcFinal, komInput, konInput, bundle, weights]);
+  }, [autoCalcFinal, komInput, konInput, bundle, weights, timePenalties]);
 
   const handleFocusReviewForm = () => {
     reviewFormRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -329,16 +391,26 @@ export default function DosenRaporReviewPage() {
         : draftNote.trim();
     }
 
+    const sysValRaw =
+      bundle.rapor.nilai_gabungan_sistem_tampil ?? bundle.rapor.nilai_gabungan_sistem_mentah;
+    const sysValRounded = sysValRaw != null ? Math.round(Number(sysValRaw)) : null;
+    const roundedFinal = Math.round(parsedFinal);
+    const hasOverrideChanges =
+      (sysValRounded !== null && roundedFinal !== sysValRounded) ||
+      parsedKom !== null ||
+      parsedKon !== null ||
+      Object.keys(notesMap).length > 0;
+
     setSaving(true);
     try {
       await submitDosenReviewApi({
         sessionId: bundle.session.id,
         idDosen: profile.id,
         namaDosen: profile.nama_lengkap,
-        isOverridden: true,
+        isOverridden: hasOverrideChanges,
         skorKomunikasiDosen: parsedKom,
         skorKontenDosen: parsedKon,
-        nilaiResmiAkhir: Math.round(parsedFinal),
+        nilaiResmiAkhir: roundedFinal,
         catatanOverrideButir: notesMap,
         komentarDosenUntukMahasiswa: komentarInput,
         alasanPerubahan: alasanAuditInput,
@@ -349,9 +421,7 @@ export default function DosenRaporReviewPage() {
 
       setDraftNote("");
       await loadRapor();
-      setSaveSuccess(
-        "Tinjauan dosen berhasil disimpan. Nilai Resmi Akhir & log audit telah diperbarui.",
-      );
+      setSaveSuccess("Tinjauan dosen dan nilai resmi berhasil disimpan.");
     } catch (err) {
       setSaveError(err instanceof Error ? err.message : "Gagal menyimpan tinjauan dosen.");
     } finally {
@@ -386,10 +456,10 @@ export default function DosenRaporReviewPage() {
           </button>
           <button
             type="button"
-            onClick={() => navigate(backPath)}
+            onClick={() => goBack(backPath)}
             className="rounded-xl border border-line bg-white px-4 py-2 text-xs font-semibold text-navy-900 hover:bg-slate-50"
           >
-            Kembali ke {backLabel}
+            Kembali
           </button>
         </div>
       </div>
@@ -438,19 +508,21 @@ export default function DosenRaporReviewPage() {
       E: rapor.skor_tool_e,
     };
     const fallbackName: Record<string, string> = {
-      A: "Membangun Koneksi & Hubungan Awal",
-      B: "Eksplorasi Perspektif Pasien",
-      C: "Respons Empatik & Dukungan",
-      D: "Edukasi Kolaboratif & Bahasa Awam",
-      E: "Komunikasi Efektif & Penstrukturan",
+      A: "Membangun Koneksi",
+      B: "Perspektif Pasien",
+      C: "Respons Empatik",
+      D: "Edukasi Kolaboratif",
+      E: "Komunikasi Efektif",
     };
     const t = pactToolsMap[k];
     const score = t?.skor ?? colScore[k];
+    const numScore = typeof score === "number" ? score : score != null ? Number(score) : null;
     return {
       kode: k,
       nama: t?.nama || fallbackName[k],
-      skor: typeof score === "number" ? score : score != null ? Number(score) : null,
-      alasan: t?.alasan || "Belum ada catatan evaluator.",
+      skor: numScore,
+      labelLevel: formatPactLevelLabel(t?.label_level, numScore),
+      alasan: formatPlainItemReason(t?.alasan) || "Belum ada catatan untuk aspek ini.",
       kutipan: t?.kutipan || "",
       bukti: t?.bukti_giliran || [],
     };
@@ -463,8 +535,8 @@ export default function DosenRaporReviewPage() {
   const auditLogs = rapor.log_audit_sistem || [];
 
   const tabs: Array<{ key: EvidenceTab; label: string; count?: number }> = [
-    { key: "klinis", label: "Konten Klinis & KK", count: kkItems.length || undefined },
-    { key: "pact", label: "PaCT (A–E)" },
+    { key: "klinis", label: "Konten Klinis", count: kkItems.length || undefined },
+    { key: "pact", label: "Komunikasi" },
     { key: "umpanBalik", label: "Umpan Balik" },
     { key: "vokal", label: "Vokal" },
     { key: "dokumentasi", label: "Dokumentasi" },
@@ -479,17 +551,18 @@ export default function DosenRaporReviewPage() {
       <header className="space-y-4 border-b border-line pb-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2 text-xs font-medium text-muted">
-            <Link
-              to={backPath}
+            <button
+              type="button"
+              onClick={() => goBack(backPath)}
               className="inline-flex items-center gap-1 text-navy-900 hover:underline"
             >
-              <ArrowLeft size={13} /> {backLabel}
-            </Link>
+              <ArrowLeft size={13} /> Kembali
+            </button>
             <span>/</span>
             <span className="font-semibold text-olive-600">Detail Rapor &amp; Tinjauan</span>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div data-tour="review-header" className="flex flex-wrap items-center gap-2 print:hidden">
             <button
               type="button"
               onClick={() => setDrawerOpen(true)}
@@ -499,12 +572,34 @@ export default function DosenRaporReviewPage() {
             </button>
             <button
               type="button"
-              disabled={isUnratable}
-              onClick={handleFocusReviewForm}
-              className="inline-flex items-center gap-2 rounded-xl bg-navy-900 px-4 py-2.5 text-xs font-semibold text-white transition hover:bg-navy-800 disabled:cursor-not-allowed disabled:opacity-45"
+              onClick={() => window.print()}
+              className="inline-flex items-center gap-2 rounded-xl border border-line bg-white px-3.5 py-2.5 text-xs font-semibold text-ink transition hover:bg-slate-50"
             >
-              <PencilLine size={14} /> Ubah / Tinjau Nilai
+              <Printer size={14} /> Cetak / Unduh PDF
             </button>
+            <button
+              type="button"
+              disabled={recalculating}
+              onClick={() => void handleRecalculateOral()}
+              className="inline-flex items-center gap-2 rounded-xl border border-line bg-white px-3.5 py-2.5 text-xs font-semibold text-muted transition hover:bg-slate-50 hover:text-ink disabled:opacity-50"
+            >
+              {recalculating ? (
+                <Loader2 size={14} className="animate-spin text-navy-900" />
+              ) : (
+                <RefreshCw size={14} />
+              )}
+              {recalculating ? "Mengevaluasi..." : "Evaluasi Ulang"}
+            </button>
+            {String(session.mode || "praktikum").toLowerCase() === "praktikum" && (
+              <button
+                type="button"
+                disabled={isUnratable}
+                onClick={handleFocusReviewForm}
+                className="inline-flex items-center gap-2 rounded-xl bg-navy-900 px-4 py-2.5 text-xs font-semibold text-white transition hover:bg-navy-800 disabled:cursor-not-allowed disabled:opacity-45"
+              >
+                <PencilLine size={14} /> Ubah / Tinjau Nilai
+              </button>
+            )}
           </div>
         </div>
 
@@ -557,12 +652,23 @@ export default function DosenRaporReviewPage() {
           </div>
         </div>
 
-        {/* Kartu Perbandingan Nilai Sistem vs. Nilai Resmi */}
+        {/* Kartu Perbandingan Nilai Sistem vs. Nilai Resmi (bisa diklik untuk lihat asal perhitungan) */}
         <div className="grid gap-4 md:grid-cols-2">
-          <div className="rounded-2xl border border-line bg-white p-5">
+          <div
+            role="button"
+            tabIndex={0}
+            onClick={() => setScoreModalTarget("gabungan")}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                setScoreModalTarget("gabungan");
+              }
+            }}
+            className="cursor-pointer rounded-2xl border border-line bg-white p-5 transition hover:border-navy-900/35 hover:shadow-sm"
+          >
             <div className="flex items-start justify-between gap-2">
               <div>
-                <p className="text-xs font-semibold text-muted">Nilai Gabungan Sistem (AI)</p>
+                <p className="text-xs font-semibold text-muted">Nilai Gabungan Sistem</p>
                 <div className="mt-1.5 flex items-baseline gap-2">
                   <span className="text-3xl font-bold tabular-nums text-navy-900">
                     {sysFinal ?? "—"}
@@ -570,28 +676,67 @@ export default function DosenRaporReviewPage() {
                   <span className="text-xs text-muted">/ 100</span>
                   {sysFinalRaw != null && (
                     <span className="text-xs tabular-nums text-muted">
-                      (mentah: {Number(sysFinalRaw).toFixed(2)})
+                      ({Number(sysFinalRaw).toFixed(2)})
                     </span>
                   )}
                 </div>
               </div>
-              <span className="rounded-lg bg-slate-100 px-2.5 py-1 text-[11px] font-medium text-muted">
-                Rekam Jejak AI
+              <span className="inline-flex items-center gap-1 text-[11px] font-medium text-muted">
+                <Info size={13} /> Rincian
               </span>
             </div>
-            <div className="mt-3 flex flex-wrap items-center gap-4 border-t border-line pt-3 text-xs text-muted tabular-nums">
-              <span>
-                Komunikasi PaCT ({weights.komPct}%):{" "}
+            {(timePenalties.overtime > 0 || timePenalties.late > 0) && (
+              <div className="mt-2.5 flex flex-wrap gap-1.5">
+                {timePenalties.overtime > 0 && (
+                  <span className="rounded-md bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-900">
+                    Lebih waktu simulasi: −{Math.round(timePenalties.overtime)} poin
+                  </span>
+                )}
+                {timePenalties.late > 0 && (
+                  <span className="rounded-md bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-900">
+                    Terlambat tenggat: −{Math.round(timePenalties.late)} poin
+                  </span>
+                )}
+              </div>
+            )}
+            <div className="mt-3 flex flex-wrap items-center gap-3 border-t border-line pt-3 text-xs text-muted tabular-nums">
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setScoreModalTarget("komunikasi");
+                }}
+                className="rounded-lg px-2 py-1 transition hover:bg-slate-100 hover:text-navy-900"
+              >
+                Komunikasi ({weights.komPct}%):{" "}
                 <b className="text-ink">{rapor.skor_komunikasi_tampil ?? "—"}</b>
-              </span>
-              <span>
+              </button>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setScoreModalTarget("konten");
+                }}
+                className="rounded-lg px-2 py-1 transition hover:bg-slate-100 hover:text-navy-900"
+              >
                 Konten Klinis ({weights.konPct}%):{" "}
                 <b className="text-ink">{rapor.skor_konten_tampil ?? "—"}</b>
-              </span>
+              </button>
             </div>
           </div>
 
-          <div className="rounded-2xl border border-navy-900/20 bg-navy-900 p-5 text-white">
+          <div
+            role="button"
+            tabIndex={0}
+            onClick={() => setScoreModalTarget("akhir")}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                setScoreModalTarget("akhir");
+              }
+            }}
+            className="cursor-pointer rounded-2xl border border-navy-900/20 bg-navy-900 p-5 text-white transition hover:bg-navy-800"
+          >
             <div className="flex items-start justify-between gap-2">
               <div>
                 <p className="text-xs font-medium text-sky-200">Nilai Resmi Akhir</p>
@@ -613,13 +758,8 @@ export default function DosenRaporReviewPage() {
                     )}
                 </div>
               </div>
-              <span
-                className={cn(
-                  "rounded-lg px-2.5 py-1 text-[11px] font-semibold",
-                  rapor.is_overridden ? "bg-gold-400 text-navy-900" : "bg-white/15 text-white",
-                )}
-              >
-                {rapor.is_overridden ? "Override / Diverifikasi Dosen" : "Basis: Sistem"}
+              <span className="inline-flex items-center gap-1 text-[11px] font-medium text-sky-200">
+                <Info size={13} /> Rincian
               </span>
             </div>
 
@@ -632,7 +772,7 @@ export default function DosenRaporReviewPage() {
                   {formatDateTimeWib(rapor.waktu_ditinjau)}
                 </span>
               ) : (
-                <span>Belum ada penyesuaian dosen. Anda dapat mengubah nilai kapan saja.</span>
+                <span>Belum ada penyesuaian dosen. Klik kartu untuk lihat asal nilai.</span>
               )}
             </div>
           </div>
@@ -642,9 +782,9 @@ export default function DosenRaporReviewPage() {
       {/* ================================================================
           GRID UTAMA: BAGIAN B (BUKTI EVALUASI) + BAGIAN C (FORM OVERRIDE)
          ================================================================ */}
-      <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_390px]">
+      <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_390px] print:block">
         {/* BAGIAN B: PANEL BUKTI EVALUASI (TANPA TAB TRANSKRIP) */}
-        <section className="min-w-0 space-y-4">
+        <section data-tour="review-evidence" className="min-w-0 space-y-4">
           <div className="flex flex-wrap gap-1.5 rounded-2xl border border-line bg-white p-1.5">
             {tabs.map((tab) => {
               const active = activeTab === tab.key;
@@ -745,7 +885,9 @@ export default function DosenRaporReviewPage() {
                           </span>
                         </div>
                         {kk.deskripsi && (
-                          <p className="mt-2 leading-relaxed text-muted">{kk.deskripsi}</p>
+                          <p className="mt-2 leading-relaxed text-muted">
+                            {formatPlainItemReason(kk.deskripsi)}
+                          </p>
                         )}
                         {kk.kutipan && (
                           <p className="mt-2 rounded-lg border border-line bg-white px-3 py-2 italic text-ink">
@@ -763,41 +905,54 @@ export default function DosenRaporReviewPage() {
                 )}
               </div>
 
-              {/* 3 Pilar Skor & Penalti */}
+              {/* 3 Pilar Skor & Penalti (bisa diklik untuk rincian perhitungan) */}
               <div className="grid gap-3 sm:grid-cols-3">
                 {[
                   {
+                    key: "prosedur" as const,
                     label: "Prosedur Klinis",
                     score: rapor.skor_prosedur,
                     penalty: rapor.total_penalti_prosedur,
                   },
                   {
+                    key: "ddi" as const,
                     label: "Penanganan DDI",
                     score: rapor.skor_penanganan_ddi,
                     penalty: rapor.total_penalti_ddi,
                   },
                   {
+                    key: "kelengkapan" as const,
                     label: "Kelengkapan Konseling",
                     score: rapor.skor_kelengkapan,
                     penalty: rapor.total_penalti_kelengkapan,
                   },
                 ].map((p) => (
-                  <div key={p.label} className="rounded-2xl border border-line bg-white p-4">
-                    <p className="text-xs font-medium text-muted">{p.label}</p>
+                  <button
+                    key={p.label}
+                    type="button"
+                    onClick={() => setScoreModalTarget(p.key)}
+                    className="rounded-2xl border border-line bg-white p-4 text-left transition hover:border-navy-900/35 hover:shadow-sm"
+                  >
+                    <div className="flex items-center justify-between gap-1">
+                      <p className="text-xs font-medium text-muted">{p.label}</p>
+                      <Info size={12} className="text-muted/70" />
+                    </div>
                     <p className="mt-1 text-2xl font-bold tabular-nums text-navy-900">
                       {p.score != null ? Math.round(Number(p.score)) : "—"}
-                      <span className="ml-1 text-xs font-normal text-muted">/ 100</span>
+                      {p.score != null && (
+                        <span className="ml-1 text-xs font-normal text-muted">/ 100</span>
+                      )}
                     </p>
                     <p className="mt-1.5 text-[11px] tabular-nums text-muted">
                       {Number(p.penalty || 0) > 0 ? (
                         <span className="font-semibold text-red-700">
-                          Penalti aktif: -{Number(p.penalty)} poin
+                          Pengurangan nilai: -{Number(p.penalty)} poin
                         </span>
                       ) : (
-                        "Tanpa penalti"
+                        "Tidak ada pengurangan nilai"
                       )}
                     </p>
-                  </div>
+                  </button>
                 ))}
               </div>
 
@@ -838,7 +993,12 @@ export default function DosenRaporReviewPage() {
                   </p>
                 ) : (
                   <div className="divide-y divide-line">
-                    {visibleClinicalItems.map((item, idx) => (
+                    {visibleClinicalItems.map((item, idx) => {
+                      const plainReason = formatPlainItemReason(item.alasan, {
+                        status: item.status,
+                        kutipanDitolak: item.kutipan_ditolak,
+                      });
+                      return (
                       <div key={`${item.kode}-${idx}`} className="px-5 py-3.5 text-xs">
                         <div className="flex flex-wrap items-start justify-between gap-2">
                           <div className="min-w-0 flex-1">
@@ -847,13 +1007,10 @@ export default function DosenRaporReviewPage() {
                                 {item.kode}
                               </span>
                               <span className="font-semibold text-ink">{item.parameter}</span>
-                              {item.ambigu && (
-                                <span className="rounded bg-gold-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-900">
-                                  Ambigu
-                                </span>
-                              )}
                             </div>
-                            {item.kutipan ? (
+                            {item.kutipan_ditolak ? (
+                              <p className="mt-1.5 text-amber-900">{plainReason}</p>
+                            ) : item.kutipan ? (
                               <p className="mt-1.5 italic text-muted">
                                 &ldquo;{item.kutipan}&rdquo;
                                 {item.kode_giliran && (
@@ -863,7 +1020,7 @@ export default function DosenRaporReviewPage() {
                                 )}
                               </p>
                             ) : (
-                              item.alasan && <p className="mt-1 text-muted">{item.alasan}</p>
+                              plainReason && <p className="mt-1 text-muted">{plainReason}</p>
                             )}
                           </div>
 
@@ -872,26 +1029,22 @@ export default function DosenRaporReviewPage() {
                               "shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-semibold",
                               item.status === "terpenuhi"
                                 ? "bg-olive-100 text-olive-700"
-                                : item.status === "parsial"
+                                : item.status === "parsial" ||
+                                    item.status === "ambigu_kritis" ||
+                                    item.status === "rentang_asr"
                                   ? "bg-gold-100 text-amber-900"
-                                  : item.status === "diabaikan"
+                                  : item.status === "diabaikan" ||
+                                      item.status === "tidak_dapat_dinilai"
                                     ? "bg-slate-100 text-slate-600"
                                     : "bg-red-50 text-red-700",
                             )}
                           >
-                            {item.status === "terpenuhi"
-                              ? "Terpenuhi (1.0)"
-                              : item.status === "parsial"
-                                ? "Parsial (0.5)"
-                                : item.status === "diabaikan"
-                                  ? "Diabaikan"
-                                  : item.status === "ditolak"
-                                    ? "Kutipan Ditolak (0)"
-                                    : "Terlewat (0)"}
+                            {formatClinicalStatusLabel(item.status)}
                           </span>
                         </div>
                       </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 )}
               </div>
@@ -905,7 +1058,7 @@ export default function DosenRaporReviewPage() {
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line pb-4">
                   <div>
                     <h2 className="text-sm font-bold text-navy-900">
-                      Komunikasi Terapeutik PaCT (Tool A–E)
+                      Komunikasi
                     </h2>
                     <p className="mt-0.5 text-xs text-muted">
                       Skor sistem komunikasi: <b>{rapor.skor_komunikasi_tampil ?? "—"}</b> / 100
@@ -927,17 +1080,28 @@ export default function DosenRaporReviewPage() {
 
                 <div className="space-y-3.5">
                   {pactList.map((tool) => (
-                    <div key={tool.kode} className="rounded-xl border border-line bg-cream/50 p-4">
+                    <button
+                      key={tool.kode}
+                      type="button"
+                      onClick={() => setScoreModalTarget(`pact_${tool.kode}`)}
+                      className="block w-full rounded-xl border border-line bg-cream/50 p-4 text-left transition hover:border-navy-900/35 hover:bg-cream/80 hover:shadow-sm"
+                    >
                       <div className="flex items-center justify-between gap-2 text-xs">
                         <span className="font-semibold text-ink">
                           <span className="mr-1.5 font-mono font-bold text-navy-900">
-                            Tool {tool.kode}
+                            Aspek {tool.kode}
                           </span>
                           {tool.nama}
                         </span>
-                        <span className="text-sm font-bold tabular-nums text-navy-900">
-                          {tool.skor !== null ? Math.round(tool.skor) : "—"}
-                        </span>
+                        <div className="flex items-center gap-2">
+                          <span className="text-sm font-bold tabular-nums text-navy-900">
+                            {tool.skor !== null ? Math.round(tool.skor) : "—"}
+                          </span>
+                          <span className="rounded bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-700">
+                            {tool.labelLevel}
+                          </span>
+                          <Info size={13} className="text-muted/75" />
+                        </div>
                       </div>
                       <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-slate-200/80">
                         <div
@@ -956,14 +1120,14 @@ export default function DosenRaporReviewPage() {
                           )}
                         </p>
                       )}
-                    </div>
+                    </button>
                   ))}
                 </div>
 
                 {(rapor.detail_pact?.pelanggaran_jargon || []).length > 0 && (
                   <div className="rounded-xl border border-gold-400/50 bg-gold-100/60 p-4 text-xs">
                     <p className="font-semibold text-amber-900">
-                      Jargon Medis Tanpa Padanan Awam
+                      Jargon Medis Tanpa Padanan Awam (Tool E)
                     </p>
                     <ul className="mt-2 space-y-1 text-amber-950">
                       {rapor.detail_pact.pelanggaran_jargon!.map((j, i) => (
@@ -972,7 +1136,7 @@ export default function DosenRaporReviewPage() {
                           {j.padanan_diharapkan?.length
                             ? ` — padanan awam: ${j.padanan_diharapkan.join(", ")}`
                             : ""}
-                          {j.penalti ? ` (-${j.penalti} poin Tool D)` : ""}
+                          {j.kode_giliran ? ` [${j.kode_giliran}]` : ""}
                         </li>
                       ))}
                     </ul>
@@ -1029,7 +1193,14 @@ export default function DosenRaporReviewPage() {
                                   · Pilar {k.pilar}
                                 </span>
                               </div>
-                              {k.kutipan ? (
+                              {k.kutipan_ditolak ? (
+                                <p className="mt-1.5 text-amber-900">
+                                  {formatPlainItemReason(k.alasan, {
+                                    status: k.status,
+                                    kutipanDitolak: true,
+                                  })}
+                                </p>
+                              ) : k.kutipan ? (
                                 <p className="mt-1.5 italic text-muted">
                                   &ldquo;{k.kutipan}&rdquo;
                                   {k.kode_giliran && (
@@ -1039,7 +1210,11 @@ export default function DosenRaporReviewPage() {
                                   )}
                                 </p>
                               ) : (
-                                k.alasan && <p className="mt-1 text-muted">{k.alasan}</p>
+                                k.alasan && (
+                                  <p className="mt-1 text-muted">
+                                    {formatPlainItemReason(k.alasan, { status: k.status })}
+                                  </p>
+                                )
                               )}
                             </div>
 
@@ -1053,13 +1228,7 @@ export default function DosenRaporReviewPage() {
                                     : "bg-red-50 text-red-700",
                               )}
                             >
-                              {k.status === "terpenuhi"
-                                ? `Terpenuhi (${k.skor_poin}/${k.maks_poin})`
-                                : k.status === "parsial"
-                                  ? `Parsial (${k.skor_poin}/${k.maks_poin})`
-                                  : k.status === "ditolak"
-                                    ? "Ditolak (0)"
-                                    : `Tidak Terpenuhi (${k.skor_poin}/${k.maks_poin})`}
+                              {formatPactStatusLabel(k.status)}
                             </span>
                           </div>
                         </div>
@@ -1092,7 +1261,8 @@ export default function DosenRaporReviewPage() {
                       {fbKuat?.judul || "Yang Sudah Baik"}
                     </h3>
                     <p className="mt-2 text-xs leading-relaxed text-ink">
-                      {fbKuat?.ringkasan || "Sikap komunikasi dasar sudah terjaga dengan baik."}
+                      {formatPlainItemReason(fbKuat?.ringkasan) ||
+                        "Sikap komunikasi dasar sudah terjaga dengan baik."}
                     </p>
                     {fbKuat?.kutipan && (
                       <div className="mt-3 rounded-lg border border-olive-600/20 bg-white p-3 text-xs italic text-ink">
@@ -1121,7 +1291,7 @@ export default function DosenRaporReviewPage() {
                       {fbPerbaikan?.judul || "Perlu Ditingkatkan"}
                     </h3>
                     <p className="mt-2 text-xs leading-relaxed text-ink">
-                      {fbPerbaikan?.ringkasan ||
+                      {formatPlainItemReason(fbPerbaikan?.ringkasan) ||
                         "Perhatikan kelengkapan penggalian riwayat dan verifikasi pemahaman pasien."}
                     </p>
                     {fbPerbaikan?.kutipan && (
@@ -1157,7 +1327,7 @@ export default function DosenRaporReviewPage() {
                             <span className="font-semibold text-navy-900">
                               {idx + 1}. {p.judul}:
                             </span>{" "}
-                            {p.deskripsi}
+                            {formatPlainItemReason(p.deskripsi)}
                           </li>
                         ))
                       ) : (
@@ -1170,6 +1340,24 @@ export default function DosenRaporReviewPage() {
                   </p>
                 </div>
               </div>
+
+              {(() => {
+                const fokusPoints = parseFokusKiePoints(scenario?.fokus_kie);
+                if (fokusPoints.length === 0) return null;
+                return (
+                  <div className="rounded-xl border border-sky-200 bg-sky-50/70 p-4">
+                    <h3 className="flex items-center gap-2 text-xs font-bold text-navy-900">
+                      <Target size={14} className="text-navy-800" />
+                      Fokus KIE Kasus (Kompetensi Klinis Inti)
+                    </h3>
+                    <ul className="mt-2 list-disc space-y-1.5 pl-5 text-xs leading-relaxed text-ink">
+                      {fokusPoints.map((pt, idx) => (
+                        <li key={idx}>{pt}</li>
+                      ))}
+                    </ul>
+                  </div>
+                );
+              })()}
             </div>
           )}
 
@@ -1180,10 +1368,11 @@ export default function DosenRaporReviewPage() {
                 <Volume2 size={16} className="text-navy-900" />
                 <div>
                   <h2 className="text-sm font-bold text-navy-900">
-                    Pengamatan Vokal Praktikan (Formatif · Non-Nilai)
+                    Pengamatan Vokal Praktikan (Catatan Tambahan · Tidak Memengaruhi Nilai)
                   </h2>
                   <p className="text-xs text-muted">
-                    Catatan pendukung prosodi intra-sesi (laju bicara suku kata/detik, nada F₀ Hz, dan energi RMS).
+                    Ringkasan kecepatan bicara, intonasi nada, dan volume suara mahasiswa selama
+                    sesi berlangsung.
                   </p>
                 </div>
               </div>
@@ -1251,9 +1440,10 @@ export default function DosenRaporReviewPage() {
             BAGIAN C: FORM TINJAUAN & OVERRIDE NILAI DOSEN (SELALU BISA DIAKSES)
            ================================================================ */}
         <aside
+          data-tour="review-form"
           ref={reviewFormRef}
           className={cn(
-            "rounded-2xl border bg-white p-5 transition lg:sticky lg:top-20",
+            "rounded-2xl border bg-white p-5 transition lg:sticky lg:top-20 print:hidden",
             formHighlight ? "border-navy-900 ring-2 ring-navy-900/15" : "border-line",
           )}
         >
@@ -1264,10 +1454,10 @@ export default function DosenRaporReviewPage() {
               </p>
               <h2 className="mt-0.5 text-base font-bold text-navy-900">
                 {rapor.status_rapor === "selesai_ditinjau"
-                  ? "Perbarui Nilai & Catatan"
+                  ? "Ubah Nilai & Catatan"
                   : rapor.status_rapor === "otomatis"
-                    ? "Koreksi / Override Rapor Otomatis"
-                    : "Tinjau & Tetapkan Nilai Resmi"}
+                    ? "Ubah Nilai Sistem"
+                    : "Tetapkan Nilai Resmi"}
               </h2>
             </div>
             <button
@@ -1281,7 +1471,15 @@ export default function DosenRaporReviewPage() {
             </button>
           </div>
 
-          {isUnratable ? (
+          {String(session.mode || "praktikum").toLowerCase() !== "praktikum" ? (
+            <div className="mt-4 rounded-xl border border-sky-200 bg-sky-50 p-4 text-xs text-navy-900">
+              <p className="font-semibold">Sesi Latihan Mandiri</p>
+              <p className="mt-1 leading-relaxed text-muted">
+                Peninjauan dan penyesuaian nilai resmi dosen hanya berlaku untuk sesi Praktikum
+                Terjadwal.
+              </p>
+            </div>
+          ) : isUnratable ? (
             <div className="mt-4 rounded-xl border border-red-200 bg-red-50 p-4 text-xs text-red-800">
               <p className="font-semibold">Sesi Tidak Dapat Dinilai</p>
               <p className="mt-1 leading-relaxed">
@@ -1295,8 +1493,8 @@ export default function DosenRaporReviewPage() {
                 <div className="flex items-start gap-2 rounded-xl border border-gold-400/60 bg-gold-100/75 px-3 py-2.5 text-xs text-amber-950">
                   <AlertTriangle size={14} className="mt-0.5 shrink-0 text-amber-700" />
                   <p>
-                    Sesi ini berstatus <b>Tidak Cukup Data</b> (&lt; 5 giliran valid). Anda tetap
-                    diizinkan menetapkan nilai manual jika diperlukan.
+                    Sesi ini berstatus <b>Tidak Cukup Data</b> (percakapan masih terlalu singkat).
+                    Anda tetap bisa mengisi nilai manual jika diperlukan.
                   </p>
                 </div>
               )}
@@ -1392,6 +1590,26 @@ export default function DosenRaporReviewPage() {
                     </p>
                   </div>
                 </div>
+                {timePenalties.total > 0 && (
+                  <div className="mt-2.5 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] text-amber-900">
+                    <p className="font-semibold">
+                      Pengurangan waktu otomatis (total −{Math.round(timePenalties.total)} poin):
+                    </p>
+                    <p className="mt-0.5">
+                      {[
+                        timePenalties.overtime > 0
+                          ? `Lebih durasi simulasi −${Math.round(timePenalties.overtime)} poin`
+                          : null,
+                        timePenalties.late > 0
+                          ? `Terlambat tenggat −${Math.round(timePenalties.late)} poin`
+                          : null,
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}{" "}
+                      (sudah diperhitungkan pada hitung otomatis).
+                    </p>
+                  </div>
+                )}
               </div>
 
               <div className="space-y-2">
@@ -1530,6 +1748,15 @@ export default function DosenRaporReviewPage() {
         pactCriteria={pactCriteria}
         criticalErrors={kkItems}
         studentSpeakerLabel="Mahasiswa"
+      />
+
+      {/* Modal Penjelasan Asal Perhitungan Nilai */}
+      <ScoreBreakdownModal
+        target={scoreModalTarget}
+        onClose={() => setScoreModalTarget(null)}
+        rapor={rapor}
+        reviewer={reviewer}
+        weights={weights}
       />
     </div>
   );

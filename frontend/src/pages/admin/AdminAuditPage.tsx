@@ -5,35 +5,54 @@ import {
   CheckCircle2,
   Database,
   Loader2,
+  Mic,
   RefreshCw,
   ShieldAlert,
   ShieldCheck,
   Sparkles,
+  Volume2,
 } from "lucide-react";
 import { fetchAdminAuditApi } from "@/api/admin";
 import { cn } from "@/lib/utils";
 
 const ACTION_FILTERS = [
   { value: "semua", label: "Semua Aktivitas" },
-  { value: "import_users", label: "Impor Massal" },
-  { value: "create_user", label: "Tambah Pengguna" },
-  { value: "update_user", label: "Edit Pengguna" },
+  { value: "impor_massal", label: "Impor Massal" },
+  { value: "tambah_pengguna", label: "Tambah Pengguna" },
+  { value: "edit_pengguna", label: "Edit Pengguna" },
   { value: "reset_password", label: "Reset Password" },
-  { value: "toggle_status", label: "Status Akun" },
-  { value: "kelas", label: "Kelas & Plotting" },
+  { value: "status_akun", label: "Status Akun" },
+  { value: "kelas_plotting", label: "Kelas & Plotting" },
 ] as const;
 
-const CLASS_ACTIONS = new Set(["create_class", "update_class", "plot_lecturers", "manage_members"]);
+const ACTION_TO_KATEGORI: Record<string, string> = {
+  import_users: "impor_massal",
+  create_user: "tambah_pengguna",
+  update_user: "edit_pengguna",
+  reset_password: "reset_password",
+  toggle_status: "status_akun",
+  create_class: "kelas_plotting",
+  update_class: "kelas_plotting",
+  archive_class: "kelas_plotting",
+  restore_class: "kelas_plotting",
+  delete_class: "kelas_plotting",
+  plot_lecturers: "kelas_plotting",
+  manage_members: "kelas_plotting",
+};
 
 function formatTimestamp(iso: string) {
   try {
-    return new Date(iso).toLocaleString("id-ID", {
+    return `${new Intl.DateTimeFormat("id-ID", {
       day: "2-digit",
       month: "short",
       year: "numeric",
       hour: "2-digit",
       minute: "2-digit",
-    });
+      hour12: false,
+      timeZone: "Asia/Jakarta",
+    })
+      .format(new Date(iso))
+      .replace(/\./g, ":")} WIB`;
   } catch {
     return iso;
   }
@@ -53,10 +72,10 @@ export default function AdminAuditPage() {
 
   const filteredLogs = useMemo(() => {
     if (actionFilter === "semua") return logs;
-    if (actionFilter === "kelas") {
-      return logs.filter((l) => CLASS_ACTIONS.has(l.action));
-    }
-    return logs.filter((l) => l.action === actionFilter);
+    return logs.filter((l) => {
+      const kat = l.kategori || ACTION_TO_KATEGORI[l.action] || l.action;
+      return kat === actionFilter;
+    });
   }, [logs, actionFilter]);
 
   return (
@@ -71,7 +90,7 @@ export default function AdminAuditPage() {
             Log Audit Akses &amp; Status Layanan
           </h1>
           <p className="mt-1 text-sm text-muted">
-            Pantau riwayat perubahan akun, impor massal, serta kesiapan layanan sebelum jadwal praktikum.
+            Lihat riwayat aktivitas admin dan cek status koneksi layanan.
           </p>
         </div>
 
@@ -91,11 +110,13 @@ export default function AdminAuditPage() {
       )}
 
       {/* Status Layanan Sistem */}
-      <section className="grid gap-4 md:grid-cols-3">
+      <section data-tour="admin-health" className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {[
           { item: health?.database, icon: Database },
           { item: health?.auth_admin, icon: ShieldCheck },
           { item: health?.ai_evaluator, icon: Sparkles },
+          { item: health?.speech_stt, icon: Mic },
+          { item: health?.patient_tts, icon: Volume2 },
         ].map(({ item, icon: Icon }, idx) => (
           <div key={item?.label || idx} className="rounded-2xl border border-line bg-white p-5">
             <div className="flex items-start justify-between gap-2">
@@ -113,13 +134,13 @@ export default function AdminAuditPage() {
               )}
             </div>
             <p className="mt-3 text-sm font-bold text-navy-900">{item?.label || "Memeriksa..."}</p>
-            <p className="mt-1 text-xs text-muted">{item?.detail || "Menghubungi backend..."}</p>
+            <p className="mt-1 text-xs text-muted">{item?.detail || "Menghubungi server..."}</p>
           </div>
         ))}
       </section>
 
       {/* Log Aktivitas Admin */}
-      <section className="overflow-hidden rounded-2xl border border-line bg-white">
+      <section data-tour="admin-audit-logs" className="overflow-hidden rounded-2xl border border-line bg-white">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-5 py-4">
           <div className="flex items-center gap-2">
             <Activity size={16} className="text-olive-600" />
@@ -190,7 +211,7 @@ export default function AdminAuditPage() {
                           "inline-flex rounded-full px-2.5 py-0.5 text-[11px] font-semibold capitalize",
                           log.status === "gagal"
                             ? "bg-red-50 text-red-700"
-                            : log.status === "peringatan"
+                            : log.status === "sebagian" || log.status === "peringatan"
                               ? "bg-gold-100 text-amber-900"
                               : "bg-olive-100 text-olive-700",
                         )}

@@ -22,8 +22,8 @@ import {
   type StudentHistoryItem,
   type StudentHistoryResponse,
 } from "@/api/evaluation";
-import { formatMmSs } from "@/hooks/useSimulationSession";
 import { useAuthStore } from "@/store/authStore";
+import { HoverTooltip } from "@/components/ui/HoverTooltip";
 import { cn } from "@/lib/utils";
 
 type ModeFilter = "semua" | "praktikum" | "mandiri";
@@ -57,6 +57,7 @@ function formatWibDateTime(iso?: string | null): string {
 
 function getStatusBadge(item: StudentHistoryItem): {
   label: string;
+  description: string;
   cls: string;
   icon: typeof CheckCircle2;
 } {
@@ -66,30 +67,40 @@ function getStatusBadge(item: StudentHistoryItem): {
     case "perlu_ditinjau_dosen":
       return {
         label: "Perlu Ditinjau Dosen",
+        description:
+          "Sesi ini menunggu pemeriksaan dan validasi nilai akhir oleh dosen penguji (misalnya tugas praktikum atau ada temuan klinis yang perlu ditinjau).",
         cls: "bg-gold-100 text-amber-900 border border-amber-200",
         icon: Flag,
       };
     case "selesai_ditinjau":
       return {
         label: "Selesai Ditinjau",
+        description:
+          "Hasil evaluasi dan nilai akhir pada sesi ini sudah ditinjau serta divalidasi secara resmi oleh dosen penguji.",
         cls: "bg-lime-100 text-lime-800 border border-lime-200",
         icon: CheckCircle2,
       };
     case "tidak_cukup_data":
       return {
         label: "Tidak Cukup Data",
+        description:
+          "Percakapan terlalu singkat atau giliran bicara belum mencukupi sehingga sistem belum dapat melakukan penilaian menyeluruh.",
         cls: "bg-amber-100 text-amber-900 border border-amber-200",
         icon: AlertTriangle,
       };
     case "tidak_dapat_dinilai":
       return {
         label: "Tidak Dapat Dinilai",
+        description:
+          "Sesi tidak dapat dinilai otomatis karena belum memenuhi syarat evaluasi (misalnya tidak ada giliran komunikasi valid atau diakhiri terlalu awal).",
         cls: "bg-red-50 text-red-700 border border-red-200",
         icon: ShieldAlert,
       };
     case "berjalan":
       return {
         label: "Sedang Berjalan",
+        description:
+          "Sesi simulasi belum diselesaikan. Klik tombol Lanjutkan untuk kembali meneruskan konseling.",
         cls: "bg-sky-100 text-navy-800 border border-sky-200",
         icon: Clock,
       };
@@ -98,24 +109,20 @@ function getStatusBadge(item: StudentHistoryItem): {
       if (hasMissedFlag) {
         return {
           label: "Penilaian Terlewat",
+          description:
+            "Sesi dinilai otomatis oleh sistem, namun masih ada poin penting konseling atau komponen evaluasi yang terlewat. Buka rapor untuk melihat rinciannya.",
           cls: "bg-amber-100 text-amber-900 border border-amber-200",
           icon: AlertTriangle,
         };
       }
       return {
         label: "Lengkap",
+        description:
+          "Evaluasi otomatis oleh sistem telah selesai secara lengkap dan rapor hasil konseling sudah siap dilihat.",
         cls: "bg-lime-100 text-lime-800 border border-lime-200",
         icon: CheckCircle2,
       };
   }
-}
-
-function pactDescriptor(score: number | null): string {
-  if (score === null) return "PaCT: Menunggu Evaluasi";
-  if (score >= 90) return "PaCT: Exemplary (Unggul)";
-  if (score >= 75) return "PaCT: Capable (Kompeten)";
-  if (score >= 50) return "PaCT: Adequate (Cukup)";
-  return "PaCT: Needs Improvement";
 }
 
 export default function RiwayatSimulasiPage() {
@@ -221,6 +228,36 @@ export default function RiwayatSimulasiPage() {
     avg_duration_sec: 0,
   };
 
+  const validationStats = useMemo(() => {
+    const completedPracticum = allItems.filter(
+      (it) =>
+        it.mode === "praktikum" &&
+        it.status_evaluasi !== "berjalan" &&
+        it.status_evaluasi !== "tidak_cukup_data" &&
+        it.status_evaluasi !== "tidak_dapat_dinilai",
+    );
+    let validated = 0;
+    let pending = 0;
+    let auto = 0;
+
+    for (const it of completedPracticum) {
+      if (it.status_evaluasi === "selesai_ditinjau" || it.rapor?.is_overridden) {
+        validated += 1;
+      } else if (it.status_evaluasi === "perlu_ditinjau_dosen" || it.perlu_ditinjau_dosen) {
+        pending += 1;
+      } else if (it.status_evaluasi === "selesai_otomatis") {
+        auto += 1;
+      }
+    }
+
+    return {
+      total: completedPracticum.length,
+      validated,
+      pending,
+      auto,
+    };
+  }, [allItems]);
+
   if (loading) {
     return (
       <div className="flex min-h-[55vh] flex-col items-center justify-center text-muted">
@@ -244,8 +281,7 @@ export default function RiwayatSimulasiPage() {
           Riwayat Simulasi KIE
         </h1>
         <p className="mt-1 text-sm text-muted">
-          Daftar seluruh rekaman latihan mandiri dan sesi praktikum terjadwal yang telah Anda
-          selesaikan di laboratorium virtual farmasi.
+          Daftar semua sesi latihan mandiri dan praktikum yang sudah Anda selesaikan.
         </p>
       </header>
 
@@ -262,8 +298,8 @@ export default function RiwayatSimulasiPage() {
         </div>
       )}
 
-      {/* 4 Kartu Ringkasan KPI */}
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      {/* 3 Kartu Ringkasan KPI */}
+      <div data-tour="riwayat-summary" className="grid gap-4 sm:grid-cols-3">
         <div className="flex flex-col justify-between rounded-2xl border border-line bg-white p-5 shadow-sm">
           <div>
             <div className="flex items-start justify-between gap-2">
@@ -306,8 +342,8 @@ export default function RiwayatSimulasiPage() {
           </div>
           <p className="mt-3 text-xs text-muted">
             {summary.avg_official_score !== null
-              ? "Rata-rata skor sesi terevaluasi"
-              : "Belum ada sesi terevaluasi"}
+              ? "Rata-rata nilai sesi Praktikum Terjadwal"
+              : "Belum ada sesi Praktikum yang dinilai"}
           </p>
         </div>
 
@@ -315,54 +351,45 @@ export default function RiwayatSimulasiPage() {
           <div>
             <div className="flex items-start justify-between gap-2">
               <p className="text-[10px] font-bold uppercase tracking-wider text-muted">
-                Deteksi DDI &amp; Alergi
+                Status Validasi Dosen
               </p>
               <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-sky-50 text-navy-800">
                 <ShieldCheck size={15} />
               </span>
             </div>
-            <div className="mt-2 flex items-baseline gap-1.5">
+            <div className="mt-2 flex flex-wrap items-baseline gap-2">
               <span className="font-serif text-3xl font-bold tabular-nums text-navy-900">
-                {summary.avg_ddi_detection !== null ? `${Math.round(summary.avg_ddi_detection)}%` : "—"}
+                {validationStats.validated}
               </span>
-              {summary.avg_ddi_detection !== null && (
-                <span
-                  className={cn(
-                    "text-xs font-medium",
-                    summary.avg_ddi_detection >= 85 ? "text-emerald-700" : "text-amber-700",
-                  )}
-                >
-                  {summary.avg_ddi_detection >= 85 ? "Optimal" : "Perlu Perhatian"}
+              <span className="text-xs text-muted">Tervalidasi</span>
+              {validationStats.pending > 0 && (
+                <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-800">
+                  {validationStats.pending} Menunggu
                 </span>
               )}
             </div>
           </div>
-          <p className="mt-3 text-xs text-muted">Rata-rata deteksi interaksi &amp; alergi</p>
-        </div>
-
-        <div className="flex flex-col justify-between rounded-2xl border border-line bg-white p-5 shadow-sm">
-          <div>
-            <div className="flex items-start justify-between gap-2">
-              <p className="text-[10px] font-bold uppercase tracking-wider text-muted">
-                Rata-rata Durasi Sesi
-              </p>
-              <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-sky-50 text-navy-800">
-                <Clock size={15} />
-              </span>
-            </div>
-            <div className="mt-2 flex items-baseline gap-1.5">
-              <span className="font-serif text-3xl font-bold tabular-nums text-navy-900">
-                {formatMmSs(summary.avg_duration_sec)}
-              </span>
-              <span className="text-xs text-muted">Menit</span>
-            </div>
-          </div>
-          <p className="mt-3 text-xs text-muted">Rentang optimal konseling KIE</p>
+          <p className="mt-3 text-xs text-muted">
+            {validationStats.total === 0 ? (
+              "Belum ada sesi praktikum selesai"
+            ) : (
+              <>
+                <b className="text-ink">{validationStats.validated}</b> Tervalidasi ·{" "}
+                <b className="text-ink">{validationStats.pending}</b> Menunggu
+                {validationStats.auto > 0 && (
+                  <>
+                    {" "}
+                    · <b className="text-ink">{validationStats.auto}</b> Selesai Otomatis
+                  </>
+                )}
+              </>
+            )}
+          </p>
         </div>
       </div>
 
       {/* Pencarian & Filter */}
-      <section className="rounded-2xl border border-line bg-white p-4 shadow-sm space-y-3">
+      <section data-tour="riwayat-filter" className="rounded-2xl border border-line bg-white p-4 shadow-sm space-y-3">
         <div className="relative">
           <Search
             size={15}
@@ -373,7 +400,7 @@ export default function RiwayatSimulasiPage() {
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Cari kode sesi, nama skenario, atau pasien..."
+            placeholder="Cari nama skenario..."
             className="w-full rounded-xl border border-line bg-[#FAFAF8] py-2.5 pl-10 pr-16 text-sm outline-none focus:border-navy-900 focus:bg-white"
           />
           <kbd className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 rounded border border-line bg-white px-2 py-0.5 font-mono text-[10px] text-muted">
@@ -438,17 +465,17 @@ export default function RiwayatSimulasiPage() {
       </section>
 
       {/* Tabel Riwayat Sesi */}
-      <section className="overflow-hidden rounded-2xl border border-line bg-white shadow-sm">
+      <section data-tour="riwayat-list" className="overflow-hidden rounded-2xl border border-line bg-white shadow-sm">
         <div className="overflow-x-auto">
           <table className="w-full text-left text-sm">
             <thead className="border-b border-line bg-[#FAFAF8] text-[10px] font-bold uppercase tracking-wider text-muted">
               <tr>
                 <th className="px-5 py-3.5">Waktu Sesi</th>
-                <th className="px-5 py-3.5">Skenario &amp; Profil Pasien</th>
+                <th className="px-5 py-3.5">Skenario</th>
+                <th className="px-5 py-3.5">Kategori</th>
                 <th className="px-5 py-3.5">Mode Sesi</th>
-                <th className="px-5 py-3.5">Durasi</th>
                 <th className="px-5 py-3.5">Status Evaluasi</th>
-                <th className="px-5 py-3.5">Capaian / Nilai</th>
+                <th className="px-5 py-3.5">Nilai</th>
                 <th className="px-5 py-3.5 text-right">Aksi</th>
               </tr>
             </thead>
@@ -473,31 +500,26 @@ export default function RiwayatSimulasiPage() {
                   const badge = getStatusBadge(item);
                   const BadgeIcon = badge.icon;
                   const isPracticum = item.mode === "praktikum";
-                  const isShortTurns = item.jumlah_giliran_mahasiswa > 0 && item.jumlah_giliran_mahasiswa < 5;
                   const jenisLabel = JENIS_LABEL[item.scenario.jenis] || "KIE";
                   const score =
                     item.rapor?.nilai_resmi_akhir ?? item.rapor?.nilai_gabungan_sistem_tampil ?? null;
-                  const komScore = item.rapor?.skor_komunikasi_tampil ?? null;
 
                   return (
                     <tr key={item.id} className="transition hover:bg-cream/40">
                       <td className="whitespace-nowrap px-5 py-4 text-xs text-muted">
                         <div>{formatWibDateTime(item.waktu_selesai || item.waktu_mulai)}</div>
-                        <div className="mt-0.5 font-mono text-[10px] opacity-75">
-                          {item.kode_sesi}
+                      </td>
+
+                      <td className="min-w-[220px] px-5 py-4">
+                        <div className="font-serif text-sm font-bold leading-snug text-navy-900">
+                          {item.scenario.judul}
                         </div>
                       </td>
 
-                      <td className="min-w-[230px] px-5 py-4">
-                        <div className="font-serif text-sm font-bold leading-snug text-navy-900">
-                          {jenisLabel}: {item.scenario.judul}
-                        </div>
-                        <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-                          <span className="rounded bg-sky-50 px-2 py-0.5 text-[11px] font-medium text-navy-800">
-                            {item.scenario.nama_pasien}
-                            {item.scenario.patient_meta ? ` (${item.scenario.patient_meta})` : ""}
-                          </span>
-                        </div>
+                      <td className="whitespace-nowrap px-5 py-4">
+                        <span className="rounded bg-sky-50 px-2.5 py-1 text-[11px] font-medium text-navy-800">
+                          {jenisLabel}
+                        </span>
                       </td>
 
                       <td className="whitespace-nowrap px-5 py-4">
@@ -520,67 +542,35 @@ export default function RiwayatSimulasiPage() {
                       </td>
 
                       <td className="whitespace-nowrap px-5 py-4">
-                        <div
-                          className={cn(
-                            "font-mono text-xs font-bold",
-                            isShortTurns ? "text-amber-700" : "text-ink",
-                          )}
-                        >
-                          {formatMmSs(item.durasi_aktif_detik)}
-                        </div>
-                        <div className="text-[11px] text-muted">
-                          {item.jumlah_giliran_mahasiswa} Giliran Bicara
-                        </div>
-                      </td>
-
-                      <td className="whitespace-nowrap px-5 py-4">
-                        <span
-                          className={cn(
-                            "inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-semibold",
-                            badge.cls,
-                          )}
-                        >
-                          <BadgeIcon size={12} /> {badge.label}
-                        </span>
-                      </td>
-
-                      <td className="whitespace-nowrap px-5 py-4">
-                        {item.status_evaluasi === "berjalan" ? (
-                          <span className="text-xs text-muted">Sesi belum selesai</span>
-                        ) : item.status_evaluasi === "tidak_cukup_data" ||
-                          item.status_evaluasi === "tidak_dapat_dinilai" ? (
-                          <span className="text-xs font-medium text-amber-800">
-                            PaCT: Incomplete
-                          </span>
-                        ) : isPracticum ? (
-                          score !== null ? (
-                            <div className="flex items-baseline gap-1.5">
-                              <span className="font-serif text-base font-bold text-navy-900">
-                                {item.rapor?.is_overridden ? score.toFixed(1) : score}
-                              </span>
-                              <span className="text-[11px] text-muted">
-                                {item.rapor?.is_overridden ? "Resmi" : "(Sistem)"}
-                              </span>
-                            </div>
-                          ) : (
-                            <span className="text-xs text-muted">Siap Dievaluasi</span>
-                          )
-                        ) : (
-                          <div>
-                            <div className="text-xs font-semibold text-navy-900">
-                              {pactDescriptor(komScore)}
-                            </div>
-                            {score !== null && (
-                              <div className="text-[11px] text-muted">Skor Sistem: {score}/100</div>
+                        <HoverTooltip title={badge.label} content={badge.description}>
+                          <span
+                            className={cn(
+                              "inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-semibold",
+                              badge.cls,
                             )}
-                          </div>
+                          >
+                            <BadgeIcon size={12} /> {badge.label}
+                          </span>
+                        </HoverTooltip>
+                      </td>
+
+                      <td className="whitespace-nowrap px-5 py-4 tabular-nums">
+                        {item.status_evaluasi === "berjalan" ||
+                        item.status_evaluasi === "tidak_cukup_data" ||
+                        item.status_evaluasi === "tidak_dapat_dinilai" ||
+                        score === null ? (
+                          <span className="text-sm text-muted">—</span>
+                        ) : (
+                          <span className="font-serif text-base font-bold text-navy-900">
+                            {Number.isInteger(score) ? score : Number(score.toFixed(1))}
+                          </span>
                         )}
                       </td>
 
                       <td className="whitespace-nowrap px-5 py-4 text-right">
                         {item.status_evaluasi === "berjalan" ? (
                           <Link
-                            to={`/simulasi/${item.id_skenario}/sesi?mode=${item.mode}`}
+                            to={`/simulasi/${item.id_skenario}?mode=${item.mode}`}
                             className="inline-flex items-center gap-1.5 rounded-xl bg-navy-900 px-3.5 py-2 text-xs font-bold text-white transition hover:bg-navy-800"
                           >
                             <Play size={12} /> Lanjutkan

@@ -216,7 +216,9 @@ def susun_pengamatan_vokal_sesi(
             )
             continue
 
+        turn_idx = len(hasil_giliran)
         item_valid = {
+            "turn_idx": turn_idx,
             "kode_giliran": kode,
             "rentang_waktu": waktu,
             "kutipan": kutipan,
@@ -267,13 +269,13 @@ def susun_pengamatan_vokal_sesi(
     avg_pitch = float(np.mean(pitches)) if pitches else None
     avg_energy = float(np.mean(energies)) if energies else None
 
-    valid_map = {x["kode_giliran"]: x for x in valid_items}
+    valid_map = {x["turn_idx"]: x for x in valid_items}
     ringkasan_kalimat: list[tuple[float, str]] = []
 
-    for g in hasil_giliran:
+    for turn_idx, g in enumerate(hasil_giliran):
         if g.status_data != "valid":
             continue
-        src = valid_map[g.kode_giliran]
+        src = valid_map[turn_idx]
         rasio_rate = round(src["rate_sps"] / avg_rate, 2) if avg_rate > 0 else None
         rasio_pitch = (
             round(src["pitch"] / avg_pitch, 2)

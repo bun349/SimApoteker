@@ -1,6 +1,7 @@
-import { AlertTriangle, ArrowRight, CheckCircle2, Flag } from "lucide-react";
+import { AlertTriangle, ArrowRight, CheckCircle2, Flag, ShieldAlert } from "lucide-react";
 import { Link } from "react-router";
 import type { EvaluationStatus, SimulationHistory } from "@/types/simulation";
+import { HoverTooltip } from "@/components/ui/HoverTooltip";
 import { cn, formatDate, scoreTone } from "@/lib/utils";
 
 const categoryChip: Record<string, string> = {
@@ -9,21 +10,44 @@ const categoryChip: Record<string, string> = {
   "RESEP KRONIS": "bg-indigo-50 text-indigo-800",
 };
 
-const statusMeta: Record<EvaluationStatus, { label: string; cls: string; icon: typeof Flag }> = {
+const statusMeta: Record<
+  EvaluationStatus,
+  { label: string; description: string; cls: string; icon: typeof Flag }
+> = {
   pending_review: {
     label: "Perlu Ditinjau Dosen",
+    description:
+      "Sesi ini menunggu peninjauan dan validasi nilai akhir dari dosen penguji.",
     cls: "bg-amber-50 text-amber-800 border border-amber-200",
     icon: Flag,
   },
   reviewed: {
     label: "Selesai",
+    description:
+      "Evaluasi sesi sudah selesai dinilai dan rapor hasil konseling sudah tersedia.",
     cls: "bg-emerald-50 text-emerald-800 border border-emerald-200",
     icon: CheckCircle2,
   },
   graded: {
     label: "Perlu Perhatian",
+    description:
+      "Terdapat catatan atau poin penting pada sesi ini yang perlu diperhatikan. Buka rapor untuk melihat detailnya.",
     cls: "bg-slate-100 text-slate-700 border border-slate-200",
     icon: AlertTriangle,
+  },
+  insufficient_data: {
+    label: "Tidak Cukup Data",
+    description:
+      "Percakapan terlalu singkat atau giliran bicara belum mencukupi sehingga sistem belum dapat melakukan penilaian menyeluruh.",
+    cls: "bg-amber-100 text-amber-900 border border-amber-200",
+    icon: AlertTriangle,
+  },
+  ungradable: {
+    label: "Tidak Dapat Dinilai",
+    description:
+      "Sesi tidak dapat dinilai otomatis karena belum memiliki giliran komunikasi valid.",
+    cls: "bg-red-50 text-red-700 border border-red-200",
+    icon: ShieldAlert,
   },
 };
 
@@ -54,7 +78,8 @@ export function HistoryTable({ rows, total }: { rows: SimulationHistory[]; total
           <table className="w-full text-left text-sm">
             <thead className="border-b border-line bg-slate-50 text-xs font-medium text-muted">
               <tr>
-                <th className="px-6 py-3">Skenario &amp; Pasien</th>
+                <th className="px-6 py-3">Skenario</th>
+                <th className="px-6 py-3">Kategori</th>
                 <th className="px-6 py-3">Mode</th>
                 <th className="px-6 py-3">Tanggal</th>
                 <th className="px-6 py-3">Status</th>
@@ -67,19 +92,18 @@ export function HistoryTable({ rows, total }: { rows: SimulationHistory[]; total
                 const s = statusMeta[r.status];
                 return (
                   <tr key={r.id} className="transition hover:bg-slate-50/70">
-                    <td className="min-w-56 px-6 py-4">
+                    <td className="min-w-52 px-6 py-4">
                       <div className="font-medium text-ink">{r.title}</div>
-                      <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted">
-                        <span>{r.patient}</span>
-                        <span
-                          className={cn(
-                            "rounded px-1.5 py-0.5 text-[11px] font-medium",
-                            categoryChip[r.category] || "bg-slate-100 text-slate-700",
-                          )}
-                        >
-                          {r.category}
-                        </span>
-                      </div>
+                    </td>
+                    <td className="whitespace-nowrap px-6 py-4">
+                      <span
+                        className={cn(
+                          "rounded px-2 py-0.5 text-[11px] font-medium",
+                          categoryChip[r.category] || "bg-slate-100 text-slate-700",
+                        )}
+                      >
+                        {r.category}
+                      </span>
                     </td>
                     <td className="whitespace-nowrap px-6 py-4">
                       <span
@@ -97,20 +121,27 @@ export function HistoryTable({ rows, total }: { rows: SimulationHistory[]; total
                       {formatDate(r.takenAt)}
                     </td>
                     <td className="whitespace-nowrap px-6 py-4">
-                      <span
-                        className={cn(
-                          "inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium",
-                          s.cls,
-                        )}
-                      >
-                        <s.icon size={12} /> {s.label}
-                      </span>
+                      <HoverTooltip title={s.label} content={s.description}>
+                        <span
+                          className={cn(
+                            "inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium",
+                            s.cls,
+                          )}
+                        >
+                          <s.icon size={12} /> {s.label}
+                        </span>
+                      </HoverTooltip>
                     </td>
                     <td className="whitespace-nowrap px-6 py-4 tabular-nums">
-                      <span className={cn("text-base font-semibold", scoreTone(r.score))}>
-                        {r.score > 0 ? r.score : "—"}
+                      <span
+                        className={cn(
+                          "text-base font-semibold",
+                          r.score != null ? scoreTone(r.score) : "text-muted",
+                        )}
+                      >
+                        {r.score != null ? r.score : "—"}
                       </span>
-                      {r.score > 0 && <span className="ml-0.5 text-xs text-muted">/100</span>}
+                      {r.score != null && <span className="ml-0.5 text-xs text-muted">/100</span>}
                     </td>
                     <td className="whitespace-nowrap px-6 py-4 text-right">
                       <Link

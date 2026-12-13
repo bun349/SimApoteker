@@ -46,9 +46,12 @@ export function useMicMeter() {
       let peakMax = 0;
 
       const finish = () => {
+        stopRef.current = null;
         cancelAnimationFrame(raf);
         stream.getTracks().forEach((t) => t.stop());
-        void ctx.close();
+        if (ctx.state !== "closed") {
+          void ctx.close().catch(() => {});
+        }
         setRunning(false);
         setBars(flat());
         setLevel(0);

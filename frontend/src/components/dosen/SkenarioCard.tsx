@@ -111,18 +111,24 @@ export function SkenarioCard({ s, author, busy, onArchive, onRestore, onDelete }
                 </button>
               )}
               
-              <hr className="my-1 border-line" />
-              
-              <button
-                onClick={() => {
-                  setOpen(false);
-                  const yakin = window.confirm(`Apakah Anda yakin ingin menghapus skenario "${s.judul}" secara permanen?`);
-                  if (yakin) onDelete();
-                }}
-                className="flex w-full items-center gap-2 px-3 py-2 text-left font-medium text-red-600 hover:bg-red-50"
-              >
-                <Trash2 size={14} /> Hapus Skenario
-              </button>
+              {!s.beku && (
+                <>
+                  <hr className="my-1 border-line" />
+
+                  <button
+                    onClick={() => {
+                      setOpen(false);
+                      const yakin = window.confirm(
+                        `Apakah Anda yakin ingin menghapus skenario "${s.judul}" secara permanen?`,
+                      );
+                      if (yakin) onDelete();
+                    }}
+                    className="flex w-full items-center gap-2 px-3 py-2 text-left font-medium text-red-600 hover:bg-red-50"
+                  >
+                    <Trash2 size={14} /> Hapus Skenario
+                  </button>
+                </>
+              )}
             </div>
           )}
         </div>

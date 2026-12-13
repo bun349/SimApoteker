@@ -1,3 +1,4 @@
+import re
 from typing import Any
 from app.models.evaluation_schema import (
     ALASAN_AMBIGU_LEBIH_25_PERSEN,
@@ -10,6 +11,7 @@ from app.models.evaluation_schema import (
     PENANDA_PENILAIAN_TERLEWAT,
     PENANDA_PERIKSA_AUDIO,
     PENANDA_SESI_PENDEK,
+    PENANDA_SESI_SINGKAT,
     SessionTriageResult,
     TriggerTraceItem,
 )
@@ -75,48 +77,63 @@ def update_trigger_traces_from_transcript(
     Memetakan kemunculan pemicu dari transkrip_dialog dan menandai jendela respons
     mahasiswa (giliran langsung + 2 giliran mahasiswa sesudahnya sesuai rubrik).
     """
+    from app.services.evaluation.pact_rubric import is_backchannel_turn
+
     student_turns = [
-        r for r in transcript_rows if str(r.get("pembicara")).lower() == "mahasiswa"
+        r for r in transcript_rows
+        if str(r.get("pembicara")).lower() == "mahasiswa"
+        and r.get("status_asr_valid", True) is not False
+        and not is_backchannel_turn(str(r.get("teks") or ""))
     ]
     patient_turns = [
         r for r in transcript_rows if str(r.get("pembicara")).lower() == "pasien"
     ]
 
-    trace_map = {t.kode: t.model_copy(deep=True) for t in traces}
+    trace_map = {t.kode.strip().upper(): t.model_copy(deep=True) for t in traces}
 
     for p_row in patient_turns:
-        pemicu_kode = (p_row.get("pemicu_terkait") or "").strip()
-        if not pemicu_kode or pemicu_kode not in trace_map:
+        raw_pemicu = str(p_row.get("pemicu_terkait") or "").strip()
+        if not raw_pemicu:
             continue
 
-        tr = trace_map[pemicu_kode]
+        codes = [
+            part.strip().upper()
+            for part in re.split(r"[,;]+", raw_pemicu)
+            if part.strip()
+        ]
+        matched_codes = [c for c in codes if c in trace_map]
+        if not matched_codes:
+            continue
+
         p_urutan = int(p_row.get("urutan_global") or 0)
-
-        tr.sudah_dimunculkan = True
-        tr.giliran_pasien_muncul = p_urutan
-        tr.kode_giliran_pasien = p_row.get("kode_giliran")
-        tr.kutipan_pasien = p_row.get("teks")
-
         following_student = [
             s for s in student_turns if int(s.get("urutan_global") or 0) > p_urutan
         ][:3]
 
-        if following_student:
-            tr.sudah_direspons = True
-            tr.giliran_mahasiswa_respons = [
-                int(s.get("nomor_giliran_pembicara") or 0) for s in following_student
-            ]
-            tr.kode_giliran_mahasiswa = [
-                str(s.get("kode_giliran") or "") for s in following_student if s.get("kode_giliran")
-            ]
-            tr.kutipan_mahasiswa = [
-                str(s.get("teks") or "") for s in following_student if s.get("teks")
-            ]
-            tr.status_pemicu = "tergali_dan_direspons"
-        else:
-            tr.status_pemicu = "muncul_belum_direspons"
+        for pemicu_kode in matched_codes:
+            tr = trace_map[pemicu_kode]
+            tr.sudah_dimunculkan = True
+            tr.giliran_pasien_muncul = p_urutan
+            tr.kode_giliran_pasien = p_row.get("kode_giliran")
+            tr.kutipan_pasien = p_row.get("teks")
+
+            if following_student:
+                tr.sudah_direspons = True
+                tr.giliran_mahasiswa_respons = [
+                    int(s.get("nomor_giliran_pembicara") or 0) for s in following_student
+                ]
+                tr.kode_giliran_mahasiswa = [
+                    str(s.get("kode_giliran") or "") for s in following_student if s.get("kode_giliran")
+                ]
+                tr.kutipan_mahasiswa = [
+                    str(s.get("teks") or "") for s in following_student if s.get("teks")
+                ]
+                tr.status_pemicu = "tergali_dan_direspons"
+            else:
+                tr.status_pemicu = "muncul_belum_direspons"
 
     # Fallback pencocokan berbasis kata kunci bila kolom pemicu_terkait pada transkrip kosong
+    # Hanya memindai giliran PASIEN agar ucapan mahasiswa tidak salah dianggap pemicu pasien (IK/CUE/PRB).
     import re as _re
 
     def _kw(text: str) -> set[str]:
@@ -134,7 +151,7 @@ def update_trigger_traces_from_transcript(
             continue
         needed = 1 if len(target_kw) <= 2 else max(2, (len(target_kw) + 1) // 2)
 
-        for row in transcript_rows:
+        for row in patient_turns:
             row_text = str(row.get("teks") or "")
             if len(target_kw & _kw(row_text)) >= needed:
                 row_urutan = int(row.get("urutan_global") or 0)
@@ -142,31 +159,23 @@ def update_trigger_traces_from_transcript(
                 tr.giliran_pasien_muncul = row_urutan
                 tr.kode_giliran_pasien = row.get("kode_giliran")
                 tr.kutipan_pasien = row_text
-                if str(row.get("pembicara") or "").lower() == "mahasiswa":
+                following = [
+                    s for s in student_turns if int(s.get("urutan_global") or 0) > row_urutan
+                ][:3]
+                if following:
                     tr.sudah_direspons = True
-                    tr.giliran_mahasiswa_respons = [int(row.get("nomor_giliran_pembicara") or 0)]
-                    if row.get("kode_giliran"):
-                        tr.kode_giliran_mahasiswa = [str(row.get("kode_giliran"))]
-                    tr.kutipan_mahasiswa = [row_text]
+                    tr.giliran_mahasiswa_respons = [
+                        int(s.get("nomor_giliran_pembicara") or 0) for s in following
+                    ]
+                    tr.kode_giliran_mahasiswa = [
+                        str(s.get("kode_giliran") or "") for s in following if s.get("kode_giliran")
+                    ]
+                    tr.kutipan_mahasiswa = [
+                        str(s.get("teks") or "") for s in following if s.get("teks")
+                    ]
                     tr.status_pemicu = "tergali_dan_direspons"
                 else:
-                    following = [
-                        s for s in student_turns if int(s.get("urutan_global") or 0) > row_urutan
-                    ][:3]
-                    if following:
-                        tr.sudah_direspons = True
-                        tr.giliran_mahasiswa_respons = [
-                            int(s.get("nomor_giliran_pembicara") or 0) for s in following
-                        ]
-                        tr.kode_giliran_mahasiswa = [
-                            str(s.get("kode_giliran") or "") for s in following if s.get("kode_giliran")
-                        ]
-                        tr.kutipan_mahasiswa = [
-                            str(s.get("teks") or "") for s in following if s.get("teks")
-                        ]
-                        tr.status_pemicu = "tergali_dan_direspons"
-                    else:
-                        tr.status_pemicu = "muncul_belum_direspons"
+                    tr.status_pemicu = "muncul_belum_direspons"
                 break
 
     return list(trace_map.values())
@@ -178,6 +187,9 @@ def evaluate_session_triage(
     jumlah_giliran_valid: int,
     persentase_aspek_dapat_dinilai: float,
     traces: list[TriggerTraceItem],
+    total_kata_valid: int | None = None,
+    min_valid_turns: int = 5,
+    min_total_words: int = 80,
     ada_kesalahan_kritis: bool = False,
     ada_koreksi_kesalahan_kritis: bool = False,
     ada_butir_kritis_ambigu: bool = False,
@@ -190,7 +202,7 @@ def evaluate_session_triage(
 ) -> SessionTriageResult:
     """
     Menentukan status_evaluasi, perlu_ditinjau_dosen, alasan_tinjau_dosen,
-    dan penanda_khusus secara deterministik berdasarkan Pedoman Penilaian VIKIE.
+    dan penanda_khusus secara deterministik berdasarkan Pedoman Penilaian VIKIE Adaptif.
     """
     penanda: list[str] = []
     alasan_tinjau: list[str] = []
@@ -207,9 +219,7 @@ def evaluate_session_triage(
         penanda.append(PENANDA_DATA_TERBATAS)
 
     # Seluruh sesi tidak dapat dinilai sama sekali (gagal total / tidak ada giliran valid)
-    if gagal_total_tanpa_data_layak or (
-        jumlah_giliran_valid <= 0 and persentase_aspek_dapat_dinilai <= 0.0
-    ):
+    if gagal_total_tanpa_data_layak or jumlah_giliran_valid <= 0:
         return SessionTriageResult(
             status_evaluasi="tidak_dapat_dinilai",
             perlu_ditinjau_dosen=False,
@@ -218,17 +228,20 @@ def evaluate_session_triage(
             semua_pemicu_tergali=semua_tergali,
         )
 
-    # Data sesi ada tetapi belum mencukupi ambang kelayakan (< 5 giliran valid atau < 60% aspek)
-    if jumlah_giliran_valid < 5 or persentase_aspek_dapat_dinilai < 60.0:
-        if jumlah_giliran_valid < 5 and PENANDA_SESI_PENDEK not in penanda:
-            penanda.append(PENANDA_SESI_PENDEK)
-        return SessionTriageResult(
-            status_evaluasi="tidak_cukup_data",
-            perlu_ditinjau_dosen=False,
-            alasan_tinjau_dosen=[],
-            penanda_khusus=penanda,
-            semua_pemicu_tergali=semua_tergali,
-        )
+    # Gerbang kelayakan sesi adaptif (Tahap 1)
+    kata_kurang = total_kata_valid is None or total_kata_valid < min_total_words
+    sesi_singkat = jumlah_giliran_valid < min_valid_turns and kata_kurang
+    if sesi_singkat or persentase_aspek_dapat_dinilai < 60.0:
+        if sesi_singkat and PENANDA_SESI_SINGKAT not in penanda:
+            penanda.append(PENANDA_SESI_SINGKAT)
+        if mode == "praktikum":
+            return SessionTriageResult(
+                status_evaluasi="tidak_cukup_data",
+                perlu_ditinjau_dosen=False,
+                alasan_tinjau_dosen=[],
+                penanda_khusus=penanda,
+                semua_pemicu_tergali=semua_tergali,
+            )
 
     # Mode Latihan Mandiri: tidak masuk antrean tinjau dosen, cek kelengkapan penggalian
     if mode != "praktikum":

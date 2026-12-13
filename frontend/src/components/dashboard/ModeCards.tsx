@@ -26,16 +26,16 @@ export function ModeCards({ student, selectedMode, onSelectMode }: ModeCardsProp
           }
         }}
         className={cn(
-          "flex cursor-pointer flex-col rounded-2xl border p-6 text-left transition",
+          "group flex cursor-pointer flex-col rounded-2xl border p-6 text-left transition-all duration-200 hover:-translate-y-1 hover:shadow-lg",
           isMandiriActive
-            ? "border-navy-900 bg-navy-900 text-white"
+            ? "border-navy-900 bg-navy-900 text-white shadow-md"
             : "border-line bg-white text-ink hover:border-slate-300",
         )}
       >
         <div className="flex items-center justify-between gap-2">
           <span
             className={cn(
-              "grid h-10 w-10 place-items-center rounded-xl",
+              "grid h-10 w-10 place-items-center rounded-xl transition-transform duration-200 group-hover:scale-110 group-hover:-rotate-3",
               isMandiriActive
                 ? "bg-white/10 text-gold-400"
                 : "bg-olive-100 text-olive-700",
@@ -65,17 +65,16 @@ export function ModeCards({ student, selectedMode, onSelectMode }: ModeCardsProp
         </h3>
         <p
           className={cn(
-            "mt-1.5 text-sm leading-relaxed",
+            "mt-1.5 flex-1 text-sm leading-relaxed",
             isMandiriActive ? "text-slate-300" : "text-muted",
           )}
         >
-          Berlatih konseling KIE secara fleksibel tanpa mempengaruhi nilai resmi, lengkap dengan
-          evaluasi formatif instan.
+          Latihan bebas kapan saja tanpa memengaruhi nilai, tetap mendapat umpan balik.
         </p>
 
         <div
           className={cn(
-            "mt-6 flex items-center justify-between border-t pt-4 text-xs",
+            "mt-6 flex min-h-[45px] items-center justify-between border-t pt-4 text-xs",
             isMandiriActive ? "border-white/15" : "border-line",
           )}
         >
@@ -87,8 +86,9 @@ export function ModeCards({ student, selectedMode, onSelectMode }: ModeCardsProp
               Sedang Ditampilkan
             </span>
           ) : (
-            <span className="inline-flex items-center gap-1 font-semibold text-navy-900">
-              Pilih Mode Mandiri <ArrowRight size={14} />
+            <span className="inline-flex items-center gap-1 py-1.5 font-semibold text-navy-900">
+              Pilih Mode Mandiri{" "}
+              <ArrowRight size={14} className="transition-transform duration-200 group-hover:translate-x-1" />
             </span>
           )}
         </div>
@@ -106,16 +106,16 @@ export function ModeCards({ student, selectedMode, onSelectMode }: ModeCardsProp
           }
         }}
         className={cn(
-          "flex cursor-pointer flex-col rounded-2xl border p-6 text-left transition",
+          "group flex cursor-pointer flex-col rounded-2xl border p-6 text-left transition-all duration-200 hover:-translate-y-1 hover:shadow-lg",
           isPraktikumActive
-            ? "border-navy-900 bg-navy-900 text-white"
+            ? "border-navy-900 bg-navy-900 text-white shadow-md"
             : "border-line bg-white text-ink hover:border-slate-300",
         )}
       >
         <div className="flex items-center justify-between gap-2">
           <span
             className={cn(
-              "grid h-10 w-10 place-items-center rounded-xl",
+              "grid h-10 w-10 place-items-center rounded-xl transition-transform duration-200 group-hover:scale-110 group-hover:-rotate-3",
               isPraktikumActive
                 ? "bg-white/10 text-gold-400"
                 : "bg-olive-100 text-olive-700",
@@ -145,17 +145,16 @@ export function ModeCards({ student, selectedMode, onSelectMode }: ModeCardsProp
         </h3>
         <p
           className={cn(
-            "mt-1.5 text-sm leading-relaxed",
+            "mt-1.5 flex-1 text-sm leading-relaxed",
             isPraktikumActive ? "text-slate-300" : "text-muted",
           )}
         >
-          Sesi penilaian resmi berbasis rubrik PaCT dan konten klinis yang tercatat serta dapat
-          ditinjau oleh dosen penguji.
+          Sesi praktikum dinilai resmi dan dapat ditinjau oleh dosen.
         </p>
 
         <div
           className={cn(
-            "mt-6 flex items-center justify-between border-t pt-4 text-xs",
+            "mt-6 flex min-h-[45px] items-center justify-between border-t pt-4 text-xs",
             isPraktikumActive ? "border-white/15" : "border-line",
           )}
         >
@@ -175,8 +174,9 @@ export function ModeCards({ student, selectedMode, onSelectMode }: ModeCardsProp
               Sedang Ditampilkan
             </span>
           ) : (
-            <span className="inline-flex items-center gap-1 font-semibold text-navy-900">
-              Lihat Tugas <ArrowRight size={14} />
+            <span className="inline-flex items-center gap-1 py-1.5 font-semibold text-navy-900">
+              Lihat Tugas{" "}
+              <ArrowRight size={14} className="transition-transform duration-200 group-hover:translate-x-1" />
             </span>
           )}
         </div>

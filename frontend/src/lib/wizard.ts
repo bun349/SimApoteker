@@ -1,14 +1,14 @@
 export const TOTAL_STEPS = 8;
 
 export const STEPS = [
-  { n: 1, label: "Identitas Kasus", title: "Identitas Kasus & Metadata Skenario", desc: "Informasi dasar dan penomoran modul simulasi KIE." },
-  { n: 2, label: "Profil Pasien", title: "Profil Pasien & Persona Virtual", desc: "Demografi, persona komunikasi, dan dialog awal pasien virtual." },
-  { n: 3, label: "Data Klinis Khusus", title: "Data Klinis Khusus", desc: "Alergi, obat lain, kondisi penyerta, dan data klinis spesifik kasus." },
-  { n: 4, label: "Pemicu & Ucapan", title: "Pemicu & Ucapan Pasien Virtual", desc: "Isyarat emosi, probe, dan informasi kunci yang dimunculkan pasien." },
-  { n: 5, label: "Kamus Istilah", title: "Kamus Istilah Medis Khusus", desc: "Istilah medis dan padanan awam yang diterima pasien virtual." },
-  { n: 6, label: "Kunci Konten", title: "Kunci Konten & Kunci Jawaban", desc: "Butir rubrik penilaian klinis, komponen wajib, dan bobotnya." },
-  { n: 7, label: "Kesalahan Kritis", title: "Kesalahan Kritis & Konfigurasi Penalti", desc: "Kesalahan yang berdampak pada keselamatan pasien dan besar pemotongan nilainya." },
-  { n: 8, label: "Bobot & Finalisasi", title: "Bobot Nilai & Finalisasi Skenario", desc: "Komposisi nilai gabungan, mode rilis, dan pengesahan skenario." },
+  { n: 1, label: "Identitas Kasus", title: "Identitas Kasus", desc: "Kode, jenis, judul, fokus KIE, dan instruksi tugas." },
+  { n: 2, label: "Profil Pasien", title: "Profil Pasien Virtual", desc: "Data pasien, gaya bicara, dan kalimat pembuka." },
+  { n: 3, label: "Data Klinis", title: "Data Klinis Kasus", desc: "Alergi, obat lain, kondisi penyerta, dan data klinis utama." },
+  { n: 4, label: "Pemicu & Ucapan", title: "Pemicu & Ucapan Pasien", desc: "Emosi, pertanyaan, dan informasi kunci dari pasien." },
+  { n: 5, label: "Kamus Istilah", title: "Kamus Istilah Medis", desc: "Istilah medis dan padanan bahasa awamnya." },
+  { n: 6, label: "Kunci Konten", title: "Kunci Konten Klinis", desc: "Butir penilaian klinis, poin wajib, dan bobotnya." },
+  { n: 7, label: "Kesalahan Kritis", title: "Kesalahan Kritis & Penalti", desc: "Kesalahan fatal yang mengurangi nilai mahasiswa." },
+  { n: 8, label: "Bobot & Terbitkan", title: "Bobot Nilai & Terbitkan", desc: "Atur bobot nilai, penugasan praktikum, lalu terbitkan skenario." },
 ] as const;
 
 export type StepState = "current" | "done" | "open" | "locked";
@@ -28,11 +28,32 @@ export interface Step1Form {
   kode: string;
   jenis: string;
   judul: string;
+  fokusKie: string;
+  instruksiTugas: string;
 }
 export const KODE_RE = /^[A-Z0-9]+(?:-[A-Z0-9]+)+$/; // contoh: SW-02
 export const KODE_MAX = 30;
-export const JUDUL_MIN = 15;
+export const JUDUL_MIN = 5;
 export const JUDUL_MAX = 160;
+export const FOKUS_KIE_MAX = 1200;
+export const INSTRUKSI_TUGAS_MAX = 800;
+
+/** Memecah string `fokus_kie` (format per baris / bullet / legacy) menjadi daftar poin bersih. */
+export function parseFokusKiePoints(raw?: string | null): string[] {
+  if (!raw || typeof raw !== "string") return [];
+  return raw
+    .split(/\r?\n/)
+    .map((line) => line.replace(/^\s*(?:[-•*–—]+|\d+[.)])\s*/, "").trim())
+    .filter((line) => line.length > 0);
+}
+
+/** Menggabungkan daftar poin Fokus KIE menjadi string multi-baris bersih untuk disimpan di database. */
+export function serializeFokusKiePoints(points: string[]): string {
+  return points
+    .map((p) => p.replace(/[\r\n]+/g, " ").replace(/^\s*(?:[-•*–—]+|\d+[.)])\s*/, "").trim())
+    .filter((p) => p.length > 0)
+    .join("\n");
+}
 
 // ===== Langkah 2 =====
 export interface Step2Form {
@@ -155,10 +176,12 @@ export function buildProfil(existing: Record<string, unknown>, f: Step2Form): Re
 
 /**
  * FUNGSI VALIDASI UNTUK TOMBOL "LANJUT"
- * Jika jenisnya adalah resep kronis, unit layanan dan status kunjungan wajib diisi.
+ * - Resep Akut: tidak memerlukan kalimat pembuka pasien (apoteker yang membuka percakapan).
+ * - Resep Kronis: unit layanan dan status kunjungan wajib diisi.
  */
 export const step2Checks = (f: Step2Form, jenisSkenario: string) => {
   const isResepKronis = jenisSkenario === "resep_kronis" || jenisSkenario === "RESEP KRONIS";
+  const isResepAkut = jenisSkenario === "resep_akut" || jenisSkenario === "RESEP AKUT";
 
   const checks = [
     {
@@ -166,8 +189,14 @@ export const step2Checks = (f: Step2Form, jenisSkenario: string) => {
       ok: f.nama.trim().length >= 2 && !!f.kategoriUsia && !!f.jenisKelamin,
     },
     { label: "Persona Komunikasi Ditetapkan", ok: !!f.peranKomunikasi && !!f.gayaBicara && !!f.literasi },
-    { label: "Kalimat Pembuka & Pemicu Disusun", ok: f.kalimat.trim().length >= KALIMAT_MIN },
   ];
+
+  if (!isResepAkut) {
+    checks.push({
+      label: "Kalimat Pembuka & Pemicu Disusun",
+      ok: f.kalimat.trim().length >= KALIMAT_MIN,
+    });
+  }
 
   if (isResepKronis) {
     checks.push({

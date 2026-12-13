@@ -2,7 +2,13 @@ export const MAX_ROWS = 8;
 export const MIN_TEXT = 5;
 
 export const SYARAT_PAMIT =
-  "Sesi dapat diakhiri ketika seluruh pemicu (Cue, Probe, IK) telah tergali DAN mahasiswa telah menyampaikan Rencana Tindak Lanjut.";
+  "Pasien virtual pamit secara alami setelah seluruh cue dan probe wajib tersampaikan. Namun, mahasiswa pada mode Latihan Mandiri maupun Praktikum Terjadwal bebas mengakhiri sesi kapan saja setelah minimal 1 giliran bicara valid agar tidak terjadi deadlock.";
+
+export const ATURAN_PENYELESAIAN_SESI = [
+  "Latihan Mandiri: jika diakhiri sebelum seluruh pemicu tergali, sistem menampilkan peringatan bahwa penggalian belum tuntas (status Belum Lengkap) dan ada aspek yang belum dapat dinilai.",
+  "Praktikum Terjadwal: menampilkan konfirmasi netral tanpa membocorkan pemicu yang belum muncul agar tetap realistis seperti OSCE.",
+  "Dampak Penilaian: < 5 giliran valid otomatis berstatus Tidak Cukup Data (nilai gabungan tidak dihitung); ≥ 5 giliran valid tetap dievaluasi penuh dan pemicu terlewat memengaruhi skor.",
+] as const;
 
 export const JENIS_CUE = ["Jelas", "Samar"];
 export const SIFAT_PROBE = ["Wajib", "Opsional"];

@@ -1,13 +1,17 @@
 import { Component, Suspense, useCallback, useState, type ReactNode } from "react";
 import { Canvas } from "@react-three/fiber";
 import { Environment, Lightformer, OrbitControls } from "@react-three/drei";
-import { AudioLines, Loader2, User } from "lucide-react";
+import { Loader2, User } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { BrunetteAvatarModel } from "@/components/simulation/session/BrunetteAvatarModel";
 import type { LipSyncAudioLike } from "@/hooks/usePatientAudio";
-import type { ElevenLabsAlignment, PatientEmotion } from "@/lib/avatarVisemes";
+import type {
+  ElevenLabsAlignment,
+  EmotionSegment,
+  PatientEmotion,
+} from "@/lib/avatarVisemes";
 
-export type { ElevenLabsAlignment, PatientEmotion };
+export type { ElevenLabsAlignment, EmotionSegment, PatientEmotion };
 
 export interface AvatarPanelProps {
   /** Path GLB avatar di folder public */
@@ -16,8 +20,10 @@ export interface AvatarPanelProps {
   audioElement?: LipSyncAudioLike | null;
   /** Character-level alignment dari ElevenLabs TTS (`with-timestamps`) */
   alignment?: ElevenLabsAlignment | null;
-  /** Status emosi pasien untuk blending ekspresi wajah */
+  /** Status emosi pasien untuk blending ekspresi wajah (fallback global) */
   emotion?: PatientEmotion;
+  /** Daftar emosi per kalimat untuk transisi ekspresi wajah dinamis mengikuti alignment audio */
+  emotionSegments?: EmotionSegment[] | null;
   /** Menandakan pasien sedang berpikir menyiapkan respons sebelum audio diputar */
   thinking?: boolean;
   /** Fallback gambar 2D jika WebGL / GLB gagal dimuat */
@@ -26,7 +32,6 @@ export interface AvatarPanelProps {
   subtitle: string;
   initials?: string;
   patientStatus?: string;
-  audioLabel?: string;
   virtualStatus?: string;
   speaking?: boolean;
   className?: string;
@@ -61,13 +66,13 @@ export function AvatarPanel({
   audioElement = null,
   alignment = null,
   emotion = "neutral",
+  emotionSegments = null,
   thinking = false,
   avatarUrl,
   name,
   subtitle,
   initials,
   patientStatus = "Pasien Mendengarkan",
-  audioLabel = "Audio Siap",
   virtualStatus = "Siap berdialog",
   speaking = false,
   className = "",
@@ -127,9 +132,6 @@ export function AvatarPanel({
           />
           {patientStatus}
         </span>
-        <span className="inline-flex items-center gap-1.5 text-muted">
-          <AudioLines size={13} /> {audioLabel}
-        </span>
       </div>
 
       {/* Area Canvas 3D Avatar */}
@@ -144,7 +146,7 @@ export function AvatarPanel({
         <AvatarCanvasErrorBoundary fallback={fallbackView}>
           <Canvas
             dpr={[1, 2]}
-            camera={{ position: [0, 1.49, 1.16], fov: 32, near: 0.1, far: 50 }}
+            camera={{ position: [0, 1.47, 1.32], fov: 32, near: 0.1, far: 50 }}
             gl={{ antialias: true, powerPreference: "high-performance" }}
           >
             <color attach="background" args={["#f4f7fb"]} />
@@ -180,6 +182,7 @@ export function AvatarPanel({
                   audioElement={audioElement}
                   alignment={alignment}
                   emotion={emotion}
+                  emotionSegments={emotionSegments}
                   thinking={thinking}
                   onLoaded={handleModelLoaded}
                 />
@@ -187,12 +190,12 @@ export function AvatarPanel({
             </Suspense>
 
             <OrbitControls
-              target={[0, 1.47, 0]}
+              target={[0, 1.44, 0]}
               enablePan={false}
               enableDamping
               dampingFactor={0.08}
-              minDistance={0.68}
-              maxDistance={1.85}
+              minDistance={0.78}
+              maxDistance={2.0}
               minPolarAngle={Math.PI * 0.36}
               maxPolarAngle={Math.PI * 0.6}
               minAzimuthAngle={-Math.PI * 0.25}

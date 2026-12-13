@@ -1,7 +1,17 @@
-import { CalendarDays, CheckCircle2, ChevronDown, CircleAlert, Loader2, UserRound } from "lucide-react";
+import { useEffect, useState } from "react";
+import { CalendarDays, CheckCircle2, ChevronDown, CircleAlert, Loader2, Plus, Trash2, UserRound } from "lucide-react";
 import { JENIS_META, jenisMeta } from "@/lib/skenario";
-import { JUDUL_MAX, KODE_MAX, type Step1Form } from "@/lib/wizard";
+import {
+  FOKUS_KIE_MAX,
+  INSTRUKSI_TUGAS_MAX,
+  JUDUL_MAX,
+  KODE_MAX,
+  parseFokusKiePoints,
+  serializeFokusKiePoints,
+  type Step1Form,
+} from "@/lib/wizard";
 import type { KodeStatus } from "@/hooks/useKodeAvailability";
+import { CollapsibleGuide, GuideExample } from "@/components/dosen/wizard/CollapsibleGuide";
 import { cn } from "@/lib/utils";
 
 const field =
@@ -24,10 +34,59 @@ interface Props {
   author: string;
   dateLabel: string;
   isLocked?: boolean; // <-- PROPS TAMBAHAN UNTUK MENGUNCI JENIS SKENARIO
+  isRevision?: boolean;
 }
 
-export function StepIdentitas({ form, onChange, kodeStatus, versi, beku, author, dateLabel, isLocked }: Props) {
-  const bad = kodeStatus === "format" || kodeStatus === "taken" || kodeStatus === "error";
+export function StepIdentitas({ form, onChange, kodeStatus, versi, beku, author, dateLabel, isLocked, isRevision }: Props) {
+  const bad = !isRevision && (kodeStatus === "format" || kodeStatus === "taken" || kodeStatus === "error");
+
+  const [fokusItems, setFokusItems] = useState<string[]>(() => {
+    const parsed = parseFokusKiePoints(form.fokusKie);
+    return parsed.length > 0 ? parsed : [""];
+  });
+
+  // Sinkronkan bila form.fokusKie berubah dari luar (mis. memuat draf baru)
+  useEffect(() => {
+    const currentSerialized = serializeFokusKiePoints(fokusItems);
+    const incomingSerialized = serializeFokusKiePoints(parseFokusKiePoints(form.fokusKie));
+    if (currentSerialized !== incomingSerialized) {
+      const parsed = parseFokusKiePoints(form.fokusKie);
+      setFokusItems(parsed.length > 0 ? parsed : [""]);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [form.fokusKie]);
+
+  const commitFokusItems = (next: string[]) => {
+    const normalized = next.length > 0 ? next : [""];
+    setFokusItems(normalized);
+    onChange({ fokusKie: serializeFokusKiePoints(normalized).slice(0, FOKUS_KIE_MAX) });
+  };
+
+  const handleFokusItemChange = (idx: number, rawVal: string) => {
+    // Jika dosen menempel (paste) teks multi-baris, otomatis pecah menjadi beberapa poin
+    if (rawVal.includes("\n")) {
+      const pasted = parseFokusKiePoints(rawVal);
+      if (pasted.length > 1) {
+        const next = [...fokusItems];
+        next.splice(idx, 1, ...pasted);
+        commitFokusItems(next);
+        return;
+      }
+    }
+    const next = fokusItems.map((item, i) => (i === idx ? rawVal.replace(/\r?\n/g, " ") : item));
+    commitFokusItems(next);
+  };
+
+  const addFokusItem = () => {
+    setFokusItems((prev) => [...prev, ""]);
+  };
+
+  const removeFokusItem = (idx: number) => {
+    const next = fokusItems.filter((_, i) => i !== idx);
+    commitFokusItems(next);
+  };
+
+  const fokusCharCount = form.fokusKie.length;
 
   return (
     <div className="space-y-6">
@@ -40,17 +99,28 @@ export function StepIdentitas({ form, onChange, kodeStatus, versi, beku, author,
               id="kode"
               value={form.kode}
               maxLength={KODE_MAX}
+              disabled={isRevision}
               onChange={(e) => onChange({ kode: e.target.value.toUpperCase().replace(/[^A-Z0-9-]/g, "") })}
               placeholder="SW-02"
               aria-invalid={bad}
-              className={cn(field, "pr-10 font-mono", bad && "border-red-400")}
+              className={cn(
+                field,
+                "pr-10 font-mono",
+                bad && "border-red-400",
+                isRevision && "cursor-not-allowed bg-gray-100 text-muted opacity-80",
+              )}
             />
             <span className="absolute inset-y-0 right-3 grid place-items-center">
-              {kodeStatus === "ok" && <CheckCircle2 size={17} className="text-lime-700" />}
-              {kodeStatus === "checking" && <Loader2 size={16} className="animate-spin text-muted" />}
+              {(isRevision || kodeStatus === "ok") && <CheckCircle2 size={17} className="text-lime-700" />}
+              {!isRevision && kodeStatus === "checking" && <Loader2 size={16} className="animate-spin text-muted" />}
               {bad && <CircleAlert size={17} className="text-red-500" />}
             </span>
           </div>
+          {isRevision && (
+            <p className="mt-1 text-[11px] text-muted">
+              Kode skenario dikunci pada draf revisi agar tetap tersambung dengan versi sebelumnya.
+            </p>
+          )}
         </div>
 
         {/* Jenis */}
@@ -87,7 +157,31 @@ export function StepIdentitas({ form, onChange, kodeStatus, versi, beku, author,
         </div>
       </div>
 
-      {hints[kodeStatus] && <p className="-mt-3 text-xs text-red-600">{hints[kodeStatus]}</p>}
+      {!isRevision && hints[kodeStatus] && <p className="-mt-3 text-xs text-red-600">{hints[kodeStatus]}</p>}
+
+      <CollapsibleGuide title="Panduan Pengisian Kode & Jenis Skenario" className="-mt-2">
+        <p className="text-muted">
+          Gunakan kode unik yang konsisten agar memudahkan pengelompokan di Bank Kasus, serta pilih jenis skenario yang paling sesuai dengan alur konseling.
+        </p>
+        <ul className="mt-2 space-y-1.5 text-muted">
+          <li>
+            <b className="text-ink">Format Kode Skenario:</b> Gunakan prefiks kategori diikuti nomor urut, misalnya{" "}
+            <span className="font-mono text-ink">SW-01</span> (Swamedikasi),{" "}
+            <span className="font-mono text-ink">RA-01</span> (Resep Akut), atau{" "}
+            <span className="font-mono text-ink">RK-01</span> (Resep Kronis).
+          </li>
+          <li>
+            <b className="text-ink">Jenis Skenario:</b> Menentukan struktur formulir klinis di Langkah 3 dan alur pembukaan dialog di Langkah 2. Setelah draf dibuat, jenis skenario akan dikunci agar struktur data tetap konsisten.
+          </li>
+        </ul>
+        <GuideExample>
+          <ul className="list-disc space-y-1 pl-4 text-ink/85">
+            <li><b>Swamedikasi:</b> Kode <span className="font-mono">SW-02</span> • Jenis <span className="italic">Swamedikasi</span></li>
+            <li><b>Resep Akut:</b> Kode <span className="font-mono">RA-01</span> • Jenis <span className="italic">Resep Akut</span></li>
+            <li><b>Resep Kronis:</b> Kode <span className="font-mono">RK-03</span> • Jenis <span className="italic">Resep Kronis</span></li>
+          </ul>
+        </GuideExample>
+      </CollapsibleGuide>
 
       {/* Judul */}
       <div>
@@ -99,13 +193,132 @@ export function StepIdentitas({ form, onChange, kodeStatus, versi, beku, author,
         </div>
         <textarea
           id="judul"
-          rows={4}
+          rows={2}
           maxLength={JUDUL_MAX}
           value={form.judul}
           onChange={(e) => onChange({ judul: e.target.value.replace(/\n/g, " ") })}
-          placeholder="Contoh: Nyeri lutut lansia, pasien rutin mengonsumsi warfarin dengan risiko perdarahan lambung"
+          placeholder="Contoh: ISPA Anak (Sirup Kering Antibiotik)"
           className={cn(field, "resize-none leading-relaxed")}
         />
+        <CollapsibleGuide title="Panduan Penulisan Judul Skenario">
+          <p className="text-muted">
+            Tidak perlu menuliskan kategori skenario (misalnya “KIE Resep Akut”) di judul karena sudah dipilih pada Jenis Skenario.
+          </p>
+          <ul className="mt-2 space-y-1.5 text-muted">
+            <li>
+              <b className="text-ink">Kasus banyak obat / kronis / interaksi obat (DDI):</b> Sebutkan kondisi utama atau temanya saja.{" "}
+              <span className="italic">Contoh: Hipertensi &amp; Diabetes Melitus (Polifarmasi) atau Terapi Penyakit Jantung &amp; Interaksi Obat</span>
+            </li>
+            <li>
+              <b className="text-ink">Kasus dengan sediaan khusus (1 obat utama):</b> Jika inti pembelajarannya ada pada cara pakai sediaan tertentu, cukup sebutkan jenis sediaannya, bukan daftar nama obatnya.{" "}
+              <span className="italic">Contoh: ISPA Anak (Sirup Kering Antibiotik) atau Asma Dewasa (Penggunaan Inhaler)</span>
+            </li>
+            <li>
+              <b className="text-ink">Kasus swamedikasi / keluhan akut:</b> Cukup sebutkan keluhan dan profil singkatnya.{" "}
+              <span className="italic">Contoh: Diare Akut pada Dewasa atau Nyeri Lambung &amp; Keluhan Maag</span>
+            </li>
+          </ul>
+        </CollapsibleGuide>
+      </div>
+
+      {/* Instruksi Tugas (Tampil ke Mahasiswa Sebelum Simulasi) */}
+      <div>
+        <div className="mb-2 flex items-baseline justify-between gap-2">
+          <label htmlFor="instruksi-tugas" className="text-sm font-semibold">
+            Instruksi Tugas{" "}
+            <span className="text-xs font-normal text-navy-800">(Wajib tampil ke mahasiswa sebelum simulasi)</span>
+          </label>
+          <span className="shrink-0 text-xs text-muted">{form.instruksiTugas.length} / {INSTRUKSI_TUGAS_MAX} Karakter</span>
+        </div>
+        <textarea
+          id="instruksi-tugas"
+          rows={4}
+          maxLength={INSTRUKSI_TUGAS_MAX}
+          value={form.instruksiTugas}
+          onChange={(e) => onChange({ instruksiTugas: e.target.value })}
+          placeholder="Contoh: Anda bertugas sebagai apoteker di apotek. Seorang pasien laki-laki bernama Pak Budi (58 tahun) datang meminta obat untuk keluhan nyeri lutut. Lakukan penggalian informasi secara sistematis (WWHAM), tentukan rekomendasi terapi atau tindak lanjut yang aman, sampaikan edukasi dengan bahasa yang mudah dipahami pasien, lalu lengkapi formulir dokumentasi konseling setelah sesi berakhir."
+          className={cn(field, "resize-none leading-relaxed")}
+        />
+        <CollapsibleGuide title="Panduan Penulisan Instruksi Tugas (Lembar Brief Mahasiswa)">
+          <p className="text-muted">
+            Tulis seperti lembar instruksi stasiun OSCE yang <b className="text-ink">netral dan operasional</b> agar aman ditampilkan di mode Latihan Mandiri maupun Praktikum Terjadwal tanpa membocorkan kunci jawaban atau interaksi obat tersembunyi. Sertakan peran mahasiswa, konteks singkat pasien, tugas penggalian &amp; edukasi, serta arahan mengisi dokumentasi pasca-sesi.
+          </p>
+          <div className="mt-2 rounded-lg border border-sky-200/70 bg-white/80 p-2.5 text-muted">
+            <p className="font-semibold text-ink">Contoh pengisian yang tepat:</p>
+            <p className="mt-1 italic">
+              &ldquo;Anda bertugas sebagai apoteker di apotek. Seorang pasien laki-laki bernama Pak Budi (58 tahun) datang meminta obat untuk keluhan nyeri lutut. Lakukan penggalian informasi secara sistematis (WWHAM), tentukan rekomendasi terapi atau tindak lanjut yang aman, sampaikan edukasi dengan bahasa yang mudah dipahami pasien, lalu lengkapi formulir dokumentasi konseling setelah sesi berakhir.&rdquo;
+            </p>
+          </div>
+          <p className="mt-1.5 text-[11px] text-muted">
+            Jika dikosongkan, sistem akan memakai instruksi standar yang netral sesuai jenis skenario.
+          </p>
+        </CollapsibleGuide>
+      </div>
+
+      {/* Fokus KIE (Per Poin · Untuk Dosen & Pasca-Sesi) */}
+      <div>
+        <div className="mb-2 flex items-baseline justify-between gap-2">
+          <label className="text-sm font-semibold">
+            Fokus KIE (Per Poin){" "}
+            <span className="text-xs font-normal text-amber-800">(Untuk dosen &amp; tampil pasca-sesi · tidak ditampilkan sebelum simulasi)</span>
+          </label>
+          <span className="shrink-0 text-xs text-muted">{fokusCharCount} / {FOKUS_KIE_MAX} Karakter</span>
+        </div>
+
+        <div className="space-y-2">
+          {fokusItems.map((poin, idx) => (
+            <div key={idx} className="flex items-start gap-2">
+              <span className="mt-2.5 grid h-6 w-6 shrink-0 place-items-center rounded-full bg-navy-900/10 text-[11px] font-bold text-navy-900">
+                {idx + 1}
+              </span>
+              <input
+                type="text"
+                value={poin}
+                onChange={(e) => handleFokusItemChange(idx, e.target.value)}
+                placeholder={
+                  idx === 0
+                    ? "Poin 1 — Misal: Menggali riwayat keluhan, obat rutin, dan alergi sebelum merekomendasikan obat."
+                    : `Poin ${idx + 1} — Tulis kompetensi klinis inti kasus ini...`
+                }
+                className={cn(field, "py-2.5")}
+              />
+              {fokusItems.length > 1 && (
+                <button
+                  type="button"
+                  onClick={() => removeFokusItem(idx)}
+                  aria-label={`Hapus poin Fokus KIE ${idx + 1}`}
+                  className="mt-1.5 grid h-8 w-8 shrink-0 place-items-center rounded-lg border border-line bg-white text-muted transition hover:border-red-200 hover:bg-red-50 hover:text-red-600"
+                >
+                  <Trash2 size={14} />
+                </button>
+              )}
+            </div>
+          ))}
+        </div>
+
+        <button
+          type="button"
+          onClick={addFokusItem}
+          disabled={fokusCharCount >= FOKUS_KIE_MAX}
+          className="mt-2.5 inline-flex items-center gap-1.5 rounded-lg border border-dashed border-navy-900/30 bg-white px-3.5 py-2 text-xs font-semibold text-navy-900 transition hover:bg-sky-50 disabled:cursor-not-allowed disabled:opacity-50"
+        >
+          <Plus size={14} /> Tambah Poin Fokus KIE
+        </button>
+
+        <CollapsibleGuide title="Panduan Penulisan Fokus KIE (Kompetensi Klinis Inti · Per Poin)" tone="amber">
+          <p className="text-amber-900/85">
+            Uraikan target kompetensi klinis inti dari kasus ini dalam bentuk <b className="text-amber-950">poin-poin ringkas</b> (penggalian risiko, deteksi interaksi/masalah obat, keputusan terapi aman, dan edukasi tanda bahaya). Bagian ini hanya dilihat oleh dosen pada Bank Kasus serta muncul sebagai rujukan belajar pasca-sesi di Rapor mahasiswa.
+          </p>
+          <div className="mt-2 rounded-lg border border-amber-200/70 bg-white/85 p-2.5 text-muted">
+            <p className="font-semibold text-ink">Contoh pengisian per poin:</p>
+            <ul className="mt-1.5 list-disc space-y-1 pl-4 text-ink/85">
+              <li>Menggali riwayat keluhan, obat rutin, dan alergi sebelum memberikan rekomendasi obat.</li>
+              <li>Mendeteksi dan mencegah interaksi obat mayor antara ibuprofen (NSAID) dengan warfarin (risiko perdarahan).</li>
+              <li>Memberikan keputusan akhir yang aman: menolak ibuprofen, menyarankan terapi non-farmakologis (istirahat/kompres) atau alternatif parasetamol maksimal 2.000 mg/hari selama maksimal 3 hari bila perlu, serta merujuk ke dokter.</li>
+              <li>Menegaskan agar pasien tidak menghentikan warfarin sendiri dan mengedukasi tanda bahaya perdarahan (memar spontan, gusi berdarah, BAB hitam) serta kapan harus segera ke dokter.</li>
+            </ul>
+          </div>
+        </CollapsibleGuide>
       </div>
 
       {/* Penyusun & tanggal (hanya baca) */}
@@ -116,7 +329,7 @@ export function StepIdentitas({ form, onChange, kodeStatus, versi, beku, author,
             <UserRound size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted" />
             <input readOnly value={author} className={cn(field, "cursor-default pl-10")} />
           </div>
-          <p className="mt-1.5 text-xs text-muted">Tercatat sebagai Lead Reviewer</p>
+          <p className="mt-1.5 text-xs text-muted">Tercatat sebagai Dosen Penyusun Utama</p>
         </div>
         <div>
           <label className={label}>Tanggal Penyusunan <span className="text-red-600">*</span></label>

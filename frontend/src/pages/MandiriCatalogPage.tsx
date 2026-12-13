@@ -1,13 +1,16 @@
 import { useEffect, useMemo, useState } from "react";
-import { Link, useSearchParams } from "react-router";
+import { useSearchParams } from "react-router";
 import { ArrowLeft, Loader2, Search } from "lucide-react";
 import { useCaseCatalog } from "@/hooks/useCaseCatalog";
+import { useDashboard } from "@/hooks/useDashboard";
+import { useGoBack } from "@/hooks/useGoBack";
 import { CaseCard } from "@/components/dashboard/CaseCard";
 import type { CaseMode } from "@/types/simulation";
 import { cn } from "@/lib/utils";
 
 export default function MandiriCatalogPage() {
   const [sp, setSp] = useSearchParams();
+  const goBack = useGoBack("/");
   const initialTab: CaseMode = sp.get("tab") === "praktikum" ? "praktikum" : "mandiri";
 
   const [activeTab, setActiveTab] = useState<CaseMode>(initialTab);
@@ -22,6 +25,8 @@ export default function MandiriCatalogPage() {
 
   const mandiriQuery = useCaseCatalog("mandiri");
   const praktikumQuery = useCaseCatalog("praktikum");
+  const { data: dashboardData } = useDashboard();
+  const isClassArchived = Boolean(dashboardData?.student.isClassArchived);
 
   const activeQuery = activeTab === "praktikum" ? praktikumQuery : mandiriQuery;
   const rawCases = activeQuery.data ?? [];
@@ -52,12 +57,13 @@ export default function MandiriCatalogPage() {
   return (
     <div className="mx-auto w-full max-w-6xl space-y-6 pb-8">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <Link
-          to="/"
+        <button
+          type="button"
+          onClick={() => goBack()}
           className="inline-flex items-center gap-1.5 text-xs font-medium text-muted transition hover:text-ink"
         >
-          <ArrowLeft size={14} /> Kembali ke Dashboard
-        </Link>
+          <ArrowLeft size={14} /> Kembali
+        </button>
         <span
           className={cn(
             "rounded-full px-3 py-1 text-xs font-semibold",
@@ -75,14 +81,13 @@ export default function MandiriCatalogPage() {
       <header>
         <h1 className="text-2xl font-bold text-navy-900">Katalog Kasus KIE</h1>
         <p className="mt-1 text-sm text-muted">
-          Jelajahi seluruh skenario latihan mandiri maupun tugas praktikum terjadwal untuk kelas
-          Anda.
+          Daftar kasus latihan mandiri dan tugas praktikum untuk kelas Anda.
         </p>
       </header>
 
       {/* Bar Tab Mode + Pencarian */}
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-line bg-white p-3.5">
-        <div className="inline-flex rounded-xl bg-cream p-1 text-xs font-semibold">
+        <div data-tour="catalog-tabs" className="inline-flex rounded-xl bg-cream p-1 text-xs font-semibold">
           <button
             type="button"
             onClick={() => handleSelectTab("mandiri")}
@@ -109,7 +114,7 @@ export default function MandiriCatalogPage() {
           </button>
         </div>
 
-        <div className="relative min-w-[240px] flex-1 sm:max-w-xs">
+        <div data-tour="catalog-search" className="relative min-w-[240px] flex-1 sm:max-w-xs">
           <Search
             size={14}
             className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted"
@@ -165,11 +170,13 @@ export default function MandiriCatalogPage() {
 
       {!activeQuery.isLoading && !activeQuery.isError && cases.length === 0 && (
         <div className="rounded-2xl border border-dashed border-line bg-white p-10 text-center text-sm text-muted">
-          Belum ada kasus yang sesuai untuk mode atau kategori ini.
+          {activeTab === "praktikum" && isClassArchived
+            ? "Kelas Anda saat ini berstatus Arsip, sehingga tugas praktikum baru dibatasi hingga Anda ditempatkan ke kelas aktif oleh Admin."
+            : "Belum ada kasus yang sesuai untuk mode atau kategori ini."}
         </div>
       )}
 
-      <div className="grid gap-5 md:grid-cols-2 lg:grid-cols-3">
+      <div data-tour="catalog-grid" className="grid gap-5 md:grid-cols-2 lg:grid-cols-3">
         {cases.map((c) => (
           <CaseCard
             key={c.tugasId ?? c.id}

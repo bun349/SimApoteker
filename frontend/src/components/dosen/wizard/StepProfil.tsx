@@ -10,6 +10,7 @@ import {
   PERAN_KOMUNIKASI,
   type Step2Form,
 } from "@/lib/wizard";
+import { CollapsibleGuide, GuideExample } from "@/components/dosen/wizard/CollapsibleGuide";
 import { cn } from "@/lib/utils";
 
 const field =
@@ -78,8 +79,9 @@ export function StepProfil({ form, onChange, jenisSkenario }: Props) {
 
   const isCustomGaya = !GAYA_BICARA.some((g) => g.value === form.gayaBicara) && form.gayaBicara !== "";
 
-  // Cek apakah jenis skenario adalah resep kronis
+  // Cek tipe skenario (resep kronis / resep akut)
   const isResepKronis = jenisSkenario === "resep_kronis" || jenisSkenario === "RESEP KRONIS";
+  const isResepAkut = jenisSkenario === "resep_akut" || jenisSkenario === "RESEP AKUT";
 
   const toggle = (key: string) =>
     onChange({
@@ -247,6 +249,31 @@ export function StepProfil({ form, onChange, jenisSkenario }: Props) {
             </p>
           ))}
         </fieldset>
+
+        <CollapsibleGuide title="Panduan Pengisian Demografi & Kondisi Khusus Pasien" className="mt-5">
+          <p className="text-muted">
+            Data demografi membentuk identitas pasien virtual sekaligus menjadi dasar skrining keamanan obat oleh mahasiswa.
+          </p>
+          <ul className="mt-2 space-y-1.5 text-muted">
+            <li>
+              <b className="text-ink">Nama &amp; Peran Komunikasi:</b> Gunakan nama dengan sapaan yang natural (mis.{" "}
+              <span className="italic">Bpk. Budi Santoso</span> atau <span className="italic">Ibu Rina</span>). Untuk pasien balita/anak-anak, pilih peran komunikasi sebagai <b className="text-ink">Orang Tua / Wali</b>.
+            </li>
+            <li>
+              <b className="text-ink">Riwayat Alergi &amp; Kondisi Penyerta:</b> Isi secara spesifik jika menjadi kunci klinis kasus (mis. alergi penisilin, riwayat tukak lambung, hipertensi). Jika tidak ada, biarkan kosong agar tersimpan sebagai &ldquo;Tidak ada&rdquo;.
+            </li>
+            <li>
+              <b className="text-ink">Kategori Kondisi Khusus:</b> Pilih kategori prioritas Permenkes No. 73/2016 yang relevan dan pastikan selaras dengan kategori usia (mis. <span className="italic">Pediatri</span> untuk Balita/Anak-anak, <span className="italic">Geriatri</span> untuk Lansia).
+            </li>
+          </ul>
+          <GuideExample>
+            <ul className="list-disc space-y-1 pl-4 text-ink/85">
+              <li><b>Nama Pasien:</b> Bpk. Budi Santoso • <b>Usia:</b> Dewasa • <b>Jenis Kelamin:</b> Laki-laki • <b>Peran:</b> Pasien Langsung</li>
+              <li><b>Riwayat Alergi:</b> Tidak ada • <b>Kondisi Penyerta:</b> Riwayat fibrilasi atrium &amp; gastritis ringan</li>
+              <li><b>Kondisi Khusus:</b> Pasien dengan Obat Indeks Terapi Sempit (konsumsi warfarin rutin)</li>
+            </ul>
+          </GuideExample>
+        </CollapsibleGuide>
       </Section>
 
       {/* 1.5. Konteks Pelayanan & Resep (KHUSUS RESEP KRONIS) */}
@@ -279,6 +306,25 @@ export function StepProfil({ form, onChange, jenisSkenario }: Props) {
               />
             </div>
           </div>
+
+          <CollapsibleGuide title="Panduan Pengisian Konteks Pelayanan & Status Iter" tone="amber" className="mt-4">
+            <p className="text-amber-900/85">
+              Konteks pelayanan membantu mahasiswa membedakan strategi konseling antara resep kronis baru dan pengambilan ulang (refill/iter).
+            </p>
+            <ul className="mt-2 space-y-1.5 text-amber-900/85">
+              <li>
+                <b className="text-amber-950">Asal Resep / Unit Pelayanan:</b> Sesuaikan dengan diagnosis utama kasus (mis. <span className="italic">Poli Jantung &amp; Pembuluh Darah</span> untuk terapi hipertensi/antikoagulan, <span className="italic">Poli Penyakit Dalam</span> untuk diabetes melitus).
+              </li>
+              <li>
+                <b className="text-amber-950">Status Kunjungan:</b> Pilih <span className="italic">Pasien Baru</span> jika mahasiswa wajib menggali baseline secara menyeluruh, atau <span className="italic">Rawat Jalan Rutin / PRB / Iter</span> jika fokus konseling adalah evaluasi kepatuhan, hasil kontrol, dan efek samping jangka panjang.
+              </li>
+            </ul>
+            <GuideExample tone="amber">
+              <p className="italic text-ink/85">
+                Asal Resep: <b>Poli Penyakit Dalam</b> • Status Kunjungan: <b>Pasien Rujuk Balik (PRB)</b> — cocok untuk melatih evaluasi kepatuhan obat hipertensi &amp; diabetes yang sudah berjalan berbulan-bulan.
+              </p>
+            </GuideExample>
+          </CollapsibleGuide>
         </Section>
       )}
 
@@ -334,48 +380,113 @@ export function StepProfil({ form, onChange, jenisSkenario }: Props) {
             />
           </div>
         </div>
+
+        <CollapsibleGuide title="Panduan Pengisian Persona & Gaya Komunikasi Pasien" className="mt-4">
+          <p className="text-muted">
+            Pengaturan ini diteruskan langsung sebagai karakter peran kepada AI Pasien Virtual selama simulasi berlangsung.
+          </p>
+          <ul className="mt-2 space-y-1.5 text-muted">
+            <li>
+              <b className="text-ink">Gaya Bicara Agen Virtual:</b> Pilih karakter yang sesuai tingkat kesulitan kasus—misalnya pasien yang <span className="italic">cemas</span> atau <span className="italic">terburu-buru</span> untuk melatih empati dan manajemen waktu mahasiswa. Jika memilih <b className="text-ink">Lainnya</b>, tulis deskripsi perilaku yang singkat dan konkret.
+            </li>
+            <li>
+              <b className="text-ink">Tingkat Literasi Kesehatan:</b> Pasien dengan literasi rendah cenderung bingung terhadap istilah medis dan membutuhkan bahasa awam serta pengecekan pemahaman (<i>teach-back</i>) yang lebih kuat.
+            </li>
+          </ul>
+          <GuideExample>
+            <ul className="list-disc space-y-1 pl-4 text-ink/85">
+              <li><b>Gaya Bicara:</b> Cemas / Khawatir (atau deskripsi khusus: <span className="italic">&ldquo;Agak terburu-buru karena sedang jam istirahat kerja, tetapi mau mendengarkan jika dijelaskan dengan tenang&rdquo;</span>)</li>
+              <li><b>Literasi Kesehatan:</b> Rendah — pasien kurang memahami istilah medis seperti &ldquo;interaksi obat&rdquo; atau &ldquo;hipoglikemia&rdquo;.</li>
+            </ul>
+          </GuideExample>
+        </CollapsibleGuide>
       </Section>
 
       {/* 3. Dialog awal */}
-      <Section n={isResepKronis ? 4 : 3} title="Dialog Awal (Trigger Pertama)">
-        <label htmlFor={`${uid}-kal`} className={lbl}>
-          Kalimat Pembuka Pasien Virtual <span className="text-red-600">*</span>
-        </label>
-        <div className="relative">
-          <textarea
-            id={`${uid}-kal`}
-            rows={4}
-            maxLength={KALIMAT_MAX}
-            value={form.kalimat}
-            onChange={(e) => onChange({ kalimat: e.target.value.replace(/\n/g, " ") })}
-            placeholder="Contoh: Mbak, ada obat buat nyeri lutut? Saya biasa minum ibuprofen tapi belakangan lambung sering perih."
-            className={cn(field, "resize-none pb-8 leading-relaxed")}
-          />
-          <span className="pointer-events-none absolute bottom-2.5 right-4 font-mono text-[11px] text-muted">
-            {form.kalimat.length} / {KALIMAT_MAX} karakter
-          </span>
-        </div>
+      {isResepAkut ? (
+        <Section n={3} title="Alur Pembukaan Percakapan (Resep Akut)">
+          <div className="rounded-xl border border-sky-200 bg-sky-50 p-4 text-sm leading-relaxed text-navy-900">
+            <p className="font-semibold">Tidak ada kalimat pembuka otomatis dari pasien.</p>
+            <p className="mt-1 text-ink/85">
+              Pada skenario <b>Resep Akut</b>, mahasiswa (apoteker) yang membuka percakapan terlebih dahulu setelah
+              menerima salinan resep di loket — diawali sapaan, verifikasi <b>nama lengkap pasien</b>, pengakuan resep
+              baru, dan <i>Three Prime Questions</i>.
+            </p>
+          </div>
+          <CollapsibleGuide title="Panduan Alur Pembukaan Skenario Resep Akut" className="mt-4">
+            <p className="text-muted">
+              Anda tidak perlu menuliskan kalimat pembuka pada langkah ini. Pastikan rincian kop faskes, salinan resep, dan jawaban <i>Three Prime Questions</i> pada <b className="text-ink">Langkah 3</b> terisi jelas agar AI pasien dapat merespons sapaan dan verifikasi mahasiswa secara akurat.
+            </p>
+            <GuideExample label="Contoh alur pembukaan yang terjadi di simulasi:">
+              <p className="italic text-ink/85">
+                Mahasiswa menyapa pasien di loket, memverifikasi nama lengkap pasien sesuai salinan resep, mengonfirmasi bahwa resep baru saja diterima dari dokter, lalu mengajukan Three Prime Questions (kegunaan, cara pakai, dan harapan terapi).
+              </p>
+            </GuideExample>
+          </CollapsibleGuide>
+        </Section>
+      ) : (
+        <Section n={isResepKronis ? 4 : 3} title="Dialog Awal (Trigger Pertama)">
+          <label htmlFor={`${uid}-kal`} className={lbl}>
+            Kalimat Pembuka Pasien Virtual <span className="text-red-600">*</span>
+          </label>
+          <div className="relative">
+            <textarea
+              id={`${uid}-kal`}
+              rows={4}
+              maxLength={KALIMAT_MAX}
+              value={form.kalimat}
+              onChange={(e) => onChange({ kalimat: e.target.value.replace(/\n/g, " ") })}
+              placeholder="Contoh: Mbak, ada obat buat nyeri lutut? Saya biasa minum ibuprofen tapi belakangan lambung sering perih."
+              className={cn(field, "resize-none pb-8 leading-relaxed")}
+            />
+            <span className="pointer-events-none absolute bottom-2.5 right-4 font-mono text-[11px] text-muted">
+              {form.kalimat.length} / {KALIMAT_MAX} karakter
+            </span>
+          </div>
 
-        <label className="mt-4 flex cursor-pointer items-center gap-3 rounded-xl bg-sky-50 px-4 py-3.5 text-sm">
-          <input
-            type="checkbox"
-            checked={form.memuatIk}
-            onChange={(e) => onChange({ memuatIk: e.target.checked })}
-            className="h-4 w-4 shrink-0 accent-navy-900"
-          />
-          <span className="flex-1 font-semibold">
-            Kalimat ini memuat Informasi Kunci
-            <span className="block text-xs font-normal text-muted">
-              Pemetaan butir informasi kunci diatur di Langkah 4.
+          <label className="mt-4 flex cursor-pointer items-center gap-3 rounded-xl bg-sky-50 px-4 py-3.5 text-sm">
+            <input
+              type="checkbox"
+              checked={form.memuatIk}
+              onChange={(e) => onChange({ memuatIk: e.target.checked })}
+              className="h-4 w-4 shrink-0 accent-navy-900"
+            />
+            <span className="flex-1 font-semibold">
+              Kalimat ini memuat Informasi Kunci
+              <span className="block text-xs font-normal text-muted">
+                Pemetaan butir informasi kunci diatur di Langkah 4.
+              </span>
             </span>
-          </span>
-          {form.memuatIk && (
-            <span className="whitespace-nowrap rounded-full bg-lime-700 px-3 py-1 text-[11px] font-semibold text-white">
-              Terpetakan
-            </span>
-          )}
-        </label>
-      </Section>
+            {form.memuatIk && (
+              <span className="whitespace-nowrap rounded-full bg-lime-700 px-3 py-1 text-[11px] font-semibold text-white">
+                Terpetakan
+              </span>
+            )}
+          </label>
+
+          <CollapsibleGuide title="Panduan Penulisan Kalimat Pembuka Pasien" className="mt-4">
+            <p className="text-muted">
+              Tulis kalimat pembuka secara alami sebagaimana pasien menyapa apoteker di loket—cukup <b className="text-ink">1–2 kalimat singkat</b> yang menyampaikan tujuan kedatangan tanpa langsung membocorkan seluruh riwayat klinis.
+            </p>
+            <ul className="mt-2 space-y-1.5 text-muted">
+              <li>
+                <b className="text-ink">Jaga ruang penggalian:</b> Simpan informasi sensitif (seperti obat rutin, alergi, atau tanda bahaya) untuk digali mahasiswa di Langkah 3 &amp; 4.
+              </li>
+              <li>
+                <b className="text-ink">Centang &ldquo;Memuat Informasi Kunci&rdquo;:</b> Aktifkan hanya jika kalimat pembuka ini memang sudah sengaja memuat fakta klinis penting yang harus langsung diperhatikan mahasiswa.
+              </li>
+            </ul>
+            <GuideExample>
+              <p className="italic text-ink/85">
+                &ldquo;Permisi Mbak, saya mau beli ibuprofen satu strip buat nyeri lutut saya yang kambuh lagi. Kata tetangga obat itu paling cepat ngilangin nyerinya.&rdquo;
+              </p>
+              <p className="mt-1 text-[11px] text-muted">
+                Catatan: Riwayat warfarin tidak langsung disebut di kalimat pembuka agar mahasiswa wajib menggali riwayat obat rutin terlebih dahulu.
+              </p>
+            </GuideExample>
+          </CollapsibleGuide>
+        </Section>
+      )}
     </div>
   );
 }

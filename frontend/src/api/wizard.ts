@@ -1,6 +1,7 @@
 import type { PostgrestError } from "@supabase/supabase-js";
 import { supabase } from "@/lib/supabase";
 import { STATUS_ARSIP, STATUS_DRAFT, STATUS_GROUPS, STATUS_RILIS } from "@/lib/skenario";
+import { normalizeModes } from "@/lib/finalisasi";
 
 export interface Draft {
   id: string;
@@ -8,6 +9,8 @@ export interface Draft {
   versi: string;
   status: string;
   judul: string;
+  fokusKie: string;
+  instruksiTugas: string;
   jenis: string;
   progres: number;
   beku: boolean;
@@ -33,6 +36,8 @@ export interface DraftPatch {
   kode?: string;
   jenis?: string;
   judul?: string;
+  fokusKie?: string;
+  instruksiTugas?: string;
   progres?: number;
   profil?: Record<string, unknown>;
   kalimat?: string;
@@ -54,7 +59,7 @@ export interface DraftPatch {
 }
 
 const COLS =
-  "id, kode_skenario, versi, status_rilis, judul, jenis, progres_langkah, frozen_at, created_at, profil_pasien, kalimat_pembuka, riwayat_alergi, kondisi_penyerta, data_klinis_khusus, butir_tidak_berlaku, konfigurasi_pemicu, kamus_tambahan, kunci_konten, kesalahan_kritis, bobot_komunikasi, mode_rilis,obat_lain_suplemen, interaksi_ditanam, memuat_ddi";
+  "id, kode_skenario, versi, status_rilis, judul, fokus_kie, instruksi_tugas, jenis, progres_langkah, frozen_at, created_at, profil_pasien, kalimat_pembuka, riwayat_alergi, kondisi_penyerta, data_klinis_khusus, butir_tidak_berlaku, konfigurasi_pemicu, kamus_tambahan, kunci_konten, kesalahan_kritis, bobot_komunikasi, mode_rilis, obat_lain_suplemen, interaksi_ditanam, memuat_ddi";
 
 interface Row {
   id: string;
@@ -62,6 +67,8 @@ interface Row {
   versi: string;
   status_rilis: string;
   judul: string;
+  fokus_kie: string | null;
+  instruksi_tugas: string | null;
   jenis: string;
   progres_langkah: number;
   frozen_at: string | null;
@@ -112,6 +119,8 @@ const toDraft = (r: Row): Draft => ({
   versi: r.versi,
   status: r.status_rilis,
   judul: r.judul,
+  fokusKie: r.fokus_kie ?? "",
+  instruksiTugas: r.instruksi_tugas ?? "",
   jenis: r.jenis,
   progres: r.progres_langkah,
   beku: !!r.frozen_at,
@@ -126,7 +135,11 @@ const toDraft = (r: Row): Draft => ({
   kamus: r.kamus_tambahan ?? [],
   kunci: r.kunci_konten ?? {},
   kesalahan: r.kesalahan_kritis ?? {},
-  bobotKomunikasi: Number(r.bobot_komunikasi ?? 20),
+  bobotKomunikasi: (() => {
+    const raw = Number(r.bobot_komunikasi ?? 20);
+    if (!Number.isFinite(raw) || raw <= 0) return 20;
+    return raw <= 1 ? Math.round(raw * 100) : Math.round(raw);
+  })(),
   modeRilis: r.mode_rilis ?? [],
   obatLainSuplemen: parseObatLain(r.obat_lain_suplemen),
   interaksiDitanam: typeof r.interaksi_ditanam === "string" ? r.interaksi_ditanam : "",
@@ -154,7 +167,7 @@ export async function fetchDraft(id: string, ownerId: string): Promise<Draft | n
 
 export async function createDraft(
   ownerId: string,
-  v: { kode: string; jenis: string; judul: string; progres: number },
+  v: { kode: string; jenis: string; judul: string; fokusKie?: string; instruksiTugas?: string; progres: number },
 ): Promise<Draft> {
   const { data, error } = await supabase
     .from("skenario_praktikum")
@@ -162,9 +175,14 @@ export async function createDraft(
       kode_skenario: v.kode,
       jenis: v.jenis,
       judul: v.judul,
+      fokus_kie: v.fokusKie?.trim() || null,
+      instruksi_tugas: v.instruksiTugas?.trim() || null,
       status_rilis: STATUS_DRAFT,
       progres_langkah: v.progres,
       kalimat_pembuka: "",
+      mode_rilis: ["mandiri"],
+      bobot_komunikasi: 20,
+      bobot_konten: 80,
       id_dosen_penyusun: ownerId,
     })
     .select(COLS)
@@ -178,6 +196,8 @@ export async function updateDraft(id: string, ownerId: string, p: DraftPatch): P
   if (p.kode !== undefined) row.kode_skenario = p.kode;
   if (p.jenis !== undefined) row.jenis = p.jenis;
   if (p.judul !== undefined) row.judul = p.judul;
+  if (p.fokusKie !== undefined) row.fokus_kie = p.fokusKie.trim() || null;
+  if (p.instruksiTugas !== undefined) row.instruksi_tugas = p.instruksiTugas.trim() || null;
   if (p.progres !== undefined) row.progres_langkah = p.progres;
   if (p.profil !== undefined) row.profil_pasien = p.profil;
   if (p.kalimat !== undefined) row.kalimat_pembuka = p.kalimat;
@@ -205,7 +225,7 @@ export async function updateDraft(id: string, ownerId: string, p: DraftPatch): P
     row.bobot_komunikasi = p.bobotKomunikasi;
     row.bobot_konten = p.bobotKonten;
   }
-  if (p.modeRilis !== undefined) row.mode_rilis = p.modeRilis;
+  if (p.modeRilis !== undefined) row.mode_rilis = normalizeModes(p.modeRilis);
   if (p.finalize) {
     row.status_rilis = STATUS_RILIS;
     row.frozen_at = new Date().toISOString();
@@ -244,7 +264,6 @@ export async function deleteSkenario(id: string, ownerId: string): Promise<void>
     .is("frozen_at", null);
 
   if (error) {
-    console.error("🔥 SUPABASE RAW ERROR:", error);
     throw new Error("Gagal menghapus skenario. Periksa koneksi Anda.");
   }
 }
@@ -342,7 +361,6 @@ async function buatVersiBaruDirect(
     .single();
 
   if (insErr || !inserted?.id) {
-    console.error("🔥 FALLBACK buatVersiBaruDirect ERROR:", insErr);
     throw new Error("Gagal membuat versi baru. Periksa koneksi lalu coba lagi.");
   }
 

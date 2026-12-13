@@ -47,13 +47,13 @@ export default function ForceChangePasswordPage() {
     setError(null);
 
     if (newPassword.length < 8) {
-      return setError("Kata sandi baru minimal terdiri dari 8 karakter.");
+      return setError("Password baru minimal 8 karakter.");
     }
     if (defaultDobPw && newPassword === defaultDobPw) {
-      return setError("Kata sandi baru tidak boleh sama dengan tanggal lahir (DDMMYYYY).");
+      return setError("Password baru tidak boleh sama dengan tanggal lahir (DDMMYYYY).");
     }
     if (newPassword !== confirmPassword) {
-      return setError("Konfirmasi kata sandi baru tidak cocok.");
+      return setError("Konfirmasi password tidak cocok.");
     }
 
     setSaving(true);
@@ -62,7 +62,8 @@ export default function ForceChangePasswordPage() {
       await refreshProfile();
       navigate(homeFor(profile.peran), { replace: true });
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Gagal memperbarui kata sandi.");
+      setError(err instanceof Error ? err.message : "Gagal menyimpan password.");
+    } finally {
       setSaving(false);
     }
   }
@@ -73,11 +74,18 @@ export default function ForceChangePasswordPage() {
         <div className="border-b border-line bg-navy-900 px-6 py-5 text-white">
           <div className="flex items-center justify-between">
             <span className="inline-flex items-center gap-2 rounded-full bg-white/10 px-3 py-1 text-[11px] font-semibold text-gold-400">
-              <ShieldCheck size={13} /> Aktivasi Keamanan Akun
+              <ShieldCheck size={13} /> Ganti Password Awal
             </span>
             <button
               type="button"
               onClick={async () => {
+                try {
+                  Object.keys(window.sessionStorage).forEach((k) => {
+                    if (k.startsWith("vikie_")) window.sessionStorage.removeItem(k);
+                  });
+                } catch {
+                  // Abaikan jika sessionStorage tidak tersedia
+                }
                 await signOut();
                 qc.clear();
               }}
@@ -86,14 +94,13 @@ export default function ForceChangePasswordPage() {
               <LogOut size={13} /> Keluar
             </button>
           </div>
-          <h1 className="mt-3 text-xl font-bold">Buat Kata Sandi Baru</h1>
+          <h1 className="mt-3 text-xl font-bold">Buat Password Baru</h1>
           <p className="mt-1 text-xs leading-relaxed text-slate-300">
-            Demi keamanan akun, Anda harus segera mengganti kata sandi bawaan sebelum melanjutkan ke
-            portal VIKIE.
+            Ganti password awal Anda sebelum mulai menggunakan VIKIE.
           </p>
         </div>
 
-        <div className="p-6">
+        <div data-tour="force-password-form" className="p-6">
           <div className="rounded-xl border border-line bg-cream/70 px-4 py-3 text-xs">
             <p className="font-semibold text-navy-900">{profile.nama_lengkap}</p>
             <p className="mt-0.5 text-muted">
@@ -105,7 +112,7 @@ export default function ForceChangePasswordPage() {
           <form onSubmit={onSubmit} className="mt-5 space-y-4">
             <div>
               <label htmlFor="new-pw" className="block text-xs font-semibold text-ink">
-                Kata Sandi Baru
+                Password Baru
               </label>
               <div className="relative mt-1.5">
                 <input
@@ -129,7 +136,7 @@ export default function ForceChangePasswordPage() {
 
             <div>
               <label htmlFor="confirm-pw" className="block text-xs font-semibold text-ink">
-                Konfirmasi Kata Sandi Baru
+                Ulangi Password Baru
               </label>
               <div className="relative mt-1.5">
                 <input
@@ -138,7 +145,7 @@ export default function ForceChangePasswordPage() {
                   autoComplete="new-password"
                   value={confirmPassword}
                   onChange={(e) => setConfirmPassword(e.target.value)}
-                  placeholder="Ulangi kata sandi baru"
+                  placeholder="Ketik ulang password baru"
                   className="w-full rounded-xl border border-line bg-white py-2.5 pl-3.5 pr-10 text-sm text-ink outline-none transition focus:border-navy-900 focus:ring-2 focus:ring-navy-900/10"
                 />
                 <button
@@ -168,7 +175,7 @@ export default function ForceChangePasswordPage() {
                       : "text-slate-300"
                   }
                 />
-                Konfirmasi kata sandi cocok
+                Konfirmasi password cocok
               </p>
             </div>
 
@@ -189,11 +196,11 @@ export default function ForceChangePasswordPage() {
             >
               {saving ? (
                 <>
-                  <Loader2 size={15} className="animate-spin" /> Menyimpan Kata Sandi...
+                  <Loader2 size={15} className="animate-spin" /> Menyimpan...
                 </>
               ) : (
                 <>
-                  <KeyRound size={15} className="text-gold-400" /> Simpan &amp; Masuk ke Portal
+                  <KeyRound size={15} className="text-gold-400" /> Simpan &amp; Lanjutkan
                 </>
               )}
             </button>

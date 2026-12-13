@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 import io
 import logging
+import threading
 import os
 import subprocess
 import tempfile
@@ -66,39 +67,6 @@ def _decode_with_soundfile(audio_bytes: bytes) -> tuple[np.ndarray, int] | None:
         y, sr = sf.read(io.BytesIO(audio_bytes), dtype="float32", always_2d=False)
         return np.asarray(y, dtype=np.float32), int(sr)
     except Exception:
-        return None
-
-
-def _decode_with_pyav(audio_bytes: bytes) -> tuple[np.ndarray, int] | None:
-    try:
-        import av  # type: ignore[import-not-found]
-    except ImportError:
-        return None
-
-    try:
-        container = av.open(io.BytesIO(audio_bytes))
-        audio_stream = next((s for s in container.streams if s.type == "audio"), None)
-        if audio_stream is None:
-            container.close()
-            return None
-
-        resampler = av.AudioResampler(format="fltp", layout="mono", rate=TARGET_SR)
-        chunks: list[np.ndarray] = []
-        for frame in container.decode(audio_stream):
-            resampled = resampler.resample(frame)
-            frames = resampled if isinstance(resampled, list) else [resampled]
-            for rf in frames:
-                if rf is None:
-                    continue
-                arr = rf.to_ndarray()
-                chunks.append(arr.reshape(-1).astype(np.float32, copy=False))
-        container.close()
-
-        if not chunks:
-            return None
-        return np.concatenate(chunks), TARGET_SR
-    except Exception as exc:
-        logger.debug("PyAV decode gagal: %s", exc)
         return None
 
 
@@ -174,7 +142,6 @@ def decode_audio_bytes_to_mono_16k(
 
     decoded = (
         _decode_with_soundfile(audio_bytes)
-        or _decode_with_pyav(audio_bytes)
         or _decode_with_ffmpeg(audio_bytes)
     )
 
@@ -200,30 +167,28 @@ def decode_audio_bytes_to_mono_16k(
     return y_16k, TARGET_SR
 
 
-def _get_silero_model() -> tuple[Any, str | None]:
-    """Lazy-load Silero VAD (prioritas ONNX agar ringan di CPU tanpa PyTorch berat)."""
-    global _SILERO_MODEL, _SILERO_ENGINE, _SILERO_INIT_TRIED
-    if _SILERO_INIT_TRIED:
-        return _SILERO_MODEL, _SILERO_ENGINE
+_SILERO_LOCK = threading.Lock()
 
-    _SILERO_INIT_TRIED = True
-    try:
-        from silero_vad import load_silero_vad  # type: ignore[import-not-found]
+
+def _get_silero_model() -> tuple[Any, str | None]:
+    """Lazy-load Silero VAD (mode Torch; fallback ke RMS jika tidak tersedia)."""
+    global _SILERO_MODEL, _SILERO_ENGINE, _SILERO_INIT_TRIED
+    with _SILERO_LOCK:
+        if _SILERO_INIT_TRIED:
+            return _SILERO_MODEL, _SILERO_ENGINE
 
         try:
-            _SILERO_MODEL = load_silero_vad(onnx=True)
-            _SILERO_ENGINE = "silero_onnx"
-            return _SILERO_MODEL, _SILERO_ENGINE
-        except Exception as onnx_exc:
-            logger.debug("Silero VAD ONNX tidak tersedia (%s); mencoba mode Torch.", onnx_exc)
+            from silero_vad import load_silero_vad  # type: ignore[import-not-found]
+
             _SILERO_MODEL = load_silero_vad(onnx=False)
             _SILERO_ENGINE = "silero_torch"
-            return _SILERO_MODEL, _SILERO_ENGINE
-    except Exception as exc:
-        logger.info("Silero VAD belum terpasang (%s); memakai fallback VAD berbasis energi RMS.", exc)
-        _SILERO_MODEL = None
-        _SILERO_ENGINE = None
-        return None, None
+        except Exception as exc:
+            logger.info("Silero VAD belum terpasang (%s); memakai fallback VAD berbasis energi RMS.", exc)
+            _SILERO_MODEL = None
+            _SILERO_ENGINE = None
+        finally:
+            _SILERO_INIT_TRIED = True
+        return _SILERO_MODEL, _SILERO_ENGINE
 
 
 def _run_silero_vad(
@@ -239,14 +204,15 @@ def _run_silero_vad(
     try:
         from silero_vad import get_speech_timestamps  # type: ignore[import-not-found]
 
-        raw_ts = get_speech_timestamps(
-            y_16k,
-            model,
-            sampling_rate=TARGET_SR,
-            min_silence_duration_ms=int(round(min_silence_sec * 1000)),
-            min_speech_duration_ms=int(round(min_speech_sec * 1000)),
-            return_seconds=True,
-        )
+        with _SILERO_LOCK:
+            raw_ts = get_speech_timestamps(
+                y_16k,
+                model,
+                sampling_rate=TARGET_SR,
+                min_silence_duration_ms=int(round(min_silence_sec * 1000)),
+                min_speech_duration_ms=int(round(min_speech_sec * 1000)),
+                return_seconds=True,
+            )
         segments = [
             SpeechSegment(start_sec=float(seg["start"]), end_sec=float(seg["end"]))
             for seg in raw_ts
@@ -281,9 +247,25 @@ def _run_rms_vad_fallback(
     if rms.size == 0:
         return []
 
-    noise_floor = float(np.percentile(rms, 15))
+    p05 = float(np.percentile(rms, 5))
+    p15 = float(np.percentile(rms, 15))
     speech_ref = float(np.percentile(rms, 90))
-    threshold = max(0.004, noise_floor * 2.2, speech_ref * 0.14)
+    if speech_ref < 0.002:
+        return []
+
+    abs_floor = 0.0025
+    # Hindari bug push-to-talk saat bicara kontinu (>=85% durasi) membuat persentil ke-15
+    # ikut tinggi sehingga noise_floor * 2.2 melampaui puncak sinyal suara.
+    if p15 < speech_ref * 0.25:
+        adaptive_noise = min(p15 * 2.2, speech_ref * 0.45)
+    elif p05 < speech_ref * 0.25:
+        adaptive_noise = min(p05 * 2.2, speech_ref * 0.45)
+    else:
+        adaptive_noise = 0.0
+
+    threshold = max(abs_floor, adaptive_noise, speech_ref * 0.14)
+    # Pastikan ambang tidak pernah melebihi 55% referensi bicara aktif
+    threshold = min(threshold, max(abs_floor, speech_ref * 0.55))
     active_frames = rms >= threshold
 
     raw_segments: list[SpeechSegment] = []

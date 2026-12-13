@@ -1,8 +1,11 @@
+import { getAuthHeaders, getAuthHeadersSync } from "@/api/authHeaders";
+import type { MandiriTimerConfig } from "@/lib/mandiriTimer";
 import type { CaseMode } from "@/types/simulation";
 import type { EvaluationStatusEnum, PatientPersonaContext } from "@/types/session";
 import {
   normalizePatientEmotion,
   type ElevenLabsAlignment,
+  type EmotionSegment,
   type PatientEmotion,
 } from "@/lib/avatarVisemes";
 
@@ -96,6 +99,37 @@ function normalizeAlignment(raw: unknown): ElevenLabsAlignment | null {
   };
 }
 
+function normalizeEmotionSegments(raw: unknown): EmotionSegment[] {
+  if (!Array.isArray(raw)) return [];
+  const out: EmotionSegment[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== "object") continue;
+    const obj = item as Record<string, unknown>;
+    const text = typeof obj.text === "string" ? obj.text.trim() : "";
+    if (!text) continue;
+    const emotion =
+      normalizePatientEmotion(typeof obj.emotion === "string" ? obj.emotion : null) ?? "neutral";
+    const rawInt = Number(obj.intensity);
+    const intensity = Number.isFinite(rawInt) ? Math.max(0, Math.min(1, rawInt)) : 0.75;
+    const charStart =
+      typeof obj.char_start === "number" && Number.isFinite(obj.char_start)
+        ? Math.max(0, Math.floor(obj.char_start))
+        : undefined;
+    const charEnd =
+      typeof obj.char_end === "number" && Number.isFinite(obj.char_end)
+        ? Math.max(0, Math.floor(obj.char_end))
+        : undefined;
+    out.push({
+      text,
+      emotion,
+      intensity,
+      char_start: charStart,
+      char_end: charEnd,
+    });
+  }
+  return out;
+}
+
 export interface TurnHistoryPayload {
   role: "student" | "patient";
   text: string;
@@ -123,11 +157,13 @@ export interface StartSimulationApiResponse {
   createdAt: string;
   isResumed?: boolean;
   durasiAktifDetik?: number;
+  konfigurasiWaktu?: MandiriTimerConfig | null;
   transcript?: ResumedTranscriptItem[];
   audioBase64?: string | null;
   audioMimeType?: string;
   alignment?: ElevenLabsAlignment | null;
   emotion?: PatientEmotion;
+  emotionSegments?: EmotionSegment[];
 }
 
 export interface SendTurnApiResponse {
@@ -144,6 +180,7 @@ export interface SendTurnApiResponse {
   audioMimeType?: string;
   alignment?: ElevenLabsAlignment | null;
   emotion?: PatientEmotion;
+  emotionSegments?: EmotionSegment[];
 }
 
 export interface SynthesizeSpeechApiResponse {
@@ -151,6 +188,7 @@ export interface SynthesizeSpeechApiResponse {
   audioMimeType: string;
   alignment: ElevenLabsAlignment | null;
   emotion: PatientEmotion;
+  emotionSegments?: EmotionSegment[];
 }
 
 export interface TurnVocalMetrics {
@@ -177,6 +215,7 @@ export interface TranscribeSpeechApiResponse {
   model: string;
   statusAsrValid: boolean;
   vocalMetrics: TurnVocalMetrics | null;
+  sttReceiptId?: string | null;
 }
 
 export interface FinishChecklistItem {
@@ -203,24 +242,44 @@ export async function startSimulationApi(params: {
   mode: CaseMode;
   idMahasiswa: string;
   waktuMulaiDetik?: number;
+  konfigurasiWaktu?: MandiriTimerConfig | null;
 }): Promise<StartSimulationApiResponse> {
+  const headers = await getAuthHeaders({ "Content-Type": "application/json" });
   const res = await fetch(`${API_BASE}/api/simulation/start`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers,
     body: JSON.stringify({
       skenario_id: params.skenarioId,
       mode: params.mode,
       id_mahasiswa: params.idMahasiswa,
       waktu_mulai_detik: params.waktuMulaiDetik ?? 0,
+      ...(params.konfigurasiWaktu ? { konfigurasi_waktu: params.konfigurasiWaktu } : {}),
     }),
   });
 
   if (!res.ok) {
     const err = await res.json().catch(() => null);
-    throw new Error(err?.detail || "Gagal memulai sesi simulasi.");
+    const error = new Error(err?.detail || "Gagal memulai sesi simulasi.") as Error & {
+      status?: number;
+    };
+    error.status = res.status;
+    throw error;
   }
 
   const data = await res.json();
+  const rawCfg = data.konfigurasi_waktu;
+  const konfigurasiWaktu: MandiriTimerConfig | null =
+    rawCfg && typeof rawCfg === "object"
+      ? {
+          batas_waktu_aktif: rawCfg.batas_waktu_aktif !== false,
+          maks_durasi_simulasi_menit: Number(rawCfg.maks_durasi_simulasi_menit) || 10,
+          maks_durasi_dokumentasi_menit: Number(rawCfg.maks_durasi_dokumentasi_menit) || 3,
+          penalti_aktif: rawCfg.penalti_aktif === true,
+          penalti_overtime_simulasi: Number(rawCfg.penalti_overtime_simulasi ?? 3),
+          penalti_overtime_dokumentasi: Number(rawCfg.penalti_overtime_dokumentasi ?? 3),
+        }
+      : null;
+
   return {
     sessionId: data.session_id,
     skenarioId: data.skenario_id,
@@ -238,11 +297,13 @@ export async function startSimulationApi(params: {
         : typeof data.durasiAktifDetik === "number"
           ? data.durasiAktifDetik
           : 0,
+    konfigurasiWaktu,
     transcript: Array.isArray(data.transcript) ? data.transcript : [],
     audioBase64: typeof data.audio_base64 === "string" ? data.audio_base64 : null,
     audioMimeType: typeof data.audio_mime_type === "string" ? data.audio_mime_type : "audio/mpeg",
     alignment: normalizeAlignment(data.alignment),
     emotion: normalizePatientEmotion(data.emotion) ?? undefined,
+    emotionSegments: normalizeEmotionSegments(data.emotion_segments),
   };
 }
 
@@ -254,11 +315,13 @@ export async function sendSimulationTurnApi(params: {
   waktuMulaiDetik: number;
   statusAsrValid?: boolean;
   vocalMetrics?: TurnVocalMetrics | null;
+  sttReceiptId?: string | null;
   history: TurnHistoryPayload[];
 }): Promise<SendTurnApiResponse> {
+  const headers = await getAuthHeaders({ "Content-Type": "application/json" });
   const res = await fetch(`${API_BASE}/api/simulation/turn`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers,
     body: JSON.stringify({
       session_id: params.sessionId,
       skenario_id: params.skenarioId,
@@ -267,6 +330,7 @@ export async function sendSimulationTurnApi(params: {
       waktu_mulai_detik: params.waktuMulaiDetik,
       status_asr_valid: params.statusAsrValid ?? true,
       vocal_metrics: params.vocalMetrics ?? null,
+      stt_receipt_id: params.sttReceiptId ?? null,
       history: params.history,
     }),
   });
@@ -291,6 +355,7 @@ export async function sendSimulationTurnApi(params: {
     audioMimeType: typeof data.audio_mime_type === "string" ? data.audio_mime_type : "audio/mpeg",
     alignment: normalizeAlignment(data.alignment),
     emotion: normalizePatientEmotion(data.emotion) ?? undefined,
+    emotionSegments: normalizeEmotionSegments(data.emotion_segments),
   };
 }
 
@@ -300,9 +365,10 @@ export async function synthesizePatientSpeechApi(params: {
   jenisKelamin?: string;
   modelId?: string;
 }): Promise<SynthesizeSpeechApiResponse> {
+  const headers = await getAuthHeaders({ "Content-Type": "application/json" });
   const res = await fetch(`${API_BASE}/api/simulation/tts`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers,
     body: JSON.stringify({
       text: params.text,
       voice_id: params.voiceId,
@@ -322,6 +388,7 @@ export async function synthesizePatientSpeechApi(params: {
     audioMimeType: typeof data.audio_mime_type === "string" ? data.audio_mime_type : "audio/mpeg",
     alignment: normalizeAlignment(data.alignment),
     emotion: normalizePatientEmotion(data.emotion) ?? "neutral",
+    emotionSegments: normalizeEmotionSegments(data.emotion_segments),
   };
 }
 
@@ -337,8 +404,10 @@ export async function transcribeStudentSpeechApi(params: {
     formData.append("context_hint", params.contextHint.trim());
   }
 
+  const headers = await getAuthHeaders();
   const res = await fetch(`${API_BASE}/api/simulation/stt`, {
     method: "POST",
+    headers,
     body: formData,
   });
 
@@ -356,6 +425,7 @@ export async function transcribeStudentSpeechApi(params: {
       data.vocal_metrics && typeof data.vocal_metrics === "object"
         ? (data.vocal_metrics as TurnVocalMetrics)
         : null,
+    sttReceiptId: typeof data.stt_receipt_id === "string" ? data.stt_receipt_id : null,
   };
 }
 
@@ -364,11 +434,14 @@ export async function pauseSimulationDurationApi(params: {
   durasiDetik: number;
   keepalive?: boolean;
 }): Promise<{ synced: boolean; durasiAktifDetik?: number }> {
+  const headers = params.keepalive
+    ? getAuthHeadersSync({ "Content-Type": "application/json" })
+    : await getAuthHeaders({ "Content-Type": "application/json" });
   const res = await fetch(
     `${API_BASE}/api/simulation/${encodeURIComponent(params.sessionId)}/pause`,
     {
       method: "PATCH",
-      headers: { "Content-Type": "application/json" },
+      headers,
       body: JSON.stringify({ durasi_detik: Math.max(0, Math.floor(params.durasiDetik)) }),
       keepalive: params.keepalive ?? false,
     },
@@ -395,9 +468,10 @@ export async function finishSimulationApi(params: {
   forceFinish?: boolean;
   discardOnForceFinish?: boolean;
 }): Promise<FinishSimulationApiResponse> {
+  const headers = await getAuthHeaders({ "Content-Type": "application/json" });
   const res = await fetch(`${API_BASE}/api/simulation/finish`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers,
     body: JSON.stringify({
       session_id: params.sessionId,
       skenario_id: params.skenarioId,
@@ -447,11 +521,12 @@ export async function saveSimulationDocumentationApi(
   sessionId: string,
   payload: SaveDocumentationPayload,
 ): Promise<{ id: string; sessionId: string; saved: boolean }> {
+  const headers = await getAuthHeaders({ "Content-Type": "application/json" });
   const res = await fetch(
     `${API_BASE}/api/simulation/${encodeURIComponent(sessionId)}/documentation`,
     {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers,
       body: JSON.stringify(payload),
     },
   );

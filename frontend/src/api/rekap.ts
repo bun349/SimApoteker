@@ -1,3 +1,8 @@
+import {
+  getAuthHeaders,
+  isClientAuthOrStateError,
+  throwIfClientHttpError,
+} from "@/api/authHeaders";
 import { supabase } from "@/lib/supabase";
 
 const API_BASE =
@@ -14,6 +19,8 @@ export interface RecapKelasOption {
   id: string;
   nama_kelas: string;
   kode_kelas?: string | null;
+  status?: string | null;
+  is_active?: boolean | null;
 }
 
 export interface RecapTugasOption {
@@ -120,6 +127,7 @@ interface FetchDosenRecapParams {
   idTugas?: string;
   status?: RecapStatusFilter;
   search?: string;
+  onlyActiveClasses?: boolean;
 }
 
 function toNum(v: unknown): number | null {
@@ -192,16 +200,26 @@ async function fetchDosenRecapFromSupabase(
     new Set([params.idDosen, params.authUserId].filter((x): x is string => Boolean(x))),
   );
 
+  const isClassActiveRow = (k: Record<string, any>) => {
+    const st = String(k.status || "").trim().toLowerCase();
+    if (st === "arsip") return false;
+    if (k.is_active === false) return false;
+    return true;
+  };
+
   // 1. Ambil kelas milik dosen (kelas.id_dosen + plotting dosen_kelas)
   const { data: kelasData, error: kelasErr } = await supabase
     .from("kelas")
-    .select("id, nama_kelas, kode_kelas, id_dosen")
+    .select("id, nama_kelas, kode_kelas, id_dosen, status, is_active")
     .in("id_dosen", dosenCandidates)
     .order("nama_kelas", { ascending: true });
 
   if (kelasErr) throw new Error("Gagal mengambil data kelas dosen.");
 
-  const kelasRows = ((kelasData || []) as Array<Record<string, any>>).slice();
+  const rawKelasList = ((kelasData || []) as Array<Record<string, any>>).filter((k) =>
+    params.onlyActiveClasses ? isClassActiveRow(k) : true,
+  );
+  const kelasRows = rawKelasList.slice();
   const kelasMap = new Map<string, Record<string, any>>();
   for (const k of kelasRows) {
     if (k.id) kelasMap.set(String(k.id), k);
@@ -222,9 +240,10 @@ async function fetchDosenRecapFromSupabase(
     if (plottedIds.length > 0) {
       const { data: pkData } = await supabase
         .from("kelas")
-        .select("id, nama_kelas, kode_kelas, id_dosen")
+        .select("id, nama_kelas, kode_kelas, id_dosen, status, is_active")
         .in("id", plottedIds);
       for (const k of (pkData || []) as Array<Record<string, any>>) {
+        if (params.onlyActiveClasses && !isClassActiveRow(k)) continue;
         if (k.id && !kelasMap.has(String(k.id))) {
           kelasMap.set(String(k.id), k);
           kelasRows.push(k);
@@ -283,29 +302,36 @@ async function fetchDosenRecapFromSupabase(
   if (missingKelasIds.length > 0) {
     const { data: extraKelas } = await supabase
       .from("kelas")
-      .select("id, nama_kelas, kode_kelas, id_dosen")
+      .select("id, nama_kelas, kode_kelas, id_dosen, status, is_active")
       .in("id", missingKelasIds);
     for (const k of (extraKelas || []) as Array<Record<string, any>>) {
+      if (params.onlyActiveClasses && !isClassActiveRow(k)) continue;
       if (k.id && !kelasMap.has(String(k.id))) {
         kelasMap.set(String(k.id), k);
         kelasRows.push(k);
       }
     }
-    for (const mkId of missingKelasIds) {
-      if (!kelasMap.has(mkId)) {
-        const fallbackK = { id: mkId, nama_kelas: "Kelas", kode_kelas: null, id_dosen: null };
-        kelasMap.set(mkId, fallbackK);
-        kelasRows.push(fallbackK);
+    if (!params.onlyActiveClasses) {
+      for (const mkId of missingKelasIds) {
+        if (!kelasMap.has(mkId)) {
+          const fallbackK = { id: mkId, nama_kelas: "Kelas", kode_kelas: null, id_dosen: null };
+          kelasMap.set(mkId, fallbackK);
+          kelasRows.push(fallbackK);
+        }
       }
     }
     kelasRows.sort((a, b) => String(a.nama_kelas || "").localeCompare(String(b.nama_kelas || "")));
   }
 
+  const scopedTugasRowsRaw = params.onlyActiveClasses
+    ? tugasRowsRaw.filter((t) => kelasMap.has(String(t.id_kelas || "")))
+    : tugasRowsRaw;
+
   const finalAllKelasIds = Array.from(kelasMap.keys());
 
   // Ambil metadata skenario terpisah
   const skenarioIds = Array.from(
-    new Set(tugasRowsRaw.map((t) => String(t.id_skenario || "")).filter(Boolean)),
+    new Set(scopedTugasRowsRaw.map((t) => String(t.id_skenario || "")).filter(Boolean)),
   );
   const skenarioMap = new Map<string, Record<string, any>>();
   if (skenarioIds.length > 0) {
@@ -318,7 +344,7 @@ async function fetchDosenRecapFromSupabase(
     }
   }
 
-  const allTugas: RecapTugasOption[] = tugasRowsRaw.map((t) => {
+  const allTugas: RecapTugasOption[] = scopedTugasRowsRaw.map((t) => {
     const skId = String(t.id_skenario || "");
     const sken = skenarioMap.get(skId) || {};
     const klsId = String(t.id_kelas || "");
@@ -373,16 +399,54 @@ async function fetchDosenRecapFromSupabase(
     }
   }
 
-  // 3. Ambil mahasiswa pada cakupan kelas aktif
+  // 3. Ambil mahasiswa pada cakupan kelas aktif (union pengguna.id_kelas dan anggota_kelas)
   let studentRows: Array<Record<string, any>> = [];
   if (activeKelasIds.length > 0) {
-    const { data: mhsData } = await supabase
-      .from("pengguna")
-      .select("id, nama_lengkap, nomor_induk, email, id_kelas")
-      .eq("peran", "mahasiswa")
-      .in("id_kelas", activeKelasIds)
-      .order("nama_lengkap", { ascending: true });
-    studentRows = (mhsData || []) as Array<Record<string, any>>;
+    const studentById = new Map<string, Record<string, any>>();
+    const [{ data: mhsData }, { data: akData }] = await Promise.all([
+      supabase
+        .from("pengguna")
+        .select("id, nama_lengkap, nomor_induk, email, id_kelas")
+        .eq("peran", "mahasiswa")
+        .in("id_kelas", activeKelasIds)
+        .order("nama_lengkap", { ascending: true }),
+      supabase
+        .from("anggota_kelas")
+        .select("id_mahasiswa, id_kelas")
+        .in("id_kelas", activeKelasIds),
+    ]);
+    for (const m of (mhsData || []) as Array<Record<string, any>>) {
+      if (m.id) studentById.set(String(m.id), m);
+    }
+    const extraClassByMhs = new Map<string, string>();
+    for (const ak of (akData || []) as Array<{ id_mahasiswa?: string; id_kelas?: string }>) {
+      const mid = String(ak.id_mahasiswa || "");
+      if (mid && !studentById.has(mid)) {
+        extraClassByMhs.set(mid, String(ak.id_kelas || ""));
+      }
+    }
+    const extraIds = Array.from(extraClassByMhs.keys());
+    for (let i = 0; i < extraIds.length; i += 100) {
+      const { data: exMhs } = await supabase
+        .from("pengguna")
+        .select("id, nama_lengkap, nomor_induk, email, id_kelas")
+        .eq("peran", "mahasiswa")
+        .in("id", extraIds.slice(i, i + 100));
+      for (const m of (exMhs || []) as Array<Record<string, any>>) {
+        const mid = String(m.id || "");
+        if (mid && !studentById.has(mid)) {
+          studentById.set(mid, {
+            ...m,
+            id_kelas: m.id_kelas && activeKelasIds.includes(String(m.id_kelas))
+              ? m.id_kelas
+              : extraClassByMhs.get(mid),
+          });
+        }
+      }
+    }
+    studentRows = Array.from(studentById.values()).sort((a, b) =>
+      String(a.nama_lengkap || "").localeCompare(String(b.nama_lengkap || "")),
+    );
   }
 
   const studentIds = studentRows.map((m) => String(m.id)).filter(Boolean);
@@ -721,6 +785,7 @@ async function fetchDosenRecapFromSupabase(
         : [];
     for (const kk of kkItems) {
       if (!kk || typeof kk !== "object") continue;
+      if (kk.dikoreksi) continue;
       const kode = String(kk.id || kk.kode || "KK");
       const judul = String(kk.judul || kk.deskripsi || kode);
       const key = `KK::${kode}::${judul}`;
@@ -812,6 +877,8 @@ async function fetchDosenRecapFromSupabase(
         id: String(k.id),
         nama_kelas: String(k.nama_kelas || "Kelas"),
         kode_kelas: k.kode_kelas ? String(k.kode_kelas) : null,
+        status: k.status ? String(k.status) : null,
+        is_active: typeof k.is_active === "boolean" ? k.is_active : null,
       })),
       tugas_list: allTugas,
     },
@@ -851,15 +918,19 @@ export async function fetchDosenRecapApi(
     if (params.idTugas && params.idTugas !== "semua") qs.set("id_tugas", params.idTugas);
     if (params.status && params.status !== "semua") qs.set("status", params.status);
     if (params.search && params.search.trim()) qs.set("search", params.search.trim());
+    if (params.onlyActiveClasses) qs.set("only_active_classes", "true");
 
-    const res = await fetch(`${API_BASE}/api/evaluation/dosen/rekap?${qs.toString()}`);
+    const headers = await getAuthHeaders();
+    const res = await fetch(`${API_BASE}/api/evaluation/dosen/rekap?${qs.toString()}`, { headers });
     if (res.ok) {
       const json = (await res.json()) as DosenRecapResponse;
       if (json && json.filters && Array.isArray(json.students)) {
         return json;
       }
     }
-  } catch {
+    await throwIfClientHttpError(res, "Anda tidak memiliki akses ke rekap kelas ini.");
+  } catch (err) {
+    if (isClientAuthOrStateError(err)) throw err;
     // Fallback langsung ke Supabase jika backend sedang tidak terjangkau / belum direstart
   }
 

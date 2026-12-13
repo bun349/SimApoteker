@@ -4,7 +4,6 @@ import { useQuery } from "@tanstack/react-query";
 import {
   Activity,
   BarChart3,
-  BookOpen,
   BookOpenCheck,
   Building2,
   CalendarClock,
@@ -19,6 +18,7 @@ import {
 import { cn } from "@/lib/utils";
 import { useUiStore } from "@/store/uiStore";
 import { useAuthStore } from "@/store/authStore";
+import { useOnline } from "@/hooks/useOnline";
 import { fetchDosenReviewQueueApi } from "@/api/antrean";
 import type { Role } from "@/types/auth";
 
@@ -27,6 +27,7 @@ interface NavItem {
   label: string;
   icon: LucideIcon;
   end?: boolean;
+  tourId?: string;
 }
 
 interface NavGroup {
@@ -39,16 +40,15 @@ const navByRole: Record<Role, NavGroup[]> = {
     {
       heading: "SIMULASI",
       items: [
-        { to: "/", label: "Dashboard", icon: LayoutDashboard, end: true },
-        { to: "/simulasi", label: "Katalog Kasus", icon: FolderOpen },
-        { to: "/riwayat", label: "Riwayat Simulasi", icon: History },
+        { to: "/", label: "Dashboard", icon: LayoutDashboard, end: true, tourId: "nav-mhs-dashboard" },
+        { to: "/simulasi", label: "Katalog Kasus", icon: FolderOpen, tourId: "nav-mhs-simulasi" },
+        { to: "/riwayat", label: "Riwayat Simulasi", icon: History, tourId: "nav-mhs-riwayat" },
       ],
     },
     {
       heading: "AKUN",
       items: [
-        { to: "/panduan", label: "Panduan Pengguna", icon: BookOpen },
-        { to: "/pengaturan", label: "Pengaturan", icon: Settings },
+        { to: "/pengaturan", label: "Pengaturan", icon: Settings, tourId: "nav-mhs-pengaturan" },
       ],
     },
   ],
@@ -56,18 +56,17 @@ const navByRole: Record<Role, NavGroup[]> = {
     {
       heading: "Pengajaran",
       items: [
-        { to: "/dosen", label: "Dashboard Dosen", icon: LayoutDashboard, end: true },
-        { to: "/dosen/antrean", label: "Antrean Tinjauan", icon: BookOpenCheck },
-        { to: "/dosen/rekap", label: "Rekap Kelas", icon: BarChart3 },
-        { to: "/dosen/kasus", label: "Bank Kasus", icon: Library },
-        { to: "/dosen/penugasan", label: "Penugasan Praktikum", icon: CalendarClock },
+        { to: "/dosen", label: "Dashboard Dosen", icon: LayoutDashboard, end: true, tourId: "nav-dosen-dashboard" },
+        { to: "/dosen/antrean", label: "Antrean Tinjauan", icon: BookOpenCheck, tourId: "nav-dosen-antrean" },
+        { to: "/dosen/rekap", label: "Rekap Kelas", icon: BarChart3, tourId: "nav-dosen-rekap" },
+        { to: "/dosen/kasus", label: "Bank Kasus", icon: Library, tourId: "nav-dosen-kasus" },
+        { to: "/dosen/penugasan", label: "Penugasan Praktikum", icon: CalendarClock, tourId: "nav-dosen-penugasan" },
       ],
     },
     {
       heading: "Akun",
       items: [
-        { to: "/dosen/panduan", label: "Panduan Pengguna", icon: BookOpen },
-        { to: "/dosen/pengaturan", label: "Pengaturan", icon: Settings },
+        { to: "/dosen/pengaturan", label: "Pengaturan", icon: Settings, tourId: "nav-dosen-pengaturan" },
       ],
     },
   ],
@@ -75,17 +74,16 @@ const navByRole: Record<Role, NavGroup[]> = {
     {
       heading: "Administrasi",
       items: [
-        { to: "/admin", label: "Dashboard Admin", icon: LayoutDashboard, end: true },
-        { to: "/admin/pengguna", label: "Manajemen Pengguna", icon: Users },
-        { to: "/admin/kelas", label: "Kelas & Tahun Ajaran", icon: Building2 },
-        { to: "/admin/audit", label: "Log & Pemeliharaan", icon: Activity },
+        { to: "/admin", label: "Dashboard Admin", icon: LayoutDashboard, end: true, tourId: "nav-admin-dashboard" },
+        { to: "/admin/pengguna", label: "Manajemen Pengguna", icon: Users, tourId: "nav-admin-pengguna" },
+        { to: "/admin/kelas", label: "Kelas & Tahun Ajaran", icon: Building2, tourId: "nav-admin-kelas" },
+        { to: "/admin/audit", label: "Log & Pemeliharaan", icon: Activity, tourId: "nav-admin-audit" },
       ],
     },
     {
       heading: "Akun",
       items: [
-        { to: "/admin/panduan", label: "Panduan Pengguna", icon: BookOpen },
-        { to: "/admin/pengaturan", label: "Pengaturan", icon: Settings },
+        { to: "/admin/pengaturan", label: "Pengaturan", icon: Settings, tourId: "nav-admin-pengaturan" },
       ],
     },
   ],
@@ -96,6 +94,7 @@ function Item({
   label,
   icon: Icon,
   end,
+  tourId,
   collapsed,
   badgeCount,
 }: NavItem & { collapsed: boolean; badgeCount?: number }) {
@@ -103,14 +102,15 @@ function Item({
     <NavLink
       to={to}
       end={end}
+      data-tour={tourId}
       title={collapsed ? label : undefined}
       className={({ isActive }) =>
         cn(
-          "flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm transition",
+          "group flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm transition-all duration-200",
           collapsed && "lg:justify-center lg:px-0",
           isActive
-            ? "bg-navy-900 font-semibold text-white"
-            : "font-medium text-muted hover:bg-slate-100 hover:text-ink",
+            ? "bg-navy-900 font-semibold text-white shadow-sm"
+            : "font-medium text-muted hover:translate-x-0.5 hover:bg-slate-100 hover:text-ink",
         )
       }
     >
@@ -118,7 +118,10 @@ function Item({
         <>
           <Icon
             size={17}
-            className={cn("shrink-0", isActive ? "text-gold-400" : "text-muted")}
+            className={cn(
+              "shrink-0 transition-transform duration-200 group-hover:scale-110",
+              isActive ? "text-gold-400" : "text-muted group-hover:text-navy-900",
+            )}
           />
           <span className={cn("flex-1 truncate", collapsed && "lg:hidden")}>{label}</span>
           {typeof badgeCount === "number" && badgeCount > 0 && (
@@ -142,6 +145,7 @@ export function Sidebar() {
   const { collapsed, mobileOpen, setMobileOpen } = useUiStore();
   const { pathname } = useLocation();
   const profile = useAuthStore((s) => s.profile);
+  const online = useOnline();
 
   const role = profile?.peran || "mahasiswa";
   const navGroups = navByRole[role];
@@ -190,7 +194,7 @@ export function Sidebar() {
           collapsed ? "lg:w-16" : "lg:w-60",
         )}
       >
-        <div className="overflow-y-auto overflow-x-hidden p-3">
+        <div data-tour="sidebar-nav" className="overflow-y-auto overflow-x-hidden p-3">
           {navGroups.map((group, index) => (
             <div key={group.heading} className={cn(index > 0 && "mt-5 border-t border-line pt-4")}>
               <p className={headingClass}>{group.heading}</p>
@@ -211,11 +215,16 @@ export function Sidebar() {
         <div className="border-t border-line px-4 py-3.5 text-xs text-muted">
           <div
             className={cn("flex items-center gap-2", collapsed && "lg:justify-center")}
-            title={collapsed ? "Server Aktif" : undefined}
+            title={collapsed ? (online ? "Terhubung" : "Koneksi Terputus") : undefined}
           >
-            <span className="h-2 w-2 shrink-0 rounded-full bg-olive-600" />
+            <span
+              className={cn(
+                "h-2 w-2 shrink-0 rounded-full",
+                online ? "animate-pulse bg-olive-600" : "bg-red-500",
+              )}
+            />
             <span className={cn("font-medium text-ink", collapsed && "lg:hidden")}>
-              Server Aktif
+              {online ? "Koneksi Aktif" : "Koneksi Terputus"}
             </span>
           </div>
           <p className={cn("mt-0.5 text-[11px] text-muted", collapsed && "lg:hidden")}>

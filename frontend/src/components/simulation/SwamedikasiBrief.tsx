@@ -1,15 +1,18 @@
-import { ArrowLeft, ArrowRight, ClipboardList, Clock, Info, Lightbulb, LockOpen, Quote, User, UserRound } from "lucide-react";
-import { Link, useNavigate, useSearchParams } from "react-router"; 
+import { ArrowLeft, ArrowRight, ClipboardList, Info, Lightbulb, LockOpen, Quote, User, UserRound } from "lucide-react";
+import { Link, useNavigate, useSearchParams } from "react-router";
 import type { CaseDetail } from "@/types/simulation";
 import { MicCheckCard } from "./MicCheckCard";
+import { MandiriTimerOptionsCard } from "./MandiriTimerOptionsCard";
 import { useMicStore } from "@/store/micStore";
 import { useOnline } from "@/hooks/useOnline";
+import { useGoBack } from "@/hooks/useGoBack";
 import { cn } from "@/lib/utils";
 
 export type SessionKind = "praktikum" | "mandiri";
 
 export function SwamedikasiBrief({ c, mode }: { c: CaseDetail; mode: SessionKind }) {
   const navigate = useNavigate();
+  const goBack = useGoBack(mode === "mandiri" ? "/?mode=mandiri" : "/");
   const [searchParams] = useSearchParams(); 
   const tugasId = searchParams.get("tugas"); 
 
@@ -33,12 +36,13 @@ export function SwamedikasiBrief({ c, mode }: { c: CaseDetail; mode: SessionKind
       {/* Bar atas */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3 text-sm">
-          <Link
-            to="/"
+          <button
+            type="button"
+            onClick={() => goBack()}
             className="inline-flex items-center gap-2 whitespace-nowrap rounded-lg border border-line bg-white px-4 py-2 font-medium hover:bg-cream"
           >
-            <ArrowLeft size={15} /> Kembali ke Dashboard
-          </Link>
+            <ArrowLeft size={15} /> Kembali
+          </button>
           <span className="text-muted">/</span>
           <span className="font-semibold">Detail Kasus {c.category || "Swamedikasi"}</span>
         </div>
@@ -64,24 +68,20 @@ export function SwamedikasiBrief({ c, mode }: { c: CaseDetail; mode: SessionKind
                 <span className="rounded-md bg-sky-100 px-2.5 py-1 text-[11px] font-bold tracking-wide text-navy-800 uppercase">
                   {c.category || "SKENARIO KIE"}
                 </span>
-                {c.estimatedMinutes && (
-                  <span className="inline-flex items-center gap-1.5 rounded-md bg-cream px-2.5 py-1 text-xs text-muted">
-                    <Clock size={12} /> {c.estimatedMinutes}
-                  </span>
-                )}
               </div>
               <h1 className="mt-3 font-serif text-3xl font-bold leading-tight">{c.title}</h1>
             </div>
           </section>
 
-          <section className="flex gap-3 rounded-2xl border border-line border-l-4 border-l-navy-900 bg-white p-5 shadow-sm">
+          <section data-tour="brief-instruction" className="flex gap-3 rounded-2xl border border-line border-l-4 border-l-navy-900 bg-white p-5 shadow-sm">
             <ClipboardList size={18} className="mt-0.5 shrink-0 text-navy-900" />
-            <p className="text-sm leading-relaxed">
-              <b className="text-navy-900">Instruksi Tugas:</b> {c.instruction}
-            </p>
+            <div className="space-y-1 text-sm leading-relaxed">
+              <p className="font-semibold text-navy-900">Instruksi Tugas:</p>
+              <p className="text-ink/90">{c.instruction}</p>
+            </div>
           </section>
 
-          <section className="rounded-2xl border border-line bg-white p-6 shadow-sm">
+          <section data-tour="brief-patient" className="rounded-2xl border border-line bg-white p-6 shadow-sm">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="flex items-center gap-2 font-serif text-lg font-semibold">
                 <UserRound size={18} className="text-lime-700" /> Identitas Pasien & Keluhan Terbuka
@@ -104,7 +104,9 @@ export function SwamedikasiBrief({ c, mode }: { c: CaseDetail; mode: SessionKind
                   </span>
                 </div>
                 <p className="mt-2 text-xs font-semibold">{c.shortName}</p>
-                <p className="text-[11px] text-muted mt-1 leading-tight">{c.patientMeta}</p>
+                <p className="text-[11px] text-muted mt-1 leading-tight">
+                  {c.patientSummary || c.patientMeta || c.ageLabel}
+                </p>
               </div>
 
               <div className="min-w-0 space-y-3">
@@ -123,21 +125,11 @@ export function SwamedikasiBrief({ c, mode }: { c: CaseDetail; mode: SessionKind
           <section className="flex gap-3 rounded-2xl border border-sky-200 bg-sky-50 p-5">
             <Info size={18} className="mt-0.5 shrink-0 text-navy-800" />
             <div className="text-sm">
-              <p className="font-semibold text-navy-800">
-                {graded ? "Ketentuan Protokol Evaluasi:" : "Ketentuan Latihan Mandiri:"}
-              </p>
+              <p className="font-semibold text-navy-800">Aturan Sesi Simulasi:</p>
               <p className="mt-1">
-                {graded ? (
-                  <>
-                    Dalam mode praktikum, tombol <b>“Selesaikan Sesi”</b> hanya akan aktif setelah penggalian
-                    informasi klinis terpenuhi dengan tuntas sesuai ambang rubrik KIE (termasuk verifikasi alergi, kepatuhan, atau pertanyaan Three Prime Questions).
-                  </>
-                ) : (
-                  <>
-                    Sesi latihan mandiri tidak dinilai resmi. Anda boleh mengakhiri sesi kapan saja dan
-                    mendapat umpan balik formatif dari AI.
-                  </>
-                )}
+                Pastikan Anda menggali informasi pasien secara lengkap (termasuk metode WWHAM,
+                riwayat alergi, dan riwayat penggunaan obat) sebelum menekan tombol{" "}
+                <b>“Selesaikan Sesi”</b>.
               </p>
             </div>
           </section>
@@ -145,10 +137,10 @@ export function SwamedikasiBrief({ c, mode }: { c: CaseDetail; mode: SessionKind
           <section className="flex gap-3 rounded-2xl border border-gold-400/50 bg-gold-100 p-5">
             <Lightbulb size={18} className="mt-0.5 shrink-0 text-amber-700" />
             <p className="text-sm leading-relaxed">
-              <b className="text-navy-900">Mekanisme Suara:</b> Gunakan tombol{" "}
+              <b className="text-navy-900">Cara Bicara:</b> Tahan tombol{" "}
               <kbd className="rounded border border-line bg-white px-1.5 py-0.5 font-serif text-xs">Space</kbd>{" "}
-              atau klik ikon mikrofon untuk berbicara (Push-to-Talk). Tekan sekali untuk merekam, lalu tekan
-              kembali untuk mengirim pesan Anda ke pasien.
+              lalu lepas untuk mengirim, atau klik ikon mikrofon untuk mulai merekam dan klik lagi
+              untuk mengirim ke pasien.
             </p>
           </section>
 
@@ -162,8 +154,38 @@ export function SwamedikasiBrief({ c, mode }: { c: CaseDetail; mode: SessionKind
 
         {/* Kolom kanan */}
         <aside className="space-y-4 lg:sticky lg:top-24">
-          <MicCheckCard />
+          <div data-tour="brief-mic">
+            <MicCheckCard />
+          </div>
+          {!graded && (
+            <MandiriTimerOptionsCard skenarioId={c.id} locked={Boolean(c.hasActiveSession)} />
+          )}
+          {graded && (
+            <div className="rounded-2xl border border-line bg-white p-4 text-xs shadow-sm">
+              <p className="font-bold text-navy-900">Ketentuan Waktu Praktikum</p>
+              <p className="mt-1 text-muted">
+                Batas simulasi <b>{c.maksDurasiSimulasiMenit ?? 10} menit</b>
+                {(c.penaltiOvertimeSimulasi ?? 3) > 0
+                  ? ` (−${c.penaltiOvertimeSimulasi ?? 3} poin jika lewat)`
+                  : ""}
+                {" · "}Dokumentasi <b>{c.maksDurasiDokumentasiMenit ?? 3} menit</b>
+                {(c.penaltiOvertimeDokumentasi ?? 3) > 0
+                  ? ` (−${c.penaltiOvertimeDokumentasi ?? 3} poin jika lewat)`
+                  : ""}
+                .
+              </p>
+              {!c.hasActiveSession && c.deadline && new Date(c.deadline).getTime() < Date.now() && c.izinkanTerlambat && (
+                <p className="mt-2 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5 font-medium text-amber-900">
+                  Tenggat telah lewat — pengerjaan terlambat diizinkan
+                  {(c.penaltiTerlambat ?? 5) > 0
+                    ? ` (pengurangan −${c.penaltiTerlambat ?? 5} poin).`
+                    : "."}
+                </p>
+              )}
+            </div>
+          )}
           <button
+            data-tour="brief-start"
             disabled={!canStart}
             onClick={handleStartSimulation} 
             className={cn(

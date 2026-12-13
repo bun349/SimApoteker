@@ -18,6 +18,11 @@ import {
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuthStore } from "@/store/authStore";
 import {
+  DEFAULT_MAKS_DURASI_DOKUMENTASI_MENIT,
+  DEFAULT_MAKS_DURASI_SIMULASI_MENIT,
+  DEFAULT_PENALTI_OVERTIME_DOKUMENTASI,
+  DEFAULT_PENALTI_OVERTIME_SIMULASI,
+  DEFAULT_PENALTI_TERLAMBAT,
   createTugas,
   deleteTugas,
   fetchDaftarTugas,
@@ -28,7 +33,7 @@ import {
   type StatusTugas,
   type TugasPraktikum,
 } from "@/api/penugasan";
-import { cn } from "@/lib/utils";
+import { cn, parseWibDatetimeLocal } from "@/lib/utils";
 
 type StatusTab = "semua" | "Aktif" | "Selesai" | "Diarsipkan";
 
@@ -53,8 +58,30 @@ function formatShortDateTime(iso: string): string {
 function toDatetimeLocalValue(iso: string): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "";
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Jakarta",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  }).formatToParts(d);
+  const get = (t: Intl.DateTimeFormatPartTypes) => parts.find((p) => p.type === t)?.value ?? "00";
+  const hh = get("hour") === "24" ? "00" : get("hour");
+  return `${get("year")}-${get("month")}-${get("day")}T${hh}:${get("minute")}`;
+}
+
+function parseClampedInt(raw: string, fallback: number, min: number, max: number): number {
+  const trimmed = raw.trim();
+  if (!trimmed) return fallback;
+  const n = Number(trimmed);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.max(min, Math.min(max, Math.round(n)));
+}
+
+function sanitizeDigitInput(raw: string): string {
+  return raw.replace(/[^\d]/g, "").slice(0, 3);
 }
 
 export default function PenugasanPage() {
@@ -71,21 +98,48 @@ export default function PenugasanPage() {
   // Modal buat tugas baru
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
+  const [statusError, setStatusError] = useState<string | null>(null);
   const [form, setForm] = useState<{
     id_skenario: string;
     id_kelas: string;
     deadline: string;
+    izinkan_terlambat: boolean;
+    penalti_terlambat: string;
+    maks_durasi_simulasi_menit: string;
+    maks_durasi_dokumentasi_menit: string;
+    penalti_overtime_simulasi: string;
+    penalti_overtime_dokumentasi: string;
     status: StatusTugas;
   }>({
     id_skenario: "",
     id_kelas: "",
     deadline: "",
+    izinkan_terlambat: false,
+    penalti_terlambat: String(DEFAULT_PENALTI_TERLAMBAT),
+    maks_durasi_simulasi_menit: String(DEFAULT_MAKS_DURASI_SIMULASI_MENIT),
+    maks_durasi_dokumentasi_menit: String(DEFAULT_MAKS_DURASI_DOKUMENTASI_MENIT),
+    penalti_overtime_simulasi: String(DEFAULT_PENALTI_OVERTIME_SIMULASI),
+    penalti_overtime_dokumentasi: String(DEFAULT_PENALTI_OVERTIME_DOKUMENTASI),
     status: "Aktif",
   });
 
-  // Modal edit deadline
+  // Modal edit deadline, kebijakan keterlambatan, batas durasi, & penalti
   const [editingTask, setEditingTask] = useState<TugasPraktikum | null>(null);
   const [editDeadlineVal, setEditDeadlineVal] = useState("");
+  const [editAllowLate, setEditAllowLate] = useState(false);
+  const [editLatePenalty, setEditLatePenalty] = useState(String(DEFAULT_PENALTI_TERLAMBAT));
+  const [editSimDuration, setEditSimDuration] = useState(
+    String(DEFAULT_MAKS_DURASI_SIMULASI_MENIT),
+  );
+  const [editDocDuration, setEditDocDuration] = useState(
+    String(DEFAULT_MAKS_DURASI_DOKUMENTASI_MENIT),
+  );
+  const [editSimPenalty, setEditSimPenalty] = useState(
+    String(DEFAULT_PENALTI_OVERTIME_SIMULASI),
+  );
+  const [editDocPenalty, setEditDocPenalty] = useState(
+    String(DEFAULT_PENALTI_OVERTIME_DOKUMENTASI),
+  );
   const [editError, setEditError] = useState<string | null>(null);
 
   // Modal konfirmasi hapus tugas
@@ -134,13 +188,60 @@ export default function PenugasanPage() {
   const mutCreate = useMutation({
     mutationFn: async () => {
       if (!ownerId) throw new Error("Sesi login dosen tidak valid.");
-      await createTugas(ownerId, form);
+      await createTugas(ownerId, {
+        id_skenario: form.id_skenario,
+        id_kelas: form.id_kelas,
+        deadline: form.deadline,
+        izinkan_terlambat: form.izinkan_terlambat,
+        penalti_terlambat: parseClampedInt(
+          form.penalti_terlambat,
+          DEFAULT_PENALTI_TERLAMBAT,
+          0,
+          50,
+        ),
+        maks_durasi_simulasi_menit: parseClampedInt(
+          form.maks_durasi_simulasi_menit,
+          DEFAULT_MAKS_DURASI_SIMULASI_MENIT,
+          1,
+          60,
+        ),
+        maks_durasi_dokumentasi_menit: parseClampedInt(
+          form.maks_durasi_dokumentasi_menit,
+          DEFAULT_MAKS_DURASI_DOKUMENTASI_MENIT,
+          1,
+          30,
+        ),
+        penalti_overtime_simulasi: parseClampedInt(
+          form.penalti_overtime_simulasi,
+          DEFAULT_PENALTI_OVERTIME_SIMULASI,
+          0,
+          20,
+        ),
+        penalti_overtime_dokumentasi: parseClampedInt(
+          form.penalti_overtime_dokumentasi,
+          DEFAULT_PENALTI_OVERTIME_DOKUMENTASI,
+          0,
+          20,
+        ),
+        status: form.status,
+      });
     },
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ["penugasan"] });
       setIsCreateOpen(false);
       setCreateError(null);
-      setForm({ id_skenario: "", id_kelas: "", deadline: "", status: "Aktif" });
+      setForm({
+        id_skenario: "",
+        id_kelas: "",
+        deadline: "",
+        izinkan_terlambat: false,
+        penalti_terlambat: String(DEFAULT_PENALTI_TERLAMBAT),
+        maks_durasi_simulasi_menit: String(DEFAULT_MAKS_DURASI_SIMULASI_MENIT),
+        maks_durasi_dokumentasi_menit: String(DEFAULT_MAKS_DURASI_DOKUMENTASI_MENIT),
+        penalti_overtime_simulasi: String(DEFAULT_PENALTI_OVERTIME_SIMULASI),
+        penalti_overtime_dokumentasi: String(DEFAULT_PENALTI_OVERTIME_DOKUMENTASI),
+        status: "Aktif",
+      });
     },
     onError: (err: unknown) => {
       setCreateError(err instanceof Error ? err.message : "Gagal membuat tugas praktikum.");
@@ -153,20 +254,46 @@ export default function PenugasanPage() {
       await updateStatusTugas(vars.id, ownerId, vars.status);
     },
     onSuccess: () => {
+      setStatusError(null);
       setOpenMenuId(null);
       void qc.invalidateQueries({ queryKey: ["penugasan"] });
+    },
+    onError: (err: unknown) => {
+      setOpenMenuId(null);
+      setStatusError(err instanceof Error ? err.message : "Gagal mengubah status tugas.");
     },
   });
 
   const mutDeadline = useMutation({
-    mutationFn: async (vars: { id: string; deadline: string }) => {
+    mutationFn: async (vars: {
+      id: string;
+      deadline: string;
+      izinkan_terlambat: boolean;
+      penalti_terlambat: number;
+      maks_durasi_simulasi_menit: number;
+      maks_durasi_dokumentasi_menit: number;
+      penalti_overtime_simulasi: number;
+      penalti_overtime_dokumentasi: number;
+    }) => {
       if (!ownerId) throw new Error("Sesi tidak valid.");
-      await updateDeadlineTugas(vars.id, ownerId, vars.deadline);
+      await updateDeadlineTugas(vars.id, ownerId, vars.deadline, vars.izinkan_terlambat, {
+        penalti_terlambat: vars.penalti_terlambat,
+        maks_durasi_simulasi_menit: vars.maks_durasi_simulasi_menit,
+        maks_durasi_dokumentasi_menit: vars.maks_durasi_dokumentasi_menit,
+        penalti_overtime_simulasi: vars.penalti_overtime_simulasi,
+        penalti_overtime_dokumentasi: vars.penalti_overtime_dokumentasi,
+      });
     },
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ["penugasan"] });
       setEditingTask(null);
       setEditDeadlineVal("");
+      setEditAllowLate(false);
+      setEditLatePenalty(String(DEFAULT_PENALTI_TERLAMBAT));
+      setEditSimDuration(String(DEFAULT_MAKS_DURASI_SIMULASI_MENIT));
+      setEditDocDuration(String(DEFAULT_MAKS_DURASI_DOKUMENTASI_MENIT));
+      setEditSimPenalty(String(DEFAULT_PENALTI_OVERTIME_SIMULASI));
+      setEditDocPenalty(String(DEFAULT_PENALTI_OVERTIME_DOKUMENTASI));
       setEditError(null);
     },
     onError: (err: unknown) => {
@@ -176,7 +303,8 @@ export default function PenugasanPage() {
 
   const mutDelete = useMutation({
     mutationFn: async (id: string) => {
-      await deleteTugas(id);
+      if (!profile?.id) throw new Error("Sesi login dosen tidak valid.");
+      await deleteTugas(id, profile.id);
     },
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ["penugasan"] });
@@ -303,6 +431,20 @@ export default function PenugasanPage() {
     setOpenMenuId(null);
     setEditingTask(task);
     setEditDeadlineVal(toDatetimeLocalValue(task.deadline));
+    setEditAllowLate(Boolean(task.izinkan_terlambat));
+    setEditLatePenalty(String(task.penalti_terlambat ?? DEFAULT_PENALTI_TERLAMBAT));
+    setEditSimDuration(
+      String(task.maks_durasi_simulasi_menit ?? DEFAULT_MAKS_DURASI_SIMULASI_MENIT),
+    );
+    setEditDocDuration(
+      String(task.maks_durasi_dokumentasi_menit ?? DEFAULT_MAKS_DURASI_DOKUMENTASI_MENIT),
+    );
+    setEditSimPenalty(
+      String(task.penalti_overtime_simulasi ?? DEFAULT_PENALTI_OVERTIME_SIMULASI),
+    );
+    setEditDocPenalty(
+      String(task.penalti_overtime_dokumentasi ?? DEFAULT_PENALTI_OVERTIME_DOKUMENTASI),
+    );
     setEditError(null);
   };
 
@@ -312,7 +454,41 @@ export default function PenugasanPage() {
       setEditError("Batas waktu tidak boleh kosong.");
       return;
     }
-    mutDeadline.mutate({ id: editingTask.id, deadline: editDeadlineVal });
+    mutDeadline.mutate({
+      id: editingTask.id,
+      deadline: editDeadlineVal,
+      izinkan_terlambat: editAllowLate,
+      penalti_terlambat: parseClampedInt(
+        editLatePenalty,
+        DEFAULT_PENALTI_TERLAMBAT,
+        0,
+        50,
+      ),
+      maks_durasi_simulasi_menit: parseClampedInt(
+        editSimDuration,
+        DEFAULT_MAKS_DURASI_SIMULASI_MENIT,
+        1,
+        60,
+      ),
+      maks_durasi_dokumentasi_menit: parseClampedInt(
+        editDocDuration,
+        DEFAULT_MAKS_DURASI_DOKUMENTASI_MENIT,
+        1,
+        30,
+      ),
+      penalti_overtime_simulasi: parseClampedInt(
+        editSimPenalty,
+        DEFAULT_PENALTI_OVERTIME_SIMULASI,
+        0,
+        20,
+      ),
+      penalti_overtime_dokumentasi: parseClampedInt(
+        editDocPenalty,
+        DEFAULT_PENALTI_OVERTIME_DOKUMENTASI,
+        0,
+        20,
+      ),
+    });
   };
 
   return (
@@ -333,6 +509,7 @@ export default function PenugasanPage() {
         </div>
 
         <button
+          data-tour="penugasan-header"
           type="button"
           onClick={() => {
             setCreateError(null);
@@ -359,7 +536,7 @@ export default function PenugasanPage() {
         </div>
 
         <div className="rounded-2xl border border-line bg-white px-5 py-4">
-          <p className="text-xs font-medium text-muted">Sesi selesai</p>
+          <p className="text-xs font-medium text-muted">Tugas selesai</p>
           <p className="mt-1.5 text-2xl font-bold tabular-nums text-navy-900">{counts.selesai}</p>
         </div>
       </div>
@@ -430,8 +607,25 @@ export default function PenugasanPage() {
         </div>
       </div>
 
+      {statusError && (
+        <div
+          role="alert"
+          className="flex items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs text-red-800"
+        >
+          <span>{statusError}</span>
+          <button
+            type="button"
+            onClick={() => setStatusError(null)}
+            className="rounded p-0.5 text-red-700 hover:bg-red-100"
+            aria-label="Tutup pesan galat"
+          >
+            <X size={14} />
+          </button>
+        </div>
+      )}
+
       {/* 4. Daftar Penugasan Terkelompok */}
-      <section className="rounded-2xl border border-line bg-white">
+      <section data-tour="penugasan-list" className="rounded-2xl border border-line bg-white">
         {/* Header Kolom */}
         <div className="hidden grid-cols-[minmax(0,1.9fr)_minmax(150px,0.9fr)_minmax(150px,0.8fr)_128px] items-center gap-4 border-b border-line px-6 py-3 text-[11px] font-semibold uppercase tracking-wider text-muted md:grid">
           <span>Skenario</span>
@@ -528,8 +722,24 @@ export default function PenugasanPage() {
                           >
                             {formatShortDateTime(t.deadline)}
                           </p>
+                          <p className="mt-0.5 text-[11px] text-muted">
+                            {t.izinkan_terlambat
+                              ? t.penalti_terlambat > 0
+                                ? `Boleh terlambat (−${t.penalti_terlambat} poin)`
+                                : "Boleh terlambat (tanpa penalti)"
+                              : "Ditutup saat tenggat"}
+                          </p>
+                          <p className="mt-0.5 text-[10px] text-muted/85">
+                            Durasi maks: Simulasi {t.maks_durasi_simulasi_menit} mnt (−
+                            {t.penalti_overtime_simulasi}) · Dok {t.maks_durasi_dokumentasi_menit}{" "}
+                            mnt (−{t.penalti_overtime_dokumentasi})
+                          </p>
                           {isPastDeadline && (
-                            <p className="mt-0.5 font-medium text-amber-700">Lewat tenggat</p>
+                            <p className="mt-0.5 font-medium text-amber-700">
+                              {t.izinkan_terlambat
+                                ? "Lewat tenggat · masih dibuka"
+                                : "Lewat tenggat · ditutup"}
+                            </p>
                           )}
                         </div>
 
@@ -735,7 +945,7 @@ export default function PenugasanPage() {
           aria-labelledby="create-tugas-title"
           className="fixed inset-0 z-50 flex items-center justify-center bg-navy-900/40 p-4 backdrop-blur-[1px]"
         >
-          <div className="w-full max-w-lg rounded-2xl border border-line bg-white p-6 shadow-xl">
+          <div className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-line bg-white p-6 shadow-xl">
             <div className="flex items-start justify-between gap-3">
               <div>
                 <h3 id="create-tugas-title" className="text-lg font-bold text-navy-900">
@@ -817,7 +1027,7 @@ export default function PenugasanPage() {
 
               <div>
                 <label className="block text-xs font-semibold text-ink">
-                  Batas Waktu (Deadline) Pengerjaan
+                  Batas Waktu (Deadline) Pengerjaan (WIB)
                 </label>
                 <input
                   type="datetime-local"
@@ -826,6 +1036,225 @@ export default function PenugasanPage() {
                   onChange={(e) => setForm({ ...form, deadline: e.target.value })}
                   className="mt-1.5 w-full rounded-xl border border-line bg-white px-3.5 py-2.5 text-sm outline-none focus:border-navy-900"
                 />
+                {form.deadline &&
+                  Number.isFinite(parseWibDatetimeLocal(form.deadline)) &&
+                  parseWibDatetimeLocal(form.deadline) <= Date.now() && (
+                    <p className="mt-1.5 text-xs font-medium text-amber-800">
+                      Perhatian: Tenggat yang dipilih sudah lewat dari waktu saat ini.
+                      {form.izinkan_terlambat
+                        ? " Mahasiswa tetap dapat mengerjakan dengan status terlambat."
+                        : " Mahasiswa tidak akan bisa memulai kecuali opsi Izinkan Terlambat diaktifkan."}
+                    </p>
+                  )}
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-ink">
+                  Kebijakan Setelah Tenggat
+                </label>
+                <div className="mt-1.5 grid gap-2 sm:grid-cols-2">
+                  <button
+                    type="button"
+                    onClick={() => setForm({ ...form, izinkan_terlambat: false })}
+                    className={cn(
+                      "rounded-xl border px-3 py-2.5 text-left text-xs transition",
+                      !form.izinkan_terlambat
+                        ? "border-navy-900 bg-navy-900/5 font-semibold text-navy-900"
+                        : "border-line bg-white text-muted hover:bg-slate-50",
+                    )}
+                  >
+                    <p className="font-semibold text-ink">Blokir Setelah Tenggat</p>
+                    <p className="mt-0.5 text-[11px] font-normal text-muted">
+                      Mahasiswa tidak dapat memulai jika melewati tenggat.
+                    </p>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setForm({ ...form, izinkan_terlambat: true })}
+                    className={cn(
+                      "rounded-xl border px-3 py-2.5 text-left text-xs transition",
+                      form.izinkan_terlambat
+                        ? "border-navy-900 bg-navy-900/5 font-semibold text-navy-900"
+                        : "border-line bg-white text-muted hover:bg-slate-50",
+                    )}
+                  >
+                    <p className="font-semibold text-ink">Izinkan Terlambat</p>
+                    <p className="mt-0.5 text-[11px] font-normal text-muted">
+                      Mahasiswa tetap boleh mengerjakan meski lewat tenggat.
+                    </p>
+                  </button>
+                </div>
+
+                {form.izinkan_terlambat && (
+                  <div className="mt-2.5 rounded-xl border border-amber-200 bg-amber-50/70 p-3">
+                    <label className="block text-xs font-semibold text-amber-950">
+                      Pengurangan Nilai Keterlambatan Tenggat (poin)
+                    </label>
+                    <div className="mt-1.5 flex items-center gap-2.5">
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        value={form.penalti_terlambat}
+                        onChange={(e) =>
+                          setForm({
+                            ...form,
+                            penalti_terlambat: sanitizeDigitInput(e.target.value),
+                          })
+                        }
+                        onBlur={() =>
+                          setForm((prev) => ({
+                            ...prev,
+                            penalti_terlambat: String(
+                              parseClampedInt(
+                                prev.penalti_terlambat,
+                                DEFAULT_PENALTI_TERLAMBAT,
+                                0,
+                                50,
+                              ),
+                            ),
+                          }))
+                        }
+                        className="w-24 rounded-lg border border-amber-300 bg-white px-3 py-1.5 text-sm font-semibold text-ink outline-none focus:border-navy-900"
+                      />
+                      <span className="text-[11px] text-amber-900">
+                        Default rekomendasi: <b>−{DEFAULT_PENALTI_TERLAMBAT} poin</b> (isi 0 jika
+                        tanpa pengurangan). Dihitung jika mulai melewati tenggat.
+                      </span>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              <div className="rounded-xl border border-line bg-slate-50/70 p-3.5">
+                <p className="text-xs font-semibold text-ink">
+                  Batas Durasi &amp; Pengurangan Nilai Lebih Waktu
+                </p>
+                <p className="mt-0.5 text-[11px] text-muted">
+                  Tentukan batas waktu sesi simulasi (1–60 menit) dan dokumentasi (1–30 menit),
+                  serta pengurangan nilai jika melebihi batas (0–20 poin).
+                </p>
+                <div className="mt-2.5 grid gap-3 sm:grid-cols-2">
+                  <div>
+                    <label className="block text-[11px] font-semibold text-ink">
+                      Maks. Durasi Simulasi (menit)
+                    </label>
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      value={form.maks_durasi_simulasi_menit}
+                      onChange={(e) =>
+                        setForm({
+                          ...form,
+                          maks_durasi_simulasi_menit: sanitizeDigitInput(e.target.value),
+                        })
+                      }
+                      onBlur={() =>
+                        setForm((prev) => ({
+                          ...prev,
+                          maks_durasi_simulasi_menit: String(
+                            parseClampedInt(
+                              prev.maks_durasi_simulasi_menit,
+                              DEFAULT_MAKS_DURASI_SIMULASI_MENIT,
+                              1,
+                              60,
+                            ),
+                          ),
+                        }))
+                      }
+                      className="mt-1 w-full rounded-lg border border-line bg-white px-3 py-1.5 text-sm font-semibold text-ink outline-none focus:border-navy-900"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-semibold text-ink">
+                      Pengurangan Lebih Durasi Simulasi (poin)
+                    </label>
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      value={form.penalti_overtime_simulasi}
+                      onChange={(e) =>
+                        setForm({
+                          ...form,
+                          penalti_overtime_simulasi: sanitizeDigitInput(e.target.value),
+                        })
+                      }
+                      onBlur={() =>
+                        setForm((prev) => ({
+                          ...prev,
+                          penalti_overtime_simulasi: String(
+                            parseClampedInt(
+                              prev.penalti_overtime_simulasi,
+                              DEFAULT_PENALTI_OVERTIME_SIMULASI,
+                              0,
+                              20,
+                            ),
+                          ),
+                        }))
+                      }
+                      className="mt-1 w-full rounded-lg border border-line bg-white px-3 py-1.5 text-sm font-semibold text-ink outline-none focus:border-navy-900"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-semibold text-ink">
+                      Maks. Durasi Dokumentasi (menit)
+                    </label>
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      value={form.maks_durasi_dokumentasi_menit}
+                      onChange={(e) =>
+                        setForm({
+                          ...form,
+                          maks_durasi_dokumentasi_menit: sanitizeDigitInput(e.target.value),
+                        })
+                      }
+                      onBlur={() =>
+                        setForm((prev) => ({
+                          ...prev,
+                          maks_durasi_dokumentasi_menit: String(
+                            parseClampedInt(
+                              prev.maks_durasi_dokumentasi_menit,
+                              DEFAULT_MAKS_DURASI_DOKUMENTASI_MENIT,
+                              1,
+                              30,
+                            ),
+                          ),
+                        }))
+                      }
+                      className="mt-1 w-full rounded-lg border border-line bg-white px-3 py-1.5 text-sm font-semibold text-ink outline-none focus:border-navy-900"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-semibold text-ink">
+                      Pengurangan Lebih Durasi Dokumentasi (poin)
+                    </label>
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      value={form.penalti_overtime_dokumentasi}
+                      onChange={(e) =>
+                        setForm({
+                          ...form,
+                          penalti_overtime_dokumentasi: sanitizeDigitInput(e.target.value),
+                        })
+                      }
+                      onBlur={() =>
+                        setForm((prev) => ({
+                          ...prev,
+                          penalti_overtime_dokumentasi: String(
+                            parseClampedInt(
+                              prev.penalti_overtime_dokumentasi,
+                              DEFAULT_PENALTI_OVERTIME_DOKUMENTASI,
+                              0,
+                              20,
+                            ),
+                          ),
+                        }))
+                      }
+                      className="mt-1 w-full rounded-lg border border-line bg-white px-3 py-1.5 text-sm font-semibold text-ink outline-none focus:border-navy-900"
+                    />
+                  </div>
+                </div>
               </div>
 
               {createError && (
@@ -863,7 +1292,7 @@ export default function PenugasanPage() {
           aria-labelledby="edit-deadline-title"
           className="fixed inset-0 z-50 flex items-center justify-center bg-navy-900/40 p-4 backdrop-blur-[1px]"
         >
-          <div className="w-full max-w-md rounded-2xl border border-line bg-white p-6 shadow-xl">
+          <div className="max-h-[90vh] w-full max-w-md overflow-y-auto rounded-2xl border border-line bg-white p-6 shadow-xl">
             <div className="flex items-start justify-between gap-3">
               <div className="flex items-center gap-2.5">
                 <span className="grid h-9 w-9 place-items-center rounded-lg bg-gold-100 text-amber-900">
@@ -891,7 +1320,7 @@ export default function PenugasanPage() {
             <form onSubmit={handleSaveDeadline} className="mt-5 space-y-4">
               <div>
                 <label className="block text-xs font-semibold text-ink">
-                  Batas Waktu (Deadline) Baru
+                  Batas Waktu (Deadline) Baru (WIB)
                 </label>
                 <input
                   type="datetime-local"
@@ -900,6 +1329,185 @@ export default function PenugasanPage() {
                   onChange={(e) => setEditDeadlineVal(e.target.value)}
                   className="mt-1.5 w-full rounded-xl border border-line bg-white px-3.5 py-2.5 text-sm outline-none focus:border-navy-900"
                 />
+                {editDeadlineVal &&
+                  Number.isFinite(parseWibDatetimeLocal(editDeadlineVal)) &&
+                  parseWibDatetimeLocal(editDeadlineVal) <= Date.now() && (
+                    <p className="mt-1.5 text-xs font-medium text-amber-800">
+                      Perhatian: Tenggat baru sudah lewat dari waktu saat ini.
+                      {editAllowLate
+                        ? " Mahasiswa tetap dapat mengerjakan dengan status terlambat."
+                        : " Mahasiswa tidak akan bisa memulai sesi baru kecuali opsi Izinkan Terlambat diaktifkan."}
+                    </p>
+                  )}
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-ink">
+                  Kebijakan Setelah Tenggat
+                </label>
+                <div className="mt-1.5 grid gap-2 sm:grid-cols-2">
+                  <button
+                    type="button"
+                    onClick={() => setEditAllowLate(false)}
+                    className={cn(
+                      "rounded-xl border px-3 py-2 text-left text-xs transition",
+                      !editAllowLate
+                        ? "border-navy-900 bg-navy-900/5 font-semibold text-navy-900"
+                        : "border-line bg-white text-muted hover:bg-slate-50",
+                    )}
+                  >
+                    <p className="font-semibold text-ink">Blokir Setelah Tenggat</p>
+                    <p className="mt-0.5 text-[11px] font-normal text-muted">
+                      Ditutup otomatis saat tenggat lewat.
+                    </p>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setEditAllowLate(true)}
+                    className={cn(
+                      "rounded-xl border px-3 py-2 text-left text-xs transition",
+                      editAllowLate
+                        ? "border-navy-900 bg-navy-900/5 font-semibold text-navy-900"
+                        : "border-line bg-white text-muted hover:bg-slate-50",
+                    )}
+                  >
+                    <p className="font-semibold text-ink">Izinkan Terlambat</p>
+                    <p className="mt-0.5 text-[11px] font-normal text-muted">
+                      Tetap boleh dikerjakan lewat tenggat.
+                    </p>
+                  </button>
+                </div>
+
+                {editAllowLate && (
+                  <div className="mt-2.5 rounded-xl border border-amber-200 bg-amber-50/70 p-3">
+                    <label className="block text-xs font-semibold text-amber-950">
+                      Pengurangan Nilai Keterlambatan Tenggat (poin)
+                    </label>
+                    <div className="mt-1.5 flex items-center gap-2.5">
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        value={editLatePenalty}
+                        onChange={(e) => setEditLatePenalty(sanitizeDigitInput(e.target.value))}
+                        onBlur={() =>
+                          setEditLatePenalty(
+                            String(
+                              parseClampedInt(editLatePenalty, DEFAULT_PENALTI_TERLAMBAT, 0, 50),
+                            ),
+                          )
+                        }
+                        className="w-24 rounded-lg border border-amber-300 bg-white px-3 py-1.5 text-sm font-semibold text-ink outline-none focus:border-navy-900"
+                      />
+                      <span className="text-[11px] text-amber-900">
+                        Default: <b>−{DEFAULT_PENALTI_TERLAMBAT} poin</b> (0 = tanpa penalti).
+                      </span>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              <div className="rounded-xl border border-line bg-slate-50/70 p-3.5">
+                <p className="text-xs font-semibold text-ink">
+                  Batas Durasi &amp; Pengurangan Nilai Lebih Waktu
+                </p>
+                <div className="mt-2 grid gap-3 sm:grid-cols-2">
+                  <div>
+                    <label className="block text-[11px] font-semibold text-ink">
+                      Maks. Durasi Simulasi (menit)
+                    </label>
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      value={editSimDuration}
+                      onChange={(e) => setEditSimDuration(sanitizeDigitInput(e.target.value))}
+                      onBlur={() =>
+                        setEditSimDuration(
+                          String(
+                            parseClampedInt(
+                              editSimDuration,
+                              DEFAULT_MAKS_DURASI_SIMULASI_MENIT,
+                              1,
+                              60,
+                            ),
+                          ),
+                        )
+                      }
+                      className="mt-1 w-full rounded-lg border border-line bg-white px-3 py-1.5 text-sm font-semibold text-ink outline-none focus:border-navy-900"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-semibold text-ink">
+                      Pengurangan Simulasi (poin)
+                    </label>
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      value={editSimPenalty}
+                      onChange={(e) => setEditSimPenalty(sanitizeDigitInput(e.target.value))}
+                      onBlur={() =>
+                        setEditSimPenalty(
+                          String(
+                            parseClampedInt(
+                              editSimPenalty,
+                              DEFAULT_PENALTI_OVERTIME_SIMULASI,
+                              0,
+                              20,
+                            ),
+                          ),
+                        )
+                      }
+                      className="mt-1 w-full rounded-lg border border-line bg-white px-3 py-1.5 text-sm font-semibold text-ink outline-none focus:border-navy-900"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-semibold text-ink">
+                      Maks. Durasi Dokumentasi (menit)
+                    </label>
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      value={editDocDuration}
+                      onChange={(e) => setEditDocDuration(sanitizeDigitInput(e.target.value))}
+                      onBlur={() =>
+                        setEditDocDuration(
+                          String(
+                            parseClampedInt(
+                              editDocDuration,
+                              DEFAULT_MAKS_DURASI_DOKUMENTASI_MENIT,
+                              1,
+                              30,
+                            ),
+                          ),
+                        )
+                      }
+                      className="mt-1 w-full rounded-lg border border-line bg-white px-3 py-1.5 text-sm font-semibold text-ink outline-none focus:border-navy-900"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-semibold text-ink">
+                      Pengurangan Dokumentasi (poin)
+                    </label>
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      value={editDocPenalty}
+                      onChange={(e) => setEditDocPenalty(sanitizeDigitInput(e.target.value))}
+                      onBlur={() =>
+                        setEditDocPenalty(
+                          String(
+                            parseClampedInt(
+                              editDocPenalty,
+                              DEFAULT_PENALTI_OVERTIME_DOKUMENTASI,
+                              0,
+                              20,
+                            ),
+                          ),
+                        )
+                      }
+                      className="mt-1 w-full rounded-lg border border-line bg-white px-3 py-1.5 text-sm font-semibold text-ink outline-none focus:border-navy-900"
+                    />
+                  </div>
+                </div>
               </div>
 
               {editError && (
@@ -937,7 +1545,7 @@ export default function PenugasanPage() {
           aria-labelledby="delete-tugas-title"
           className="fixed inset-0 z-50 flex items-center justify-center bg-navy-900/40 p-4 backdrop-blur-[1px]"
         >
-          <div className="w-full max-w-md rounded-2xl border border-line bg-white p-6 shadow-xl">
+          <div className="max-h-[90vh] w-full max-w-md overflow-y-auto rounded-2xl border border-line bg-white p-6 shadow-xl">
             <div className="flex items-start justify-between gap-3">
               <div className="flex items-center gap-2.5">
                 <span className="grid h-9 w-9 place-items-center rounded-lg bg-red-50 text-red-700">

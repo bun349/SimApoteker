@@ -1,6 +1,7 @@
-import { ClipboardList, Clock, FileText, Quote, Repeat, ShieldCheck, User, UserRound } from "lucide-react";
+import { ClipboardList, FileText, Quote, User, UserRound } from "lucide-react";
 import type { CaseDetail } from "@/types/simulation";
 import { MicCheckCard } from "./MicCheckCard";
+import { MandiriTimerOptionsCard } from "./MandiriTimerOptionsCard";
 import { TechChecklist } from "./TechChecklist";
 import { ChronicPrescriptionSheet } from "./ChronicPrescriptionSheet";
 import { BriefFooter, BriefTopBar, ProtocolCard, PushToTalkCard, StartButton } from "./BriefParts";
@@ -22,11 +23,6 @@ export function ResepKronisBrief({ c, mode }: { c: CaseDetail; mode: SessionKind
             <span className="rounded-md bg-navy-900 px-3 py-1 text-[11px] font-bold tracking-wide text-white">
               RESEP
             </span>
-            {c.estimatedMinutes && (
-              <span className="inline-flex items-center gap-1.5 rounded-md bg-cream px-2.5 py-1 text-xs text-muted">
-                <Clock size={12} /> {c.estimatedMinutes}
-              </span>
-            )}
           </div>
           {c.caseLabel && (
             <p className="mt-3 text-[11px] font-semibold uppercase tracking-wider text-muted">{c.caseLabel}</p>
@@ -38,24 +34,20 @@ export function ResepKronisBrief({ c, mode }: { c: CaseDetail; mode: SessionKind
       <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_380px]">
         {/* ===== Kolom kiri ===== */}
         <div className="min-w-0 space-y-6">
-          <section className="flex gap-3 rounded-2xl border border-sky-200 bg-sky-50 p-5">
+          <section data-tour="brief-instruction" className="flex gap-3 rounded-2xl border border-sky-200 bg-sky-50 p-5">
             <ClipboardList size={18} className="mt-0.5 shrink-0 text-navy-900" />
-            <p className="text-sm leading-relaxed">
-              <b className="text-navy-900">Instruksi Tugas:</b> {c.instruction}
-            </p>
+            <div className="space-y-1 text-sm leading-relaxed">
+              <p className="font-semibold text-navy-900">Instruksi Tugas:</p>
+              <p className="text-ink/90">{c.instruction}</p>
+            </div>
           </section>
 
           {/* Identitas pasien */}
-          <section className="rounded-2xl border border-line bg-white p-6 shadow-sm">
+          <section data-tour="brief-patient" className="rounded-2xl border border-line bg-white p-6 shadow-sm">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="flex items-center gap-2 font-serif text-lg font-semibold">
                 <UserRound size={18} className="text-lime-700" /> Identitas Pasien &amp; Keluhan Terbuka
               </h2>
-              {c.refillBadge && (
-                <span className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full bg-lime-100 px-3 py-1 text-[11px] font-medium text-lime-800">
-                  <Repeat size={12} /> {c.refillBadge}
-                </span>
-              )}
             </div>
 
             <div className="mt-4 grid gap-5 rounded-xl bg-cream p-5 sm:grid-cols-[160px_minmax(0,1fr)]">
@@ -115,9 +107,6 @@ export function ResepKronisBrief({ c, mode }: { c: CaseDetail; mode: SessionKind
                 <h2 className="flex items-center gap-2 font-serif text-lg font-semibold">
                   <FileText size={18} className="text-navy-900" /> Lembar Salinan Resep Dokter Pasien Kronis
                 </h2>
-                <span className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full bg-lime-100 px-3 py-1.5 text-[11px] font-medium text-lime-800">
-                  <ShieldCheck size={13} /> Salinan Sah
-                </span>
               </div>
               <div className="mt-4">
                 <ChronicPrescriptionSheet rx={rx} />
@@ -128,9 +117,37 @@ export function ResepKronisBrief({ c, mode }: { c: CaseDetail; mode: SessionKind
 
         {/* ===== Kolom kanan ===== */}
         <aside className="min-w-0 space-y-4">
-          <MicCheckCard compact />
+          <div data-tour="brief-mic">
+            <MicCheckCard compact />
+          </div>
+          {mode === "mandiri" ? (
+            <MandiriTimerOptionsCard skenarioId={c.id} locked={Boolean(c.hasActiveSession)} />
+          ) : (
+            <div className="rounded-2xl border border-line bg-white p-4 text-xs shadow-sm">
+              <p className="font-bold text-navy-900">Ketentuan Waktu Praktikum</p>
+              <p className="mt-1 text-muted">
+                Batas simulasi <b>{c.maksDurasiSimulasiMenit ?? 10} menit</b>
+                {(c.penaltiOvertimeSimulasi ?? 3) > 0
+                  ? ` (−${c.penaltiOvertimeSimulasi ?? 3} poin jika lewat)`
+                  : ""}
+                {" · "}Dokumentasi <b>{c.maksDurasiDokumentasiMenit ?? 3} menit</b>
+                {(c.penaltiOvertimeDokumentasi ?? 3) > 0
+                  ? ` (−${c.penaltiOvertimeDokumentasi ?? 3} poin jika lewat)`
+                  : ""}
+                .
+              </p>
+              {!c.hasActiveSession && c.deadline && new Date(c.deadline).getTime() < Date.now() && c.izinkanTerlambat && (
+                <p className="mt-2 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5 font-medium text-amber-900">
+                  Tenggat telah lewat — pengerjaan terlambat diizinkan
+                  {(c.penaltiTerlambat ?? 5) > 0
+                    ? ` (pengurangan −${c.penaltiTerlambat ?? 5} poin).`
+                    : "."}
+                </p>
+              )}
+            </div>
+          )}
           <TechChecklist />
-          <ProtocolCard graded={mode === "praktikum"} />
+          <ProtocolCard />
           <PushToTalkCard />
           <StartButton caseId={c.id} mode={mode} hasActiveSession={c.hasActiveSession} />
         </aside>

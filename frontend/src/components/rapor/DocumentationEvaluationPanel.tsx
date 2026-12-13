@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Link } from "react-router";
+import { useQueryClient } from "@tanstack/react-query";
 import {
   AlertCircle,
   AlertTriangle,
@@ -40,7 +41,7 @@ const STATUS_META: Record<
     icon: AlertCircle,
   },
   otomatis: {
-    label: "Otomatis (AI)",
+    label: "Evaluasi Otomatis",
     cls: "border border-olive-600/25 bg-olive-100 text-olive-700",
     icon: CheckCircle2,
   },
@@ -55,6 +56,27 @@ const STATUS_META: Record<
     icon: UserCheck,
   },
 };
+
+const DOC_FIELD_LABELS: Record<string, string> = {
+  nama_pasien: "Nama Pasien / Pendamping",
+  usia_pasien: "Usia / Kategori Usia",
+  jenis_kelamin: "Jenis Kelamin",
+  nama_dokter: "Nama Dokter",
+  keluhan_diagnosa: "Keluhan Utama / Diagnosa",
+  riwayat_alergi: "Riwayat Alergi Obat",
+  obat_lain_penyerta: "Obat Lain / Kondisi Penyerta",
+  nama_obat_dosis: "Daftar Obat, Dosis & Aturan Pakai",
+  instruksi_khusus: "Instruksi Khusus & Penyimpanan",
+  edukasi_tindak_lanjut: "Ringkasan Edukasi & Tindak Lanjut",
+  durasi_pengisian_detik: "Durasi Pengisian",
+  waktu_pengisian: "Batas Waktu Pengisian",
+};
+
+function formatDocFieldLabel(raw: string): string {
+  const key = (raw || "").trim().toLowerCase();
+  if (DOC_FIELD_LABELS[key]) return DOC_FIELD_LABELS[key];
+  return raw ? raw.replace(/_/g, " ") : "Formulir Dokumentasi";
+}
 
 function fmtNum(val: number | null | undefined): string {
   if (val === null || val === undefined || Number.isNaN(Number(val))) return "—";
@@ -81,6 +103,7 @@ export function DocumentationEvaluationPanel({
   onHasDocumentationChange,
 }: Props) {
   const profile = useAuthStore((s) => s.profile);
+  const qc = useQueryClient();
 
   const [bundle, setBundle] = useState<DocumentationEvaluationBundle | null>(null);
   const [loading, setLoading] = useState(true);
@@ -147,7 +170,13 @@ export function DocumentationEvaluationPanel({
       Number.isFinite(aNum) &&
       Number.isFinite(cNum)
     ) {
-      const weighted = Math.max(0, Math.min(100, Math.round(0.35 * kNum + 0.35 * aNum + 0.3 * cNum)));
+      const metaObj = (bundle?.evaluation?.metadata_evaluasi || {}) as Record<string, unknown>;
+      const overtimePen = Number(metaObj.penalti_waktu_dokumentasi ?? 0);
+      const validOvertimePen = Number.isFinite(overtimePen) && overtimePen > 0 ? overtimePen : 0;
+      const weighted = Math.max(
+        0,
+        Math.min(100, Math.round(0.35 * kNum + 0.35 * aNum + 0.3 * cNum - validOvertimePen)),
+      );
       setNilaiInput(String(weighted));
     }
   };
@@ -213,11 +242,24 @@ export function DocumentationEvaluationPanel({
       return;
     }
 
-    const parseOptionalPillar = (raw: string): number | null => {
-      if (raw.trim() === "") return null;
+    const parseOptionalPillar = (
+      raw: string,
+      label: string,
+    ): { value: number | null; error?: string } => {
+      if (raw.trim() === "") return { value: null };
       const n = Number(raw);
-      return Number.isFinite(n) && n >= 0 && n <= 100 ? Number(n.toFixed(2)) : null;
+      if (!Number.isFinite(n) || n < 0 || n > 100) {
+        return { value: null, error: `${label} harus berupa angka antara 0 sampai 100.` };
+      }
+      return { value: Number(n.toFixed(2)) };
     };
+
+    const kParsed = parseOptionalPillar(skorKelengkapanInput, "Skor Kelengkapan");
+    if (kParsed.error) return setSaveErr(kParsed.error);
+    const aParsed = parseOptionalPillar(skorAkurasiInput, "Skor Akurasi Klinis");
+    if (aParsed.error) return setSaveErr(aParsed.error);
+    const cParsed = parseOptionalPillar(skorKonsistensiInput, "Skor Konsistensi Transkrip");
+    if (cParsed.error) return setSaveErr(cParsed.error);
 
     setSavingReview(true);
     try {
@@ -226,14 +268,17 @@ export function DocumentationEvaluationPanel({
         idDosen: profile.id,
         authUserId: profile.auth_user_id,
         namaDosen: profile.nama_lengkap,
-        skorKelengkapanDosen: parseOptionalPillar(skorKelengkapanInput),
-        skorAkurasiDosen: parseOptionalPillar(skorAkurasiInput),
-        skorKonsistensiDosen: parseOptionalPillar(skorKonsistensiInput),
+        skorKelengkapanDosen: kParsed.value,
+        skorAkurasiDosen: aParsed.value,
+        skorKonsistensiDosen: cParsed.value,
         nilaiResmiDokumentasi: Math.round(parsed),
         komentarDosenDokumentasi: catatanInput,
         alasanPerubahan: alasanInput,
       });
       await loadData();
+      void qc.invalidateQueries({ queryKey: ["dosen", "antrean"] });
+      void qc.invalidateQueries({ queryKey: ["dosen", "rekap"] });
+      void qc.invalidateQueries({ queryKey: ["dosen", "dashboard"] });
       setSaveMsg("Nilai resmi dokumentasi dan catatan dosen berhasil disimpan.");
     } catch (err) {
       setSaveErr(err instanceof Error ? err.message : "Gagal menyimpan tinjauan dokumentasi.");
@@ -247,8 +292,27 @@ export function DocumentationEvaluationPanel({
       <div className="flex flex-col items-center justify-center py-12 text-muted">
         <Loader2 size={26} className="animate-spin text-navy-900" />
         <p className="mt-3 text-xs font-medium">
-          Mengevaluasi Dokumentasi (Kelengkapan, Akurasi Klinis &amp; Anti-Fabrikasi)...
+          Menyiapkan hasil penilaian dokumentasi...
         </p>
+      </div>
+    );
+  }
+
+  if (error && !bundle) {
+    return (
+      <div className="rounded-2xl border border-red-200 bg-white p-8 text-center">
+        <AlertCircle size={30} className="mx-auto text-red-600" />
+        <h3 className="mt-3 text-base font-bold text-navy-900">
+          Penilaian Dokumentasi Tidak Dapat Dimuat
+        </h3>
+        <p className="mt-1.5 text-xs text-muted">{error}</p>
+        <button
+          type="button"
+          onClick={() => void loadData()}
+          className="mt-4 inline-flex items-center gap-1.5 rounded-xl bg-navy-900 px-4 py-2 text-xs font-semibold text-white hover:bg-navy-800"
+        >
+          <RefreshCw size={13} /> Coba Muat Ulang
+        </button>
       </div>
     );
   }
@@ -258,18 +322,28 @@ export function DocumentationEvaluationPanel({
   const reviewer = bundle?.reviewer ?? null;
 
   if (!doc) {
+    const sessStatus = String(bundle?.session?.status_evaluasi || "").toLowerCase();
+    const canFillDoc =
+      !isDosenView &&
+      sessStatus !== "berjalan" &&
+      sessStatus !== "tidak_cukup_data" &&
+      sessStatus !== "tidak_dapat_dinilai";
     return (
       <div className="rounded-2xl border border-dashed border-line bg-white p-10 text-center">
         <AlertCircle size={30} className="mx-auto text-amber-600" />
         <h3 className="mt-3 text-base font-bold text-navy-900">
-          Dokumentasi Belum Diisi untuk Sesi Ini
+          Dokumentasi Belum Diisi
         </h3>
         <p className="mt-1 text-xs text-muted">
           {isDosenView
-            ? "Status dokumentasi: belum_diisi. Praktikan belum mengumpulkan Formulir 5 & 7."
-            : "Silakan lengkapi formulir dokumentasi konseling agar dapat dinilai berdasarkan 3 pilar."}
+            ? "Mahasiswa belum mengisi formulir dokumentasi untuk sesi ini."
+            : sessStatus === "berjalan"
+              ? "Selesaikan sesi simulasi terlebih dahulu sebelum mengisi formulir dokumentasi."
+              : sessStatus === "tidak_cukup_data" || sessStatus === "tidak_dapat_dinilai"
+                ? "Sesi ini belum memiliki data percakapan yang cukup untuk dinilai dokumentasinya."
+                : "Lengkapi formulir dokumentasi konseling untuk melihat hasil penilaiannya."}
         </p>
-        {!isDosenView && (
+        {canFillDoc && (
           <Link
             to={`/dokumentasi?sesi=${encodeURIComponent(sessionId)}`}
             className="mt-4 inline-flex items-center gap-2 rounded-xl bg-navy-900 px-5 py-2.5 text-xs font-semibold text-white hover:bg-navy-800"
@@ -313,10 +387,8 @@ export function DocumentationEvaluationPanel({
 
       {bundle?.persisted === false && (
         <div className="rounded-xl border border-gold-400/60 bg-gold-100/70 px-4 py-3 text-xs text-amber-950">
-          Hasil penilaian berhasil dihitung, namun tabel <code>penilaian_dokumentasi</code> belum
-          dibuat di Supabase. Jalankan skrip migrasi SQL{" "}
-          <code>backend/migrations/create_penilaian_dokumentasi.sql</code> agar hasil dan override
-          dosen tersimpan permanen.
+          Hasil penilaian berhasil dihitung sementara, namun penyimpanan permanen belum aktif di
+          server. Hubungi administrator apabila pesan ini terus muncul.
         </div>
       )}
 
@@ -346,13 +418,29 @@ export function DocumentationEvaluationPanel({
               </span>
               <span>·</span>
               <span>
-                {doc.waktu_habis ? "Disimpan otomatis (waktu habis)" : "Disimpan sebelum batas waktu"}
+                {(() => {
+                  const meta = (ev?.metadata_evaluasi || {}) as Record<string, unknown>;
+                  const limitActive =
+                    meta.batas_waktu_dokumentasi_aktif !== undefined
+                      ? meta.batas_waktu_dokumentasi_aktif !== false
+                      : meta.batas_waktu_aktif !== false;
+                  const limitSec = Number(meta.batas_waktu_dokumentasi_detik ?? 180) || 180;
+                  const limitLbl = formatMmSs(limitSec);
+                  if (!limitActive) return "Tanpa batas waktu (latihan mandiri)";
+                  const isOver =
+                    Boolean(doc.waktu_habis) || Number(doc.durasi_pengisian_detik || 0) > limitSec;
+                  if (!isOver) return "Selesai dalam batas waktu";
+                  const docPen = Number(meta.penalti_waktu_dokumentasi ?? 0);
+                  return docPen > 0
+                    ? `Melebihi batas ${limitLbl} (−${Math.round(docPen)} poin)`
+                    : `Melebihi batas ${limitLbl} (tanpa pengurangan)`;
+                })()}
               </span>
             </p>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 print:hidden">
           {!isControlledModal && (
             <button
               type="button"
@@ -362,19 +450,32 @@ export function DocumentationEvaluationPanel({
               <FileText size={13} /> Lihat Jawaban Dokumentasi
             </button>
           )}
-          <button
-            type="button"
-            disabled={recalculating}
-            onClick={() => void handleRecalculate()}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-line bg-white px-3.5 py-2 text-xs font-semibold text-navy-900 transition hover:bg-slate-50 disabled:opacity-50"
-          >
-            {recalculating ? (
-              <Loader2 size={13} className="animate-spin" />
-            ) : (
-              <RefreshCw size={13} />
+          {!isDosenView &&
+            String(bundle?.session?.mode || "").toLowerCase() === "mandiri" &&
+            !isReviewed && (
+              <Link
+                to={`/dokumentasi?sesi=${encodeURIComponent(sessionId)}&edit=1`}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-navy-900/25 bg-sky-50 px-3.5 py-2 text-xs font-semibold text-navy-900 transition hover:bg-sky-100"
+              >
+                <FileText size={13} /> Ubah Dokumentasi
+              </Link>
             )}
-            {recalculating ? "Mengevaluasi..." : "Evaluasi Ulang"}
-          </button>
+          {(isDosenView ||
+            (String(bundle?.session?.mode || "").toLowerCase() !== "praktikum" && !isReviewed)) && (
+            <button
+              type="button"
+              disabled={recalculating}
+              onClick={() => void handleRecalculate()}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-line bg-white px-3.5 py-2 text-xs font-semibold text-navy-900 transition hover:bg-slate-50 disabled:opacity-50"
+            >
+              {recalculating ? (
+                <Loader2 size={13} className="animate-spin" />
+              ) : (
+                <RefreshCw size={13} />
+              )}
+              {recalculating ? "Mengevaluasi..." : "Evaluasi Ulang"}
+            </button>
+          )}
         </div>
       </div>
 
@@ -391,7 +492,7 @@ export function DocumentationEvaluationPanel({
                 <span className="text-xs text-muted">/ 100</span>
                 {sysRaw != null && (
                   <span className="text-xs tabular-nums text-muted">
-                    (mentah: {Number(sysRaw).toFixed(2)})
+                    ({Number(sysRaw).toFixed(2)})
                   </span>
                 )}
               </div>
@@ -410,7 +511,7 @@ export function DocumentationEvaluationPanel({
             Rumus: 35% Kelengkapan + 35% Akurasi Klinis + 30% Konsistensi Transkrip − Penalti
             {totalPenalti > 0 && (
               <span className="mt-1 block tabular-nums text-red-700">
-                Rincian penalti: Minor -{Math.round(penaltiMinor)} · Klinis -{Math.round(penaltiKlinis)} · Fabrikasi -{Math.round(penaltiFabrikasi)}
+                Rincian pengurangan: Minor -{Math.round(penaltiMinor)} · Klinis -{Math.round(penaltiKlinis)} · Ketidaksesuaian -{Math.round(penaltiFabrikasi)}
               </span>
             )}
           </p>
@@ -437,7 +538,7 @@ export function DocumentationEvaluationPanel({
           <p className="mt-3 border-t border-white/15 pt-2.5 text-xs text-sky-100">
             {isReviewed && ev?.waktu_ditinjau
               ? `Ditinjau oleh ${reviewer?.nama_lengkap || "Dosen Penguji"} · ${formatDate(ev.waktu_ditinjau)}`
-              : "Terpisah dari nilai performa lisan KIE (rapor_penilaian)."}
+              : "Dinilai terpisah dari nilai konseling lisan."}
           </p>
         </div>
       </div>
@@ -447,19 +548,19 @@ export function DocumentationEvaluationPanel({
         {[
           {
             label: "Kelengkapan (35%)",
-            desc: "Keterisian field wajib Formulir 5 & 7",
+            desc: "Keterisian kolom wajib Formulir 5 & 7",
             score: ev?.skor_kelengkapan,
             dosenScore: ev?.skor_kelengkapan_dosen,
           },
           {
             label: "Akurasi Klinis (35%)",
-            desc: "Ketepatan farmakoterapi vs kunci skenario",
+            desc: "Ketepatan terapi sesuai kunci skenario",
             score: ev?.skor_akurasi_klinis,
             dosenScore: ev?.skor_akurasi_dosen,
           },
           {
             label: "Konsistensi Transkrip (30%)",
-            desc: "Kesesuaian klaim form vs transkrip dialog",
+            desc: "Kesesuaian catatan formulir dengan percakapan",
             score: ev?.skor_konsistensi_transkrip,
             dosenScore: ev?.skor_konsistensi_dosen,
           },
@@ -502,7 +603,7 @@ export function DocumentationEvaluationPanel({
           [
             {
               key: "audit" as const,
-              label: "Audit Anti-Fabrikasi",
+              label: "Kesesuaian Catatan dengan Percakapan",
               icon: ShieldAlert,
               badge: detailFabrikasi.length,
               badgeTone:
@@ -526,7 +627,7 @@ export function DocumentationEvaluationPanel({
               badge: null,
               badgeTone: "neutral",
             },
-            ...(isDosenView
+            ...(isDosenView && String(bundle?.session?.mode || "praktikum").toLowerCase() === "praktikum"
               ? [
                   {
                     key: "tinjauan" as const,
@@ -577,7 +678,7 @@ export function DocumentationEvaluationPanel({
       </div>
 
       {/* TAB 1: Audit Anti-Fabrikasi & Penalti (detail_konsistensi_fabrikasi) */}
-      {activeTab === "audit" && (
+      <div className={cn(activeTab !== "audit" && "hidden print:block")}>
       <section
         className={cn(
           "rounded-2xl border p-5",
@@ -590,7 +691,7 @@ export function DocumentationEvaluationPanel({
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="text-sm font-bold text-navy-900">
-            Audit Anti-Fabrikasi &amp; Penalti ({detailFabrikasi.length} temuan)
+            Kesesuaian Catatan dengan Percakapan ({detailFabrikasi.length} temuan)
           </h3>
           {detailFabrikasi.length === 0 ? (
             <span className="rounded-full bg-olive-100 px-2.5 py-0.5 text-[11px] font-semibold text-olive-700">
@@ -598,7 +699,7 @@ export function DocumentationEvaluationPanel({
             </span>
           ) : hasSevereFinding ? (
             <span className="rounded-full bg-red-100 px-2.5 py-0.5 text-[11px] font-semibold text-red-700">
-              Eskalasi Tinjauan Dosen
+              Perlu Tinjauan Dosen
             </span>
           ) : (
             <span className="rounded-full bg-gold-100 px-2.5 py-0.5 text-[11px] font-semibold text-amber-900">
@@ -609,7 +710,7 @@ export function DocumentationEvaluationPanel({
 
         {detailFabrikasi.length === 0 ? (
           <p className="mt-2 text-xs text-muted">
-            Tidak terdeteksi fabrikasi dokumentasi maupun kesalahan klinis tertulis terhadap
+            Tidak ditemukan ketidaksesuaian catatan maupun kesalahan klinis tertulis terhadap
             transkrip percakapan.
           </p>
         ) : (
@@ -639,7 +740,7 @@ export function DocumentationEvaluationPanel({
                       >
                         {isFab ? (
                           <>
-                            <ShieldAlert size={11} /> Fabrikasi
+                            <ShieldAlert size={11} /> Tidak Sesuai Percakapan
                           </>
                         ) : isClin ? (
                           <>
@@ -649,8 +750,8 @@ export function DocumentationEvaluationPanel({
                           "Kelalaian Minor"
                         )}
                       </span>
-                      <span className="rounded bg-white px-2 py-0.5 font-mono text-[10px] text-muted">
-                        {f.field_terkait}
+                      <span className="rounded bg-white px-2 py-0.5 text-[10px] font-medium text-muted">
+                        {formatDocFieldLabel(f.field_terkait)}
                       </span>
                     </div>
                     <span className="rounded-full bg-red-100 px-2.5 py-0.5 text-[11px] font-bold text-red-700 tabular-nums">
@@ -674,12 +775,12 @@ export function DocumentationEvaluationPanel({
           </div>
         )}
       </section>
-      )}
+      </div>
 
       {/* TAB 2: Akurasi Klinis vs Kunci Skenario (detail_akurasi_klinis) */}
-      {activeTab === "akurasi" && (
-        detailAkurasi.length > 0 ? (
-        <section className="overflow-hidden rounded-2xl border border-line bg-white">
+      <div className={cn(activeTab !== "akurasi" && "hidden print:block")}>
+        {detailAkurasi.length > 0 ? (
+        <section className="overflow-hidden rounded-2xl border border-line bg-white print:overflow-visible">
           <div className="border-b border-line px-5 py-3.5">
             <h3 className="text-sm font-bold text-navy-900">
               Akurasi Klinis vs. Kunci Skenario ({detailAkurasi.length} aspek)
@@ -741,13 +842,13 @@ export function DocumentationEvaluationPanel({
           <section className="rounded-2xl border border-line bg-white p-6 text-center text-xs text-muted">
             Belum ada rincian perbandingan akurasi klinis untuk sesi ini.
           </section>
-        )
-      )}
+        )}
+      </div>
 
       {/* Modal Read-Only Jawaban Dokumentasi Mahasiswa (diakses dari tombol di atas) */}
       {isAnswersOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-navy-900/45 p-4 backdrop-blur-[2px]"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-navy-900/45 p-4 backdrop-blur-[2px] print:hidden"
           onClick={closeAnswersModal}
         >
           <div
@@ -771,9 +872,12 @@ export function DocumentationEvaluationPanel({
                   </h3>
                   <p className="mt-0.5 text-[11px] text-muted">
                     Tersimpan · Durasi pengisian {formatMmSs(doc.durasi_pengisian_detik || 0)} ·{" "}
-                    {doc.waktu_habis
-                      ? "Disimpan otomatis (waktu habis)"
-                      : "Disimpan sebelum batas waktu"}{" "}
+                    {(ev?.metadata_evaluasi as Record<string, unknown> | undefined)
+                      ?.batas_waktu_dokumentasi_aktif === false
+                      ? "Tanpa batas waktu"
+                      : doc.waktu_habis
+                        ? "Disimpan melewati batas waktu"
+                        : "Disimpan dalam batas waktu"}{" "}
                     · Hanya baca
                   </p>
                 </div>
@@ -847,8 +951,8 @@ export function DocumentationEvaluationPanel({
       )}
 
       {/* TAB 3: Umpan Balik Dokumentasi (umpan_balik_dokumentasi) */}
-      {activeTab === "umpanBalik" && (
-        umpanBalik.yang_sudah_baik?.length ||
+      <div className={cn(activeTab !== "umpanBalik" && "hidden print:block")}>
+        {umpanBalik.yang_sudah_baik?.length ||
         umpanBalik.perlu_dilengkapi?.length ||
         umpanBalik.saran_perbaikan?.length ? (
         <section className="rounded-2xl border border-line bg-white p-5">
@@ -894,12 +998,14 @@ export function DocumentationEvaluationPanel({
           <section className="rounded-2xl border border-line bg-white p-6 text-center text-xs text-muted">
             Belum ada umpan balik dokumentasi untuk sesi ini.
           </section>
-        )
-      )}
+        )}
+      </div>
 
-      {/* TAB 4: Form Override Nilai Dokumentasi Khusus Dosen (Bebas Status: otomatis / perlu_ditinjau / selesai_ditinjau) */}
-      {isDosenView && activeTab === "tinjauan" && (
-        <section className="rounded-2xl border border-navy-900/20 bg-white p-5">
+      {/* TAB 4: Form Override Nilai Dokumentasi Khusus Dosen (Hanya untuk Mode Praktikum) */}
+      {isDosenView &&
+        String(bundle?.session?.mode || "praktikum").toLowerCase() === "praktikum" &&
+        activeTab === "tinjauan" && (
+        <section className="rounded-2xl border border-navy-900/20 bg-white p-5 print:hidden">
           <div className="border-b border-line pb-3">
             <p className="text-[11px] font-semibold uppercase tracking-wider text-olive-600">
               Override Bebas Status · Penilaian Dokumentasi
@@ -972,6 +1078,10 @@ export function DocumentationEvaluationPanel({
                   onChange={(e) => setNilaiInput(e.target.value)}
                   className="mt-1.5 w-full rounded-xl border border-navy-900/30 bg-cream px-3 py-2 text-base font-bold tabular-nums text-navy-900 outline-none focus:border-navy-900 focus:bg-white"
                 />
+                <p className="mt-1 text-[11px] leading-snug text-muted">
+                  Terisi otomatis dari bobot 3 pilar (35%/35%/30%) dikurangi penalti lewat waktu
+                  bila ada; Anda tetap bebas menyesuaikan langsung dengan alasan.
+                </p>
               </div>
               <div>
                 <label className="block text-xs font-semibold text-ink">

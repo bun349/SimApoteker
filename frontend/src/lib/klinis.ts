@@ -31,6 +31,36 @@ export interface Step3Form {
   butir: string[];
 }
 
+// ====== Konstanta & pembantu Kop Resep Akut otomatis ======
+export const DEFAULT_KLINIK_NAMA = "Klinik Pratama Universitas Padjadjaran";
+export const DEFAULT_KLINIK_ALAMAT = "Jl. Raya Bandung-Sumedang Km. 21, Jatinangor, Sumedang";
+
+export function formatTanggalResep(iso?: string | null): string {
+  const d = iso ? new Date(iso) : new Date();
+  const valid = Number.isNaN(d.getTime()) ? new Date() : d;
+  return new Intl.DateTimeFormat("id-ID", {
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+    timeZone: "Asia/Jakarta",
+  }).format(valid);
+}
+
+function generateRandomSip(): string {
+  const num = Math.floor(100 + Math.random() * 900);
+  const year = new Date().getFullYear();
+  return `446/${num}/SIP/${year}`;
+}
+
+function extractSip(dokterStr: string): string {
+  const m = dokterStr.match(/\(?\s*SIP[:\s]*([^)]+)\)?\s*$/i);
+  return m?.[1]?.trim() ?? "";
+}
+
+function stripSip(dokterStr: string): string {
+  return dokterStr.replace(/[\s,|]*\(?\s*SIP[^)]*\)?\s*$/i, "").trim();
+}
+
 // ====== Pembantu penyusun konfigurasi ======
 type Extra = Partial<Omit<KField, "key" | "label" | "kind" | "placeholder">>;
 const input = (key: string, label: string, placeholder: string, x: Extra = {}): KField =>
@@ -55,14 +85,17 @@ const kontra = (a: string, b: string): KSection => ({
   ],
 });
 
-const bud = (title: string, a: string, b: string): KSection => ({
+const bud = (title: string, a: string, b: string, opts?: { optional?: boolean; desc?: string }): KSection => ({
   id: "bud",
   title,
+  desc: opts?.desc,
   cols: 2,
-  check: "Regulasi BUD & Disposal Sesuai Permenkes 73/2016",
+  check: opts?.optional
+    ? "BUD & Disposal (Kondisional Special Devices / Obat Sisa)"
+    : "Regulasi BUD & Disposal Sesuai Permenkes 73/2016",
   fields: [
-    area("bud", "Beyond Use Date (BUD) / Batas Pakai Setelah Kemasan Dibuka", a, { rows: 4 }),
-    area("disposal", "Cara Membuang Sisa Obat (Disposal)", b, { rows: 4 }),
+    area("bud", "Beyond Use Date (BUD) / Batas Pakai Setelah Kemasan Dibuka", a, { rows: 4, optional: opts?.optional }),
+    area("disposal", "Cara Membuang Sisa Obat (Disposal)", b, { rows: 4, optional: opts?.optional }),
   ],
 });
 
@@ -148,24 +181,20 @@ const resepAkut: KConfig = {
     {
       id: "kop_resep",
       title: "Kop Faskes & Identitas Penulis Resep",
-      desc: "Informasi ini akan tampil pada lembar salinan resep di halaman briefing mahasiswa.",
+      desc: "Nama klinik, alamat faskes, tanggal resep (tanggal pembuatan skenario), dan nomor SIP terisi otomatis pada lembar salinan resep.",
       cols: 2,
       check: "Kop Faskes & Penulis Resep Terisi",
       fields: [
-        input("klinik", "Nama Klinik / Faskes", "Klinik Pratama Universitas Padjadjaran"),
         input("poli", "Ruang / Poli", "Rawat Jalan (Anak & Dewasa Muda)"),
-        input("dokter", "Dokter Penulis Resep & SIP", "dr. Hendra Setiawan, Sp.A (SIP: 446/123/SIP/2023)", {
-          full: true,
-          help: "Format nama + SIP akan dipisah otomatis menjadi nama dokter dan nomor SIP pada lembar resep.",
+        input("dokter", "Dokter Penulis Resep", "dr. Hendra Setiawan, Sp.A", {
+          help: "Nomor SIP akan dibuat otomatis secara acak pada lembar resep.",
         }),
-        input("tanggal", "Tanggal Resep", "20 November 2026"),
-        input("alamat", "Alamat Faskes", "Jl. Raya Bandung-Sumedang Km. 21, Jatinangor, Sumedang"),
       ],
     },
     {
       id: "resep", title: "Salinan Resep Dokter", cols: 2, check: "Rincian Resep Dokter Lengkap & Valid",
       fields: [
-        input("diagnosis", "Diagnosis Klinis Dokter (Indikasi)", "Faringitis Bakterialis Akut (ICD-10 J02.9)", { full: true }),
+        input("diagnosis", "Diagnosis Klinis Dokter (Indikasi)", "Faringitis Bakterialis Akut", { full: true }),
         input("obat", "Nama Obat, Kekuatan & Bentuk Sediaan", "Amoxicillin Trihydrate 500 mg Kapsul"),
         input("signa", "Signa (Dosis & Frekuensi Pemakaian)", "3 x sehari 1 kapsul (3 dd cap I)"),
         input("jumlah", "Jumlah Obat (Numerik / Rangkaian)", "15 Kapsul (No. XV)"),
@@ -218,7 +247,7 @@ const resepKronis: KConfig = {
     {
       id: "resep", title: "Resep Dokter & Durasi Penyakit", cols: 2, check: "Rincian Resep Dokter Lengkap & Valid",
       fields: [
-        input("diagnosis", "Diagnosis Pasien", "Hipertensi Primer Stage II & DM Tipe 2 (ICD-10 I10, E11.9)", { full: true }),
+        input("diagnosis", "Diagnosis Pasien", "Hipertensi Primer Stage II & DM Tipe 2", { full: true }),
         input("lama_sakit", "Lama Sakit", "Hipertensi ± 5 tahun, DM ± 3 tahun"),
         input("lama_terapi", "Lama Terapi Obat Kini", "Regimen sama sejak 8 bulan terakhir"),
         input("obat_utama", "Nama Obat & Dosis Utama", "Amlodipine 10 mg, Metformin 500 mg, Glimepirid 2 mg", { full: true }),
@@ -240,11 +269,15 @@ const resepKronis: KConfig = {
       ],
     },
     {
-      id: "gayahidup", title: "Modifikasi Gaya Hidup & Edukasi Kronis", cols: 1, check: "Gaya Hidup & Edukasi Terisi",
+      id: "gayahidup",
+      title: "Modifikasi Gaya Hidup & Edukasi Kronis",
+      desc: "Fokuskan pada aspek gaya hidup yang relevan dengan skenario/hambatan pasien (tidak harus borongan semua topik sekaligus).",
+      cols: 1,
+      check: "Gaya Hidup & Edukasi Terisi",
       fields: [
         area("diet", "Pola Makan (Diet)", "Sering makan asin dan gorengan, nasi porsi besar dua kali sehari.", { rows: 2 }),
-        area("aktivitas", "Aktivitas Fisik", "Jarang olahraga, jalan kaki ringan 10 menit tiap pagi.", { rows: 2 }),
-        area("kebiasaan", "Kebiasaan Merokok / Gaya Hidup", "Merokok ±10 batang per hari, tidur larut malam.", { rows: 2 }),
+        area("aktivitas", "Aktivitas Fisik (opsional jika tidak menjadi fokus kasus)", "Jarang olahraga, jalan kaki ringan 10 menit tiap pagi.", { rows: 2, optional: true }),
+        area("kebiasaan", "Kebiasaan Merokok / Gaya Hidup Lain (opsional jika tidak relevan)", "Merokok ±10 batang per hari, tidur larut malam.", { rows: 2, optional: true }),
       ],
     },
     kontra(
@@ -255,15 +288,19 @@ const resepKronis: KConfig = {
       id: "bahaya", title: "Tanda Bahaya & Stop Rules (Logbook FRB)", cols: 1, check: "Tanda Bahaya & Penyimpanan Terisi",
       fields: [
         input("refill", "Jadwal Konfirmasi Refill / Kunjungan Ulang", "Tanggal 6 setiap bulan di Poli Penyakit Dalam"),
-        area("penyimpanan", "Penyimpanan Obat", "Simpan di suhu ruang, jauh dari panas dan lembap, di wadah asli.", { rows: 2 }),
+        area("penyimpanan", "Penyimpanan Obat (Wajib)", "Simpan di suhu ruang, jauh dari panas dan lembap, di wadah asli.", { rows: 2 }),
         area("red_flags", "Tanda Bahaya Rujukan Segera (Red Flags)", "Nyeri dada, sesak napas, keringat dingin, gula darah <70 atau >300 mg/dL, tekanan darah >180/110.", { tone: "danger", rows: 2 }),
       ],
       chips: RUBRIK,
     },
     bud(
-      "Beyond Use Date (BUD) & Pembuangan Obat (Disposal)",
-      "Tablet dalam strip: sesuai tanggal kedaluwarsa kemasan; jangan campur ke wadah lain.",
-      "Keluarkan obat dari kemasan, rusak label, campur dengan ampas kopi/tanah, buang ke tempat sampah tertutup.",
+      "Beyond Use Date (BUD) & Pembuangan Obat (Kondisional)",
+      "Insulin pen aktif: maks 28 hari di suhu ruang; inhaler: cek dose counter. Kosongkan jika hanya obat tablet rutin standar.",
+      "Keluarkan obat sisa/kedaluwarsa dari kemasan, rusak label, campur dengan ampas kopi/tanah, buang ke tempat sampah tertutup.",
+      {
+        optional: true,
+        desc: "Kondisional: wajib diisi dan dinilai hanya jika skenario memakai special devices (insulin pen, inhaler, dll.) atau pasien mengaku memiliki obat sisa/kedaluwarsa.",
+      },
     ),
     tindakLanjut(
       "Kontrol rutin tiap bulan, bawa buku catatan tensi dan gula darah, rujuk bila parameter tidak tercapai 2 bulan.",
@@ -316,6 +353,9 @@ export function parseStep3(
     const v = ns[f.key];
     values[f.key] = typeof v === "string" ? v : "";
   }
+  if (cfg.jenis === "resep_akut" && values.dokter) {
+    values.dokter = stripSip(values.dokter);
+  }
   // data lama (sebelum ada pemisahan per jenis) dipakai sebagai isi awal
   if (!hasNs) {
     if (typeof klinis.kontraindikasi === "string" && "kontraindikasi" in values) values.kontraindikasi = klinis.kontraindikasi;
@@ -333,12 +373,30 @@ export function buildKlinis(
   existing: Record<string, unknown>,
   cfg: KConfig,
   f: Step3Form,
+  opts?: { createdAt?: string | null },
 ): Record<string, unknown> {
   const fields = allFields(cfg);
   const trimmed: Record<string, string> = {};
   for (const x of fields) trimmed[x.key] = (f.values[x.key] ?? "").trim();
 
   const prev = isObj(existing[cfg.jenis]) ? (existing[cfg.jenis] as Record<string, unknown>) : {};
+
+  if (cfg.jenis === "resep_akut") {
+    trimmed.klinik = DEFAULT_KLINIK_NAMA;
+    trimmed.alamat = DEFAULT_KLINIK_ALAMAT;
+    trimmed.tanggal = formatTanggalResep(opts?.createdAt);
+    if (trimmed.dokter) {
+      const cleanName = stripSip(trimmed.dokter);
+      const existingSip =
+        (typeof prev.sip === "string" && prev.sip.trim()) ||
+        (typeof prev.dokter === "string" ? extractSip(prev.dokter) : "") ||
+        extractSip(trimmed.dokter);
+      const sip = existingSip || generateRandomSip();
+      trimmed.sip = sip;
+      trimmed.dokter = `${cleanName} (SIP: ${sip})`;
+    }
+  }
+
   const out: Record<string, unknown> = {
     ...existing,
     [cfg.jenis]: { ...prev, ...trimmed, butir: f.butir },
@@ -398,13 +456,13 @@ export function parseKlinisTambahan(params: {
   };
 }
 
-export function applyInteraksiChange(interaksi: string, currentMemuatDdi = false): {
+export function applyInteraksiChange(interaksi: string): {
   interaksiDitanam: string;
   memuatDdi: boolean;
 } {
   const hasInteraksi = interaksi.trim().length > 0;
   return {
     interaksiDitanam: interaksi,
-    memuatDdi: hasInteraksi ? true : currentMemuatDdi,
+    memuatDdi: hasInteraksi,
   };
 }

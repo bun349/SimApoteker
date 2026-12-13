@@ -27,10 +27,10 @@ export function VocalChart({ layakTampil, data, narasi }: VocalChartProps) {
     return (
       <div className="space-y-4">
         <div className="rounded-xl border border-line bg-cream/70 px-4 py-3 text-xs leading-relaxed text-ink">
-          <span className="font-bold text-navy-900">[Informasi Tambahan - Tidak Dinilai]:</span>{" "}
-          Pengamatan vokal bersifat observasional intra-sesi (non-penalti) terhadap rata-rata Anda
-          sendiri — memantau laju bicara (suku kata/detik), tinggi nada rata-rata (Hz), dan energi
-          sinyal (RMS). Metrik ini tidak memengaruhi skor KIE maupun nilai dokumentasi.
+          <span className="font-bold text-navy-900">Catatan Tambahan (Tidak Memengaruhi Nilai):</span>{" "}
+          Bagian ini hanya menampilkan gambaran kecepatan bicara, tinggi nada, dan kekuatan suara
+          Anda dibandingkan rata-rata bicara Anda sendiri selama sesi. Hasilnya tidak menambah
+          maupun mengurangi nilai konseling atau dokumentasi.
         </div>
 
         <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-line bg-[#FAFAF8] px-6 py-8 text-center">
@@ -115,41 +115,41 @@ export function VocalChart({ layakTampil, data, narasi }: VocalChartProps) {
       <div className="flex items-start gap-2.5 rounded-xl border border-line bg-cream/70 px-4 py-3 text-xs leading-relaxed text-ink">
         <Info size={15} className="mt-0.5 shrink-0 text-navy-900" />
         <p>
-          <span className="font-bold text-navy-900">[Informasi Tambahan - Tidak Dinilai]:</span>{" "}
-          Pengamatan vokal membandingkan setiap giliran bicara aktif terhadap{" "}
-          <b>rata-rata Anda sendiri dalam sesi ini</b> (self-baseline, {validCount} giliran audio
-          valid). Sifatnya deskriptif murni dan tidak memengaruhi skor KIE maupun nilai dokumentasi.
+          <span className="font-bold text-navy-900">Catatan Tambahan (Tidak Memengaruhi Nilai):</span>{" "}
+          Grafik ini membandingkan cara bicara Anda di setiap giliran terhadap{" "}
+          <b>rata-rata bicara Anda sendiri dalam sesi ini</b> ({validCount} rekaman suara yang
+          jelas). Informasi ini hanya untuk refleksi dan tidak memengaruhi nilai.
         </p>
       </div>
 
-      {/* 3 Kartu Self-Baseline Sesi */}
+      {/* 3 Kartu Rata-rata Sesi */}
       <div className="grid gap-3 md:grid-cols-3">
         <div className="rounded-xl border border-line bg-white p-4">
-          <p className="text-[11px] font-medium text-muted">Baseline Laju Bicara Sesi</p>
+          <p className="text-[11px] font-medium text-muted">Rata-rata Kecepatan Bicara</p>
           <p className="mt-1 font-serif text-xl font-bold tabular-nums text-navy-900">
             {typeof avgSps === "number"
-              ? `${avgSps.toFixed(2).replace(".", ",")} suku kata/dtk`
+              ? `${avgSps.toFixed(2).replace(".", ",")} suku kata/detik`
               : summary?.wpm_rata_rata != null
-                ? `${Math.round(summary.wpm_rata_rata)} WPM`
+                ? `${Math.round(summary.wpm_rata_rata)} kata/menit`
                 : "—"}
           </p>
           <p className="mt-0.5 text-[11px] text-muted">
-            Rata-rata segmen suara aktif (jeda ≥ 0,5 dtk dipisah)
+            Dihitung dari bagian suara aktif (jeda diam tidak dihitung)
           </p>
         </div>
 
         <div className="rounded-xl border border-line bg-white p-4">
-          <p className="text-[11px] font-medium text-muted">Baseline Tinggi Nada (F₀)</p>
+          <p className="text-[11px] font-medium text-muted">Rata-rata Tinggi Nada Suara</p>
           <p className="mt-1 font-serif text-xl font-bold tabular-nums text-navy-900">
             {typeof avgPitch === "number" ? `${avgPitch.toFixed(1).replace(".", ",")} Hz` : "—"}
           </p>
           <p className="mt-0.5 text-[11px] text-muted">
-            Rata-rata F₀ valid pada frame bernada
+            Gambaran kestabilan intonasi selama sesi
           </p>
         </div>
 
         <div className="rounded-xl border border-line bg-white p-4">
-          <p className="text-[11px] font-medium text-muted">Baseline Energi Sinyal (RMS)</p>
+          <p className="text-[11px] font-medium text-muted">Rata-rata Kekuatan Suara</p>
           <p className="mt-1 font-serif text-xl font-bold tabular-nums text-navy-900">
             {typeof avgEnergy === "number"
               ? avgEnergy.toFixed(3).replace(".", ",")
@@ -158,9 +158,9 @@ export function VocalChart({ layakTampil, data, narasi }: VocalChartProps) {
                 : "—"}
           </p>
           <p className="mt-0.5 text-[11px] text-muted">
-            {validCount} giliran valid
+            {validCount} giliran terekam jelas
             {typeof summary?.validitas_asr_persen === "number"
-              ? ` · Validitas ASR ${summary.validitas_asr_persen.toFixed(1)}%`
+              ? ` · Kejelasan rekaman ${summary.validitas_asr_persen.toFixed(1)}%`
               : ""}
           </p>
         </div>
@@ -172,27 +172,27 @@ export function VocalChart({ layakTampil, data, narasi }: VocalChartProps) {
           <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted">
             <span className="font-semibold text-navy-900">
               {isIntraSessionMode
-                ? "Profil Rasio Relatif per Giliran (Baseline Sesi = 1,0x)"
-                : "Profil Prosodi per Giliran"}
+                ? "Perubahan Cara Bicara per Giliran (Rata-rata Sesi = 1,0x)"
+                : "Grafik Cara Bicara per Giliran"}
             </span>
             <div className="flex flex-wrap items-center gap-3">
               <span className="inline-flex items-center gap-1.5">
-                <span className="h-2 w-2 rounded-full bg-[#172A46]" /> Laju Bicara
+                <span className="h-2 w-2 rounded-full bg-[#172A46]" /> Kecepatan Bicara
               </span>
               {hasPitchSeries && (
                 <span className="inline-flex items-center gap-1.5">
-                  <span className="h-2 w-2 rounded-full bg-[#D4A017]" /> Nada (F₀)
+                  <span className="h-2 w-2 rounded-full bg-[#D4A017]" /> Tinggi Nada
                 </span>
               )}
               {hasEnergySeries && (
                 <span className="inline-flex items-center gap-1.5">
-                  <span className="h-2 w-2 rounded-full bg-[#65A30D]" /> Energi (RMS)
+                  <span className="h-2 w-2 rounded-full bg-[#65A30D]" /> Kekuatan Suara
                 </span>
               )}
             </div>
           </div>
 
-          <svg viewBox={`0 0 ${width} ${height + 24}`} className="h-44 w-full min-w-[520px]">
+          <svg viewBox={`0 0 ${width} ${height + 24}`} className="h-44 w-full min-w-[460px] print:min-w-0">
             {[0, 0.25, 0.5, 0.75, 1].map((g) => {
               const y = padY + g * usableH;
               return (
@@ -253,19 +253,27 @@ export function VocalChart({ layakTampil, data, narasi }: VocalChartProps) {
                 ) : null,
               )}
 
-            {plotTurns.map((t, idx) => (
-              <text
-                key={`${t.kode_giliran}-${idx}`}
-                x={xFor(idx)}
-                y={height + 14}
-                textAnchor="middle"
-                fill="#64748B"
-                fontSize="10"
-              >
-                {t.kode_giliran || `MHS-${String(idx + 1).padStart(2, "0")}`} (
-                {t.rentang_waktu || formatMmSs(t.waktu_mulai_detik || 0)})
-              </text>
-            ))}
+            {plotTurns.map((t, idx) => {
+              const step = plotTurns.length > 14 ? 3 : plotTurns.length > 8 ? 2 : 1;
+              if (idx % step !== 0 && idx !== plotTurns.length - 1) return null;
+              const code = t.kode_giliran || `MHS-${String(idx + 1).padStart(2, "0")}`;
+              const dense = plotTurns.length > 5;
+              const label = dense
+                ? code
+                : `${code} (${t.rentang_waktu || formatMmSs(t.waktu_mulai_detik || 0)})`;
+              return (
+                <text
+                  key={`${t.kode_giliran}-${idx}`}
+                  x={xFor(idx)}
+                  y={height + 14}
+                  textAnchor="middle"
+                  fill="#64748B"
+                  fontSize={dense ? "9" : "10"}
+                >
+                  {label}
+                </text>
+              );
+            })}
           </svg>
         </div>
       )}
@@ -276,7 +284,7 @@ export function VocalChart({ layakTampil, data, narasi }: VocalChartProps) {
           <p className="text-xs font-semibold text-navy-900">
             Rincian Pengamatan Per Giliran
           </p>
-          <div className="divide-y divide-line overflow-hidden rounded-xl border border-line bg-white">
+          <div className="divide-y divide-line overflow-hidden rounded-xl border border-line bg-white print:overflow-visible">
             {allTurns.map((t, idx) => {
               const isValid = t.status_data !== "tidak_tersedia";
               return (
@@ -294,8 +302,8 @@ export function VocalChart({ layakTampil, data, narasi }: VocalChartProps) {
                       <div className="flex flex-wrap items-center gap-2 tabular-nums">
                         {typeof t.laju_bicara_sps === "number" && (
                           <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-navy-900">
-                            Laju {t.laju_bicara_sps.toFixed(2).replace(".", ",")} sk/dtk (
-                            {fmtRatio(t.rasio_laju_bicara)})
+                            Kecepatan {t.laju_bicara_sps.toFixed(2).replace(".", ",")} suku
+                            kata/detik ({fmtRatio(t.rasio_laju_bicara)})
                           </span>
                         )}
                         {typeof t.nada_rata_rata_hz === "number" && (
@@ -306,7 +314,7 @@ export function VocalChart({ layakTampil, data, narasi }: VocalChartProps) {
                         )}
                         {typeof t.energi_rata_rata === "number" && (
                           <span className="rounded-md bg-lime-50 px-2 py-0.5 text-[11px] font-medium text-lime-900">
-                            Energi {t.energi_rata_rata.toFixed(3).replace(".", ",")} (
+                            Kekuatan {t.energi_rata_rata.toFixed(3).replace(".", ",")} (
                             {fmtRatio(t.rasio_energi)})
                           </span>
                         )}

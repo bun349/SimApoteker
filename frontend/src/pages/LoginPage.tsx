@@ -13,7 +13,7 @@ import {
   MessageSquareText,
   TriangleAlert,
 } from "lucide-react";
-import { isUnpadEmail, sendPasswordReset, signIn } from "@/api/auth";
+import { isUnpadEmail, isValidEmail, sendPasswordReset, signIn } from "@/api/auth";
 import { useAuthStore } from "@/store/authStore";
 import { cn } from "@/lib/utils";
 import { homeFor } from "@/lib/roles";
@@ -25,18 +25,18 @@ const inputCls =
 const HIGHLIGHTS = [
   {
     icon: MessageSquareText,
-    title: "Simulasi KIE Realistis",
-    desc: "Skenario swamedikasi, resep akut, dan resep kronis berbasis pasien virtual adaptif.",
+    title: "Simulasi KIE Pasien Virtual",
+    desc: "Latihan kasus swamedikasi, resep akut, dan resep kronis bersama pasien virtual.",
   },
   {
     icon: ClipboardCheck,
-    title: "Evaluasi PaCT & Konten Klinis",
-    desc: "Penilaian transparan berbasis bukti kutipan verbatim transkrip dan rubrik dosen.",
+    title: "Penilaian Komunikasi & Konten Klinis",
+    desc: "Evaluasi komunikasi berbasis adaptasi PaCT dan konten klinis sesuai standar KIE, lengkap dengan bukti transkrip.",
   },
   {
     icon: FileText,
-    title: "Dokumentasi Kefarmasian",
-    desc: "Latihan pencatatan konseling sesuai standar Formulir 5 & 7 Permenkes 73/2016.",
+    title: "Dokumentasi Konseling",
+    desc: "Latihan pencatatan konseling sesuai Formulir 5 & 7 Permenkes 73/2016.",
   },
 ];
 
@@ -48,12 +48,19 @@ export default function LoginPage() {
   const [show, setShow] = useState(false);
   const [touched, setTouched] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [sendingReset, setSendingReset] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
-  const from = (location.state as { from?: { pathname: string } } | null)?.from?.pathname ?? "/";
+  const fromLoc = (
+    location.state as { from?: { pathname: string; search?: string; hash?: string } } | null
+  )?.from;
+  const from = fromLoc
+    ? `${fromLoc.pathname}${fromLoc.search || ""}${fromLoc.hash || ""}`
+    : "/";
 
-  if (session) {
+  // Jangan redirect selama onSubmit/signIn sedang memvalidasi kebijakan domain & status aktif akun
+  if (session && !loading) {
     const target = !profile
       ? "/"
       : profile.must_change_password
@@ -64,7 +71,8 @@ export default function LoginPage() {
     return <Navigate to={target} replace />;
   }
 
-  const emailInvalid = touched && email.length > 0 && !isUnpadEmail(email);
+  const isBareUnpadDomain = /@unpad\.ac\.id$/i.test(email.trim());
+  const emailInvalid = touched && email.length > 0 && !isValidEmail(email);
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
@@ -72,36 +80,41 @@ export default function LoginPage() {
     setError(null);
     setNotice(null);
 
-    if (!isUnpadEmail(email)) {
-      return setError("Gunakan email institusi dengan domain @mail.unpad.ac.id.");
+    if (!isValidEmail(email)) {
+      return setError("Masukkan alamat email yang valid (mahasiswa & dosen wajib @mail.unpad.ac.id).");
     }
-    if (!password) return setError("Kata sandi wajib diisi.");
+    if (!password) return setError("Password wajib diisi.");
 
     setLoading(true);
     try {
       await signIn(email, password);
     } catch (err) {
       setError((err as Error).message);
+    } finally {
       setLoading(false);
     }
   }
 
   async function onForgot() {
+    if (sendingReset) return;
     setError(null);
     setNotice(null);
     setTouched(true);
-    if (!isUnpadEmail(email)) {
+    if (!isValidEmail(email)) {
       return setError(
-        "Isi email institusi (@mail.unpad.ac.id) terlebih dahulu, lalu klik “Lupa kata sandi?”.",
+        "Isi email akun Anda dengan benar dulu (mahasiswa & dosen wajib @mail.unpad.ac.id), lalu klik “Lupa password?”.",
       );
     }
+    setSendingReset(true);
     try {
       await sendPasswordReset(email);
       setNotice(
-        "Jika email terdaftar, tautan reset kata sandi telah dikirim. Periksa kotak masuk Anda.",
+        "Tautan reset kata sandi sudah dikirim ke email Anda. Cek kotak masuk atau spam.",
       );
     } catch (err) {
       setError((err as Error).message);
+    } finally {
+      setSendingReset(false);
     }
   }
 
@@ -139,25 +152,16 @@ export default function LoginPage() {
 
         {/* Pesan Utama & Fitur Ringkas */}
         <div className="relative z-10 my-auto max-w-lg py-10">
-          <span className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/5 px-3 py-1 text-xs font-medium text-slate-200">
-            <span className="h-2 w-2 rounded-full bg-olive-600" />
-            Clinical Academic Simulator
-          </span>
-
-          <h1 className="mt-5 text-3xl font-bold leading-tight tracking-tight text-white xl:text-4xl">
+          <h1 className="text-3xl font-bold leading-tight tracking-tight text-white xl:text-4xl">
             Latih Konseling Klinis dengan Pasien Virtual.
           </h1>
           <p className="mt-3 text-sm leading-relaxed text-slate-300">
-            Platform praktikum dan latihan mandiri Komunikasi, Informasi, dan Edukasi (KIE)
-            kefarmasian untuk mahasiswa dan dosen penguji.
+            Simulator praktikum dan latihan mandiri KIE kefarmasian untuk mahasiswa dan dosen.
           </p>
 
-          <div className="mt-8 space-y-3">
+          <div className="mt-9 space-y-5">
             {HIGHLIGHTS.map((item) => (
-              <div
-                key={item.title}
-                className="flex items-start gap-3.5 rounded-xl border border-white/10 bg-white/[0.04] p-4"
-              >
+              <div key={item.title} className="flex items-start gap-3.5">
                 <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-white/10 text-gold-400">
                   <item.icon size={17} />
                 </span>
@@ -171,11 +175,8 @@ export default function LoginPage() {
         </div>
 
         {/* Footer Kiri */}
-        <div className="relative z-10 flex items-center justify-between border-t border-white/10 pt-5 text-xs text-slate-400">
+        <div className="relative z-10 border-t border-white/10 pt-5 text-xs text-slate-400">
           <span>Laboratorium Farmasi Komunitas &amp; Klinis · Jatinangor</span>
-          <span className="inline-flex items-center gap-1.5 text-slate-300">
-            <span className="h-1.5 w-1.5 rounded-full bg-olive-600" /> Sistem Aktif
-          </span>
         </div>
       </aside>
 
@@ -193,14 +194,11 @@ export default function LoginPage() {
         </div>
 
         <main className="mx-auto my-auto w-full max-w-md py-10">
-          <div className="rounded-2xl border border-line bg-white p-7 shadow-sm lg:border-0 lg:bg-transparent lg:p-0 lg:shadow-none">
+          <div data-tour="login-form" className="rounded-2xl border border-line bg-white p-7 shadow-sm lg:border-0 lg:bg-transparent lg:p-0 lg:shadow-none">
             <div>
-              <p className="text-xs font-semibold uppercase tracking-wider text-olive-600">
-                Portal Autentikasi
-              </p>
-              <h2 className="mt-1.5 text-2xl font-bold text-ink">Masuk ke Akun Anda</h2>
+              <h2 className="text-2xl font-bold text-ink">Masuk ke Akun</h2>
               <p className="mt-1.5 text-sm text-muted">
-                Masuk menggunakan akun resmi institusi untuk mengakses simulasi dan rapor evaluasi.
+                Gunakan email Unpad Anda untuk mengakses simulasi dan rapor.
               </p>
             </div>
 
@@ -227,23 +225,32 @@ export default function LoginPage() {
                     className={cn(inputCls, emailInvalid ? "border-red-400" : "border-line")}
                   />
                 </div>
-                <p className={cn("mt-1.5 text-xs", emailInvalid ? "text-red-600" : "text-muted")}>
-                  Gunakan domain resmi{" "}
-                  <span className="font-medium text-ink">@mail.unpad.ac.id</span>.
-                </p>
+                {emailInvalid && (
+                  <p className="mt-1.5 text-xs text-red-600">
+                    Masukkan format email yang valid (mahasiswa &amp; dosen wajib @mail.unpad.ac.id).
+                  </p>
+                )}
+                {!emailInvalid && touched && email.length > 0 && !isUnpadEmail(email) && (
+                  <p className="mt-1.5 text-[11px] text-amber-800">
+                    {isBareUnpadDomain
+                      ? "Akun mahasiswa dan dosen wajib menggunakan @mail.unpad.ac.id (bukan @unpad.ac.id). Domain lain hanya untuk Administrator."
+                      : "Email di luar @mail.unpad.ac.id hanya dapat digunakan untuk akun Administrator."}
+                  </p>
+                )}
               </div>
 
               <div>
                 <div className="flex items-center justify-between">
                   <label htmlFor="password" className="block text-sm font-medium text-ink">
-                    Kata Sandi
+                    Password
                   </label>
                   <button
                     type="button"
                     onClick={onForgot}
-                    className="text-xs font-medium text-navy-900 hover:underline"
+                    disabled={sendingReset}
+                    className="text-xs font-medium text-navy-900 hover:underline disabled:cursor-not-allowed disabled:opacity-60"
                   >
-                    Lupa kata sandi?
+                    {sendingReset ? "Mengirim tautan..." : "Lupa password?"}
                   </button>
                 </div>
                 <div className="relative mt-1.5">
@@ -257,7 +264,7 @@ export default function LoginPage() {
                     autoComplete="current-password"
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
-                    placeholder="Masukkan kata sandi"
+                    placeholder="Masukkan password"
                     className={cn(inputCls, "border-line pr-11")}
                   />
                   <button
@@ -296,23 +303,19 @@ export default function LoginPage() {
               >
                 {loading ? (
                   <>
-                    <Loader2 size={16} className="animate-spin" /> Memverifikasi...
+                    <Loader2 size={16} className="animate-spin" /> Memeriksa...
                   </>
                 ) : (
                   <>
-                    Masuk ke Simulator <ArrowRight size={15} className="text-gold-400" />
+                    Masuk <ArrowRight size={15} className="text-gold-400" />
                   </>
                 )}
               </button>
             </form>
 
-            <div className="mt-7 rounded-xl border border-line bg-cream p-4 text-xs leading-relaxed text-muted">
-              <p className="font-semibold text-ink">Akses Terkelola Program Studi</p>
-              <p className="mt-1">
-                Akun mahasiswa dan dosen didaftarkan oleh Admin Fakultas Farmasi Unpad. Hubungi
-                admin jika mengalami kendala login.
-              </p>
-            </div>
+            <p className="mt-6 text-center text-xs leading-relaxed text-muted lg:text-left">
+              Belum punya akun atau kesulitan masuk? Hubungi Admin Fakultas Farmasi Unpad.
+            </p>
           </div>
         </main>
 
