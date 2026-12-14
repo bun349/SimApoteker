@@ -96,9 +96,11 @@ export function Topbar({ user }: { user?: TopbarUser }) {
           data-tour="topbar-brand"
           className="flex items-center gap-2.5"
         >
-          <span className="grid h-8 w-8 place-items-center rounded-xl bg-navy-900 text-sm font-bold text-gold-400">
-            V
-          </span>
+          <img
+            src="/images/logo.png"
+            alt="Logo VIKIE"
+            className="h-8 w-8 shrink-0 object-contain"
+          />
           <div className="leading-tight">
             <div className="text-sm font-bold tracking-tight text-navy-900">VIKIE</div>
             <div className="text-[11px] font-medium text-muted">Farmasi Unpad</div>

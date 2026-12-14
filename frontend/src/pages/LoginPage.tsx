@@ -141,8 +141,12 @@ export default function LoginPage() {
 
         {/* Brand */}
         <div className="relative z-10 flex items-center gap-3">
-          <span className="grid h-10 w-10 place-items-center rounded-xl bg-gold-400 text-base font-bold text-navy-900">
-            V
+          <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-white p-1.5 shadow-sm">
+            <img
+              src="/images/logo.png"
+              alt="Logo VIKIE"
+              className="h-full w-full object-contain"
+            />
           </span>
           <div className="leading-tight">
             <p className="text-base font-bold tracking-tight text-white">VIKIE</p>
@@ -184,9 +188,11 @@ export default function LoginPage() {
       <div className="flex flex-col justify-between bg-cream px-6 py-8 sm:px-10 lg:bg-white lg:px-14">
         {/* Header Mobile */}
         <div className="flex items-center gap-2.5 lg:hidden">
-          <span className="grid h-9 w-9 place-items-center rounded-lg bg-navy-900 text-sm font-bold text-gold-400">
-            V
-          </span>
+          <img
+            src="/images/logo.png"
+            alt="Logo VIKIE"
+            className="h-9 w-9 shrink-0 object-contain"
+          />
           <div className="leading-tight">
             <p className="text-sm font-bold text-navy-900">VIKIE</p>
             <p className="text-xs text-muted">Fakultas Farmasi Unpad</p>
