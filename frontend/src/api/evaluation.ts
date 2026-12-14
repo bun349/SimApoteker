@@ -969,3 +969,23 @@ export async function fetchStudentHistoryApi(
   }
   return fetchStudentHistoryFromSupabase(idMahasiswa);
 }
+
+export async function reopenPracticumAttemptApi(
+  sessionId: string,
+  alasan?: string,
+): Promise<{ reopened: boolean; session_id: string; message: string }> {
+  const headers = await getAuthHeaders({ "Content-Type": "application/json" });
+  const res = await fetch(
+    `${API_BASE}/api/evaluation/dosen/sessions/${encodeURIComponent(sessionId)}/reopen-attempt`,
+    {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ alasan: alasan?.trim() || undefined }),
+    },
+  );
+  if (!res.ok) {
+    const err = await res.json().catch(() => null);
+    throw new Error(err?.detail || "Gagal membuka ulang percobaan praktikum mahasiswa.");
+  }
+  return res.json();
+}

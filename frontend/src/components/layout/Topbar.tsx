@@ -1,10 +1,12 @@
+import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
-import { LogOut, Menu } from "lucide-react";
+import { ChevronDown, LogOut, Menu, Minus, Moon, Plus, Sun } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { signOut } from "@/api/auth";
 import { homeFor } from "@/lib/roles";
 import type { Role } from "@/types/auth";
-import { useUiStore } from "@/store/uiStore";
+import { UI_SCALE_MAX, UI_SCALE_MIN, useUiStore } from "@/store/uiStore";
+import { cn } from "@/lib/utils";
 import { DeadlineBell } from "./DeadlineBell";
 
 export interface TopbarUser {
@@ -25,10 +27,39 @@ function getInitials(name: string): string {
 }
 
 export function Topbar({ user }: { user?: TopbarUser }) {
-  const { toggleSidebar } = useUiStore();
+  const {
+    toggleSidebar,
+    theme,
+    toggleTheme,
+    uiScale,
+    increaseScale,
+    decreaseScale,
+    resetScale,
+  } = useUiStore();
   const qc = useQueryClient();
+  const [menuOpen, setMenuOpen] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onPointerDown = (e: MouseEvent) => {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
+        setMenuOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setMenuOpen(false);
+    };
+    document.addEventListener("mousedown", onPointerDown);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onPointerDown);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [menuOpen]);
 
   const logout = async () => {
+    setMenuOpen(false);
     try {
       const keysToClear: string[] = [];
       for (let i = 0; i < window.sessionStorage.length; i++) {
@@ -51,7 +82,7 @@ export function Topbar({ user }: { user?: TopbarUser }) {
           data-tour="topbar-sidebar-toggle"
           aria-label="Toggle Sidebar"
           onClick={toggleSidebar}
-          className="grid h-9 w-9 place-items-center rounded-lg text-muted transition hover:bg-slate-100 hover:text-ink"
+          className="grid h-9 w-9 place-items-center rounded-xl text-muted transition hover:bg-slate-100 hover:text-ink"
         >
           <Menu size={18} />
         </button>
@@ -65,7 +96,7 @@ export function Topbar({ user }: { user?: TopbarUser }) {
           data-tour="topbar-brand"
           className="flex items-center gap-2.5"
         >
-          <span className="grid h-8 w-8 place-items-center rounded-lg bg-navy-900 text-sm font-bold text-gold-400">
+          <span className="grid h-8 w-8 place-items-center rounded-xl bg-navy-900 text-sm font-bold text-gold-400">
             V
           </span>
           <div className="leading-tight">
@@ -75,44 +106,112 @@ export function Topbar({ user }: { user?: TopbarUser }) {
         </Link>
       </div>
 
-      <div className="flex items-center gap-3">
+      <div className="flex items-center gap-2">
+        {/* Kontrol Perbesar / Perkecil Tampilan Web */}
+        <div
+          className="hidden items-center rounded-xl border border-line bg-cream/70 p-0.5 sm:inline-flex"
+          role="group"
+          aria-label="Ukuran tampilan web"
+        >
+          <button
+            type="button"
+            onClick={decreaseScale}
+            disabled={uiScale <= UI_SCALE_MIN}
+            title="Perkecil tampilan web"
+            aria-label="Perkecil tampilan web"
+            className="grid h-8 w-8 place-items-center rounded-lg text-muted transition hover:bg-white hover:text-ink disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            <Minus size={14} />
+          </button>
+          <button
+            type="button"
+            onClick={resetScale}
+            title="Reset ukuran tampilan ke 100%"
+            aria-label={`Ukuran tampilan ${uiScale}%, klik untuk reset ke 100%`}
+            className="min-w-11 px-1.5 text-center text-[11px] font-semibold tabular-nums text-ink transition hover:text-navy-900"
+          >
+            {uiScale}%
+          </button>
+          <button
+            type="button"
+            onClick={increaseScale}
+            disabled={uiScale >= UI_SCALE_MAX}
+            title="Perbesar tampilan web"
+            aria-label="Perbesar tampilan web"
+            className="grid h-8 w-8 place-items-center rounded-lg text-muted transition hover:bg-white hover:text-ink disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            <Plus size={14} />
+          </button>
+        </div>
+
+        {/* Toggle Mode Terang / Gelap */}
+        <button
+          type="button"
+          onClick={toggleTheme}
+          title={theme === "dark" ? "Ganti ke Mode Terang" : "Ganti ke Mode Gelap"}
+          aria-label={theme === "dark" ? "Ganti ke Mode Terang" : "Ganti ke Mode Gelap"}
+          className="grid h-10 w-10 place-items-center rounded-xl text-muted transition hover:bg-slate-100 hover:text-ink"
+        >
+          {theme === "dark" ? <Sun size={19} className="text-gold-400" /> : <Moon size={19} />}
+        </button>
+
         {user?.role === "mahasiswa" && (
           <div data-tour="topbar-deadline">
             <DeadlineBell />
           </div>
         )}
 
-        <div data-tour="topbar-user" className="flex items-center gap-3">
-          {user && (
-            <div className="hidden items-center gap-2.5 sm:flex">
-              <div className="text-right leading-tight">
-                <div className="text-sm font-semibold text-ink">
-                  {user.name}
-                  {user.idLabel ? (
-                    <span className="ml-1 font-normal text-muted">({user.idLabel})</span>
-                  ) : null}
-                </div>
+        {user && (
+          <div ref={menuRef} data-tour="topbar-user" className="relative">
+            <button
+              type="button"
+              onClick={() => setMenuOpen((v) => !v)}
+              aria-expanded={menuOpen}
+              aria-haspopup="menu"
+              aria-label="Menu akun pengguna"
+              className={cn(
+                "flex items-center gap-2.5 rounded-xl px-2 py-1.5 transition",
+                menuOpen ? "bg-slate-100" : "hover:bg-slate-100/80",
+              )}
+            >
+              <div className="hidden text-right leading-tight sm:block">
+                <div className="text-sm font-semibold text-ink">{user.name}</div>
                 <div className="text-xs text-muted">{user.roleLabel}</div>
               </div>
-              <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-gold-100 text-xs font-bold text-navy-900">
+              <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-gold-100 text-xs font-bold text-navy-900">
                 {getInitials(user.name) || "U"}
               </span>
-            </div>
-          )}
+              <ChevronDown
+                size={14}
+                className={cn(
+                  "hidden text-muted transition-transform sm:block",
+                  menuOpen && "rotate-180 text-navy-900",
+                )}
+              />
+            </button>
 
-          <div className="hidden h-5 w-px bg-line sm:block" />
-
-          <button
-            type="button"
-            onClick={logout}
-            aria-label="Keluar"
-            title="Keluar"
-            className="inline-flex h-9 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium text-muted transition hover:bg-slate-100 hover:text-ink"
-          >
-            <LogOut size={15} />
-            <span className="hidden md:inline">Keluar</span>
-          </button>
-        </div>
+            {menuOpen && (
+              <div
+                role="menu"
+                className="absolute right-0 mt-2 w-52 overflow-hidden rounded-2xl border border-line bg-white p-1.5 shadow-xl"
+              >
+                <div className="border-b border-line px-3 py-2 sm:hidden">
+                  <p className="truncate text-xs font-semibold text-ink">{user.name}</p>
+                  <p className="text-[11px] text-muted">{user.roleLabel}</p>
+                </div>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={logout}
+                  className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-xs font-semibold text-red-700 transition hover:bg-red-50"
+                >
+                  <LogOut size={15} className="shrink-0" />
+                  <span>Keluar</span>
+                </button>
+              </div>
+            )}
+          </div>
+        )}
       </div>
     </header>
   );

@@ -59,6 +59,7 @@ class SynthesizeSpeechResponse(BaseModel):
     alignment: Optional[ElevenLabsAlignmentSchema] = None
     emotion: PatientEmotion = "neutral"
     emotion_segments: list[EmotionSegmentSchema] = Field(default_factory=list)
+    patient_departed: bool = False
 
 
 class TranscribeSpeechResponse(BaseModel):
@@ -156,6 +157,7 @@ class SimulationTurnResponse(BaseModel):
     alignment: Optional[ElevenLabsAlignmentSchema] = None
     emotion: PatientEmotion = "neutral"
     emotion_segments: list[EmotionSegmentSchema] = Field(default_factory=list)
+    patient_departed: bool = False
 
 
 class MandiriTimerConfig(BaseModel):
@@ -203,6 +205,7 @@ class StartSimulationResponse(BaseModel):
     alignment: Optional[ElevenLabsAlignmentSchema] = None
     emotion: PatientEmotion = "neutral"
     emotion_segments: list[EmotionSegmentSchema] = Field(default_factory=list)
+    patient_departed: bool = False
     konfigurasi_waktu: Optional[dict[str, Any]] = None
 
 

@@ -600,6 +600,8 @@ class SimulationTurnService:
         saved_student, saved_patient = saved_pair
         created_at = _parse_dt(saved_patient.get("created_at"))
 
+        patient_departed = bool(getattr(self.patient_service, "last_patient_departed", False))
+
         return SimulationTurnResponse(
             session_id=req.session_id,
             status_evaluasi="berjalan",
@@ -615,4 +617,5 @@ class SimulationTurnService:
             alignment=_alignment_schema_from_tts(reply_tts),
             emotion=patient_emotion,
             emotion_segments=_segment_schemas_from_segments(emotion_segments),
+            patient_departed=patient_departed,
         )

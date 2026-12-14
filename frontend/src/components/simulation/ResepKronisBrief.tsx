@@ -6,10 +6,12 @@ import { TechChecklist } from "./TechChecklist";
 import { ChronicPrescriptionSheet } from "./ChronicPrescriptionSheet";
 import { BriefFooter, BriefTopBar, ProtocolCard, PushToTalkCard, StartButton } from "./BriefParts";
 import type { SessionKind } from "./SwamedikasiBrief";
+import { parseFokusKiePoints } from "@/lib/wizard";
 
 export function ResepKronisBrief({ c, mode }: { c: CaseDetail; mode: SessionKind }) {
   const rx = c.chronicRx;
   const hasVisitInfo = Boolean(c.visitStatus || c.clinicUnit);
+  const instructionPoints = parseFokusKiePoints(c.instruction);
 
   return (
     <div className="mx-auto w-full max-w-[1400px] space-y-6">
@@ -28,20 +30,28 @@ export function ResepKronisBrief({ c, mode }: { c: CaseDetail; mode: SessionKind
             <p className="mt-3 text-[11px] font-semibold uppercase tracking-wider text-muted">{c.caseLabel}</p>
           )}
           <h1 className="mt-1 font-serif text-3xl font-bold leading-tight">{c.title}</h1>
+
+          {instructionPoints.length > 0 && (
+            <div
+              data-tour="brief-instruction"
+              className="mt-5 border-t border-line pt-4 text-sm leading-relaxed"
+            >
+              <p className="flex items-center gap-2 font-semibold text-navy-900">
+                <ClipboardList size={16} className="shrink-0 text-navy-900" /> Instruksi Tugas:
+              </p>
+              <ul className="mt-2 list-disc space-y-1.5 pl-5 text-ink/90">
+                {instructionPoints.map((poin, idx) => (
+                  <li key={idx}>{poin}</li>
+                ))}
+              </ul>
+            </div>
+          )}
         </div>
       </section>
 
       <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_380px]">
         {/* ===== Kolom kiri ===== */}
         <div className="min-w-0 space-y-6">
-          <section data-tour="brief-instruction" className="flex gap-3 rounded-2xl border border-sky-200 bg-sky-50 p-5">
-            <ClipboardList size={18} className="mt-0.5 shrink-0 text-navy-900" />
-            <div className="space-y-1 text-sm leading-relaxed">
-              <p className="font-semibold text-navy-900">Instruksi Tugas:</p>
-              <p className="text-ink/90">{c.instruction}</p>
-            </div>
-          </section>
-
           {/* Identitas pasien */}
           <section data-tour="brief-patient" className="rounded-2xl border border-line bg-white p-6 shadow-sm">
             <div className="flex flex-wrap items-center justify-between gap-2">

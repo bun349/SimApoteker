@@ -430,6 +430,10 @@ async function fetchDosenReviewQueueFromSupabase(
       !oralDone &&
       (stEval === "perlu_ditinjau_dosen" ||
         rpSt === "perlu_ditinjau_dosen" ||
+        stEval === "tidak_cukup_data" ||
+        stEval === "tidak_dapat_dinilai" ||
+        rpSt === "tidak_cukup_data" ||
+        rpSt === "tidak_dapat_dinilai" ||
         (Boolean(s.perlu_ditinjau_dosen) && rpSt !== "otomatis"));
     const needsDocReview = docSt === "perlu_ditinjau_dosen";
 
@@ -503,7 +507,25 @@ async function fetchDosenReviewQueueFromSupabase(
     let pemicuJudul = "Verifikasi manual diperlukan";
     let pemicuDeskripsi = "Sesi ditandai perlu ditinjau sebelum nilai resmi diterbitkan.";
 
-    if (needsOralReview && uncorrectedCriticalKk.length > 0) {
+    const isInsufficientOrUngradable =
+      stEval === "tidak_cukup_data" ||
+      stEval === "tidak_dapat_dinilai" ||
+      rpSt === "tidak_cukup_data" ||
+      rpSt === "tidak_dapat_dinilai";
+
+    if (needsOralReview && isInsufficientOrUngradable) {
+      priorityRank = 2;
+      prioritas = "sedang";
+      if (stEval === "tidak_dapat_dinilai" || rpSt === "tidak_dapat_dinilai") {
+        pemicuJudul = "Sesi tidak dapat dinilai";
+        pemicuDeskripsi =
+          "Percakapan tidak memiliki giliran valid sehingga percobaan praktikum terkunci. Periksa sesi atau buka percobaan ulang untuk mahasiswa.";
+      } else {
+        pemicuJudul = "Data belum cukup";
+        pemicuDeskripsi =
+          "Percakapan terlalu singkat untuk dinilai otomatis sehingga percobaan praktikum terkunci. Periksa sesi, beri nilai manual, atau buka percobaan ulang.";
+      }
+    } else if (needsOralReview && uncorrectedCriticalKk.length > 0) {
       const first = uncorrectedCriticalKk[0];
       priorityRank = 1;
       prioritas = "tinggi";

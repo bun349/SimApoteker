@@ -42,6 +42,8 @@ const PRACTICUM_COMPLETED_STATUSES = [
   "selesai_otomatis",
   "perlu_ditinjau_dosen",
   "selesai_ditinjau",
+  "tidak_cukup_data",
+  "tidak_dapat_dinilai",
 ] as const;
 
 const isObj = (v: unknown): v is Record<string, unknown> =>

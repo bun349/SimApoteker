@@ -1,16 +1,15 @@
-import { useEffect, useMemo, useState } from "react";
-import { useSearchParams } from "react-router";
-import { ArrowLeft, Loader2, Search } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Link, useSearchParams } from "react-router";
+import { Loader2, Search } from "lucide-react";
 import { useCaseCatalog } from "@/hooks/useCaseCatalog";
 import { useDashboard } from "@/hooks/useDashboard";
-import { useGoBack } from "@/hooks/useGoBack";
 import { CaseCard } from "@/components/dashboard/CaseCard";
 import type { CaseMode } from "@/types/simulation";
-import { cn } from "@/lib/utils";
+import { cn, formatCategoryLabel } from "@/lib/utils";
 
 export default function MandiriCatalogPage() {
   const [sp, setSp] = useSearchParams();
-  const goBack = useGoBack("/");
+  const searchRef = useRef<HTMLInputElement>(null);
   const initialTab: CaseMode = sp.get("tab") === "praktikum" ? "praktikum" : "mandiri";
 
   const [activeTab, setActiveTab] = useState<CaseMode>(initialTab);
@@ -22,6 +21,18 @@ export default function MandiriCatalogPage() {
     setActiveTab(paramTab);
     setFilter("SEMUA");
   }, [sp]);
+
+  // Shortcut Ctrl+K untuk fokus pencarian (selaras dengan Riwayat Simulasi)
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        searchRef.current?.focus();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
 
   const mandiriQuery = useCaseCatalog("mandiri");
   const praktikumQuery = useCaseCatalog("praktikum");
@@ -55,15 +66,22 @@ export default function MandiriCatalogPage() {
   };
 
   return (
-    <div className="mx-auto w-full max-w-6xl space-y-6 pb-8">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <button
-          type="button"
-          onClick={() => goBack()}
-          className="inline-flex items-center gap-1.5 text-xs font-medium text-muted transition hover:text-ink"
-        >
-          <ArrowLeft size={14} /> Kembali
-        </button>
+    <div className="mx-auto w-full max-w-6xl space-y-6 pb-10">
+      <header className="flex flex-wrap items-end justify-between gap-3 border-b border-line pb-5">
+        <div>
+          <p className="text-xs text-muted">
+            <Link to="/" className="hover:underline">
+              Portal Mahasiswa
+            </Link>{" "}
+            › <span className="font-medium text-ink">Katalog Kasus</span>
+          </p>
+          <h1 className="mt-1.5 font-serif text-3xl font-bold text-navy-900">
+            Katalog Kasus KIE
+          </h1>
+          <p className="mt-1 text-sm text-muted">
+            Daftar kasus latihan mandiri dan tugas praktikum untuk kelas Anda.
+          </p>
+        </div>
         <span
           className={cn(
             "rounded-full px-3 py-1 text-xs font-semibold",
@@ -76,77 +94,77 @@ export default function MandiriCatalogPage() {
             ? "Praktikum Terjadwal · Penilaian Resmi"
             : "Latihan Mandiri · Tanpa Nilai Resmi"}
         </span>
-      </div>
-
-      <header>
-        <h1 className="text-2xl font-bold text-navy-900">Katalog Kasus KIE</h1>
-        <p className="mt-1 text-sm text-muted">
-          Daftar kasus latihan mandiri dan tugas praktikum untuk kelas Anda.
-        </p>
       </header>
 
-      {/* Bar Tab Mode + Pencarian */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-line bg-white p-3.5">
-        <div data-tour="catalog-tabs" className="inline-flex rounded-xl bg-cream p-1 text-xs font-semibold">
-          <button
-            type="button"
-            onClick={() => handleSelectTab("mandiri")}
-            className={cn(
-              "rounded-lg px-3.5 py-2 transition",
-              activeTab === "mandiri"
-                ? "bg-navy-900 text-white"
-                : "text-muted hover:text-ink",
-            )}
-          >
-            Latihan Mandiri ({mandiriQuery.data?.length ?? 0})
-          </button>
-          <button
-            type="button"
-            onClick={() => handleSelectTab("praktikum")}
-            className={cn(
-              "rounded-lg px-3.5 py-2 transition",
-              activeTab === "praktikum"
-                ? "bg-navy-900 text-white"
-                : "text-muted hover:text-ink",
-            )}
-          >
-            Praktikum Terjadwal ({praktikumQuery.data?.length ?? 0})
-          </button>
-        </div>
-
-        <div data-tour="catalog-search" className="relative min-w-[240px] flex-1 sm:max-w-xs">
+      {/* Pencarian & Filter (disamakan dengan halaman Riwayat Simulasi) */}
+      <section className="space-y-3 rounded-2xl border border-line bg-white p-4 shadow-sm">
+        <div data-tour="catalog-search" className="relative">
           <Search
-            size={14}
-            className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted"
+            size={15}
+            className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-muted"
           />
           <input
+            ref={searchRef}
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Cari judul kasus atau pasien..."
-            className="w-full rounded-xl border border-line bg-cream py-2 pl-9 pr-3 text-xs outline-none focus:border-navy-900 focus:bg-white"
+            className="w-full rounded-xl border border-line bg-[#FAFAF8] py-2.5 pl-10 pr-16 text-sm outline-none focus:border-navy-900 focus:bg-white"
           />
+          <kbd className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 rounded border border-line bg-white px-2 py-0.5 font-mono text-[10px] text-muted">
+            Ctrl+K
+          </kbd>
         </div>
-      </div>
 
-      {/* Filter Kategori */}
-      <div className="flex flex-wrap gap-2">
-        {filters.map((f) => (
-          <button
-            key={f}
-            type="button"
-            onClick={() => setFilter(f)}
-            className={cn(
-              "rounded-lg border px-3.5 py-1.5 text-xs font-semibold transition",
-              filter === f
-                ? "border-navy-900 bg-navy-900 text-white"
-                : "border-line bg-white text-muted hover:text-ink",
-            )}
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          {/* Tab Mode */}
+          <div
+            data-tour="catalog-tabs"
+            className="flex flex-wrap items-center gap-1 rounded-xl bg-cream p-1 text-xs font-semibold"
           >
-            {f === "SEMUA" ? "Semua Kategori" : f}
-          </button>
-        ))}
-      </div>
+            <button
+              type="button"
+              onClick={() => handleSelectTab("praktikum")}
+              className={cn(
+                "rounded-lg px-3 py-1.5 transition",
+                activeTab === "praktikum"
+                  ? "bg-white text-navy-900 shadow-sm"
+                  : "text-muted hover:text-ink",
+              )}
+            >
+              Praktikum Terjadwal ({praktikumQuery.data?.length ?? 0})
+            </button>
+            <button
+              type="button"
+              onClick={() => handleSelectTab("mandiri")}
+              className={cn(
+                "rounded-lg px-3 py-1.5 transition",
+                activeTab === "mandiri"
+                  ? "bg-white text-navy-900 shadow-sm"
+                  : "text-muted hover:text-ink",
+              )}
+            >
+              Latihan Mandiri ({mandiriQuery.data?.length ?? 0})
+            </button>
+          </div>
+
+          {/* Dropdown Kategori */}
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              aria-label="Filter kategori kasus"
+              value={filter}
+              onChange={(e) => setFilter(e.target.value)}
+              className="rounded-xl border border-line bg-[#FAFAF8] px-3 py-1.5 text-xs font-medium text-ink outline-none focus:border-navy-900"
+            >
+              {filters.map((f) => (
+                <option key={f} value={f}>
+                  {f === "SEMUA" ? "Semua Jenis Skenario" : formatCategoryLabel(f)}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+      </section>
 
       {activeQuery.isLoading && (
         <div className="flex flex-col items-center justify-center py-12 text-muted">
@@ -156,7 +174,7 @@ export default function MandiriCatalogPage() {
       )}
 
       {activeQuery.isError && (
-        <div className="rounded-xl border border-red-200 bg-white p-6 text-sm text-red-700">
+        <div className="rounded-2xl border border-red-200 bg-white p-6 text-sm text-red-700">
           <p className="font-semibold">Gagal memuat katalog kasus.</p>
           <button
             type="button"

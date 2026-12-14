@@ -15,6 +15,8 @@ export interface LipSyncAudioLike {
 }
 
 export interface PatientAudioSource {
+  /** ID unik giliran ucapan pasien (opsional, untuk melacak kapan ucapan selesai diputar) */
+  speechId?: string;
   /** URL audio (HTTP/HTTPS, data URL, atau Blob) */
   src: string | Blob;
   /** Character-level alignment dari ElevenLabs TTS (`with-timestamps`) */
@@ -59,12 +61,19 @@ export function usePatientAudio(resetKey?: string | null) {
   const [audioElement, setAudioElement] = useState<LipSyncAudioLike | null>(null);
   const [alignment, setAlignment] = useState<ElevenLabsAlignment | null>(null);
   const [isPlaying, setIsPlaying] = useState(false);
+  const [completedSpeechId, setCompletedSpeechId] = useState<string | null>(null);
 
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const objectUrlRef = useRef<string | null>(null);
   const syntheticHandleRef = useRef<SyntheticClockHandle | null>(null);
   const syntheticTimerRef = useRef<number | null>(null);
+  const activeSpeechIdRef = useRef<string | null>(null);
   const mountedRef = useRef(true);
+
+  const markSpeechCompleted = useCallback((speechId?: string | null) => {
+    if (!speechId || !mountedRef.current) return;
+    setCompletedSpeechId(speechId);
+  }, []);
 
   const revokeObjectUrl = useCallback(() => {
     if (objectUrlRef.current) {
@@ -92,6 +101,8 @@ export function usePatientAudio(resetKey?: string | null) {
   }, []);
 
   const stopAudio = useCallback(() => {
+    const interruptedSpeechId = activeSpeechIdRef.current;
+    activeSpeechIdRef.current = null;
     clearSyntheticPlayback();
 
     const audio = audioRef.current;
@@ -114,6 +125,9 @@ export function usePatientAudio(resetKey?: string | null) {
     revokeObjectUrl();
 
     if (mountedRef.current) {
+      if (interruptedSpeechId) {
+        setCompletedSpeechId(interruptedSpeechId);
+      }
       setAudioElement(null);
       setAlignment(null);
       setIsPlaying(false);
@@ -121,9 +135,10 @@ export function usePatientAudio(resetKey?: string | null) {
   }, [clearSyntheticPlayback, revokeObjectUrl]);
 
   const playAudio = useCallback(
-    async ({ src, alignment: nextAlignment = null }: PatientAudioSource) => {
+    async ({ speechId, src, alignment: nextAlignment = null }: PatientAudioSource) => {
       stopAudio();
       if (!mountedRef.current) return;
+      activeSpeechIdRef.current = speechId ?? null;
 
       let resolvedUrl: string;
       if (src instanceof Blob) {
@@ -151,13 +166,21 @@ export function usePatientAudio(resetKey?: string | null) {
 
       audio.onended = () => {
         if (mountedRef.current && audioRef.current === audio) {
+          if (activeSpeechIdRef.current === (speechId ?? null)) {
+            activeSpeechIdRef.current = null;
+          }
           setIsPlaying(false);
+          markSpeechCompleted(speechId);
         }
       };
 
       audio.onerror = () => {
         if (mountedRef.current && audioRef.current === audio) {
+          if (activeSpeechIdRef.current === (speechId ?? null)) {
+            activeSpeechIdRef.current = null;
+          }
           setIsPlaying(false);
+          markSpeechCompleted(speechId);
         }
       };
 
@@ -168,11 +191,15 @@ export function usePatientAudio(resetKey?: string | null) {
         await audio.play();
       } catch {
         if (mountedRef.current && audioRef.current === audio) {
+          if (activeSpeechIdRef.current === (speechId ?? null)) {
+            activeSpeechIdRef.current = null;
+          }
           setIsPlaying(false);
+          markSpeechCompleted(speechId);
         }
       }
     },
-    [stopAudio],
+    [markSpeechCompleted, stopAudio],
   );
 
   /**
@@ -181,10 +208,17 @@ export function usePatientAudio(resetKey?: string | null) {
    * meskipun browser memblokir suara).
    */
   const playTextLipSync = useCallback(
-    (text: string, options?: { useBrowserTts?: boolean; jenisKelamin?: string | null }) => {
+    (
+      text: string,
+      options?: { speechId?: string; useBrowserTts?: boolean; jenisKelamin?: string | null },
+    ) => {
       stopAudio();
       const clean = (text || "").trim();
-      if (!clean || !mountedRef.current) return;
+      if (!clean || !mountedRef.current) {
+        markSpeechCompleted(options?.speechId);
+        return;
+      }
+      activeSpeechIdRef.current = options?.speechId ?? null;
 
       const { alignment: syntheticAlignment, durationSec } =
         buildSyntheticAlignmentFromText(clean);
@@ -200,12 +234,16 @@ export function usePatientAudio(resetKey?: string | null) {
         if (syntheticHandleRef.current !== handle) return;
         handle.stop();
         syntheticHandleRef.current = null;
+        if (activeSpeechIdRef.current === (options?.speechId ?? null)) {
+          activeSpeechIdRef.current = null;
+        }
         if (syntheticTimerRef.current !== null) {
           window.clearTimeout(syntheticTimerRef.current);
           syntheticTimerRef.current = null;
         }
         if (mountedRef.current) {
           setIsPlaying(false);
+          markSpeechCompleted(options?.speechId);
         }
       };
 
@@ -274,12 +312,14 @@ export function usePatientAudio(resetKey?: string | null) {
         }
       }
     },
-    [stopAudio],
+    [markSpeechCompleted, stopAudio],
   );
 
   // Hentikan audio bersih saat berpindah skenario / sesi
   useEffect(() => {
+    activeSpeechIdRef.current = null;
     stopAudio();
+    setCompletedSpeechId(null);
   }, [resetKey, stopAudio]);
 
   // Cleanup saat komponen unmount
@@ -314,6 +354,7 @@ export function usePatientAudio(resetKey?: string | null) {
     audioElement,
     alignment,
     isPlaying,
+    completedSpeechId,
     playAudio,
     playTextLipSync,
     stopAudio,

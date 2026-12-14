@@ -944,3 +944,49 @@ async def put_dosen_documentation_review_endpoint(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Terjadi kendala saat menyimpan tinjauan dokumentasi dosen. Silakan coba lagi.",
         ) from exc
+
+
+class ReopenPracticumAttemptBody(BaseModel):
+    alasan: str | None = Field(default=None, max_length=500)
+
+
+@router.post("/dosen/sessions/{session_id}/reopen-attempt", status_code=status.HTTP_200_OK)
+async def post_dosen_reopen_practicum_attempt_endpoint(
+    session_id: str,
+    body: ReopenPracticumAttemptBody | None = None,
+    user: AuthenticatedUser = Depends(require_dosen),
+    repo: SupabaseEvaluationRepository = Depends(get_evaluation_repo),
+) -> dict[str, Any]:
+    try:
+        async with _get_session_eval_lock(f"reopen:{session_id}"):
+            bundle = await repo.get_session_bundle(session_id)
+            if not bundle:
+                raise LookupError("Sesi simulasi tidak ditemukan.")
+            await assert_session_access_with_scope(repo.db, bundle["session"], user)
+            result = await repo.reopen_practicum_attempt(
+                session_id=session_id,
+                id_dosen=user.user_id,
+                alasan=body.alasan if body else None,
+            )
+            return {
+                **result,
+                "message": "Percobaan praktikum berhasil dibuka kembali. Mahasiswa kini dapat mengerjakan skenario ini ulang.",
+            }
+    except HTTPException:
+        raise
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(exc),
+        ) from exc
+    except LookupError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(exc),
+        ) from exc
+    except Exception as exc:
+        logger.exception("Gagal membuka ulang percobaan praktikum untuk sesi %s", session_id)
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Terjadi kendala saat membuka ulang percobaan praktikum. Silakan coba lagi.",
+        ) from exc

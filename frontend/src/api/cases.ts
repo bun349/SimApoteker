@@ -288,6 +288,8 @@ export async function fetchCaseCatalog(mode: CaseMode): Promise<PatientCase[]> {
             "selesai_otomatis",
             "perlu_ditinjau_dosen",
             "selesai_ditinjau",
+            "tidak_cukup_data",
+            "tidak_dapat_dinilai",
           ]);
 
         for (const row of (completedRows as Array<{ id_skenario?: string | null }> | null) || []) {
@@ -599,6 +601,8 @@ async function checkHasCompletedPracticum(skenarioId: string): Promise<boolean> 
         "selesai_otomatis",
         "perlu_ditinjau_dosen",
         "selesai_ditinjau",
+        "tidak_cukup_data",
+        "tidak_dapat_dinilai",
       ])
       .limit(1);
 

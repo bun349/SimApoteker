@@ -425,6 +425,8 @@ class SimulationFinishService:
             "semua_pemicu_tergali": all_triggers_covered,
             "penanda_khusus": existing_penanda,
         }
+        if mode_str == "praktikum" and status_akhir in ("tidak_cukup_data", "tidak_dapat_dinilai"):
+            extra_updates["perlu_ditinjau_dosen"] = True
 
         updated_session = await self.repo.mark_session_finished(
             session_id=req.session_id,

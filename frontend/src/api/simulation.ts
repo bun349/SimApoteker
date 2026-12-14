@@ -164,6 +164,7 @@ export interface StartSimulationApiResponse {
   alignment?: ElevenLabsAlignment | null;
   emotion?: PatientEmotion;
   emotionSegments?: EmotionSegment[];
+  patientDeparted?: boolean;
 }
 
 export interface SendTurnApiResponse {
@@ -181,6 +182,7 @@ export interface SendTurnApiResponse {
   alignment?: ElevenLabsAlignment | null;
   emotion?: PatientEmotion;
   emotionSegments?: EmotionSegment[];
+  patientDeparted?: boolean;
 }
 
 export interface SynthesizeSpeechApiResponse {
@@ -304,6 +306,7 @@ export async function startSimulationApi(params: {
     alignment: normalizeAlignment(data.alignment),
     emotion: normalizePatientEmotion(data.emotion) ?? undefined,
     emotionSegments: normalizeEmotionSegments(data.emotion_segments),
+    patientDeparted: Boolean(data.patient_departed),
   };
 }
 
@@ -356,6 +359,7 @@ export async function sendSimulationTurnApi(params: {
     alignment: normalizeAlignment(data.alignment),
     emotion: normalizePatientEmotion(data.emotion) ?? undefined,
     emotionSegments: normalizeEmotionSegments(data.emotion_segments),
+    patientDeparted: Boolean(data.patient_departed),
   };
 }
 

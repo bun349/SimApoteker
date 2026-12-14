@@ -7,10 +7,12 @@ import { TechChecklist } from "./TechChecklist";
 import { PrescriptionSheet } from "./PrescriptionSheet";
 import { BriefFooter, BriefTopBar, ProtocolCard, PushToTalkCard, StartButton } from "./BriefParts";
 import type { SessionKind } from "./SwamedikasiBrief";
+import { parseFokusKiePoints } from "@/lib/wizard";
 
 export function ResepAkutBrief({ c, mode }: { c: CaseDetail; mode: SessionKind }) {
   const [zoom, setZoom] = useState(false);
   const rx = c.prescription;
+  const instructionPoints = parseFokusKiePoints(c.instruction);
 
   useEffect(() => {
     if (!zoom) return;
@@ -40,16 +42,22 @@ export function ResepAkutBrief({ c, mode }: { c: CaseDetail; mode: SessionKind }
                 <p className="mt-3 text-[11px] font-semibold uppercase tracking-wider text-muted">{c.caseLabel}</p>
               )}
               <h1 className="mt-1 font-serif text-3xl font-bold leading-tight">{c.title}</h1>
-            </div>
-          </section>
 
-          <section data-tour="brief-instruction" className="flex gap-4 rounded-2xl border border-sky-200 bg-sky-50 p-5">
-            <span className="grid h-10 w-10 shrink-0 place-items-center rounded-lg bg-navy-900 text-white">
-              <ClipboardList size={18} />
-            </span>
-            <div className="space-y-1 text-sm leading-relaxed">
-              <p className="font-semibold text-navy-900">Instruksi Tugas:</p>
-              <p className="text-ink/90">{c.instruction}</p>
+              {instructionPoints.length > 0 && (
+                <div
+                  data-tour="brief-instruction"
+                  className="mt-5 border-t border-line pt-4 text-sm leading-relaxed"
+                >
+                  <p className="flex items-center gap-2 font-semibold text-navy-900">
+                    <ClipboardList size={16} className="shrink-0 text-navy-900" /> Instruksi Tugas:
+                  </p>
+                  <ul className="mt-2 list-disc space-y-1.5 pl-5 text-ink/90">
+                    {instructionPoints.map((poin, idx) => (
+                      <li key={idx}>{poin}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
             </div>
           </section>
 

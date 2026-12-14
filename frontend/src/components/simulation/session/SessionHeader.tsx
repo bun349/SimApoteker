@@ -24,7 +24,7 @@ export function SessionHeader({
   onOpenPrescription,
 }: Props) {
   return (
-    <header className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-white px-5 py-3">
+    <header className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-line/80 bg-white px-5 py-3.5 shadow-xs">
       <div className="flex min-w-0 flex-wrap items-center gap-3">
         <button
           type="button"
@@ -34,8 +34,8 @@ export function SessionHeader({
           <ArrowLeft size={15} /> Keluar
         </button>
         <span className="hidden h-5 w-px bg-line sm:block" />
-        <h1 className="truncate text-base font-semibold text-ink">{title}</h1>
-        <span className="rounded-md bg-slate-100 px-2.5 py-0.5 text-xs font-medium text-navy-900">
+        <h1 className="truncate text-base font-bold text-ink sm:text-lg">{title}</h1>
+        <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-medium text-navy-900">
           {modeLabel === "PRAKTIKUM" ? "Praktikum" : "Mandiri"}
         </span>
       </div>
@@ -45,7 +45,7 @@ export function SessionHeader({
           <button
             type="button"
             onClick={onOpenPrescription}
-            className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-navy-900/20 bg-sky-50 px-3 py-1.5 text-xs font-semibold text-navy-900 transition hover:bg-sky-100"
+            className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border border-navy-900/20 bg-sky-50 px-3.5 py-1.5 text-xs font-semibold text-navy-900 transition hover:bg-sky-100"
           >
             <FileText size={14} /> Lihat Salinan Resep
           </button>
@@ -54,8 +54,8 @@ export function SessionHeader({
         <div
           className={
             isOvertime
-              ? "inline-flex items-center gap-2 whitespace-nowrap rounded-lg border border-amber-300 bg-amber-50 px-3.5 py-1.5 text-sm tabular-nums text-amber-900"
-              : "inline-flex items-center gap-2 whitespace-nowrap rounded-lg border border-line bg-slate-50 px-3.5 py-1.5 text-sm tabular-nums"
+              ? "inline-flex items-center gap-2 whitespace-nowrap rounded-full border border-amber-300 bg-amber-50 px-4 py-1.5 text-sm tabular-nums text-amber-900"
+              : "inline-flex items-center gap-2 whitespace-nowrap rounded-full bg-[#EEF2FF] px-4 py-1.5 text-sm tabular-nums dark:bg-indigo-500/15"
           }
           title={
             isOvertime
@@ -65,17 +65,32 @@ export function SessionHeader({
               : undefined
           }
         >
-          <Timer size={14} className={isOvertime ? "text-amber-700" : "text-muted"} />
-          <span className={isOvertime ? "font-semibold text-amber-900" : "font-semibold text-ink"}>
+          <Timer
+            size={15}
+            className={isOvertime ? "text-amber-700" : "text-[#3B5BDB] dark:text-indigo-300"}
+          />
+          <span
+            className={
+              isOvertime
+                ? "font-bold text-amber-900"
+                : "font-bold text-slate-900 dark:text-slate-100"
+            }
+          >
             {elapsed}
           </span>
           {limit && (
-            <span className={isOvertime ? "text-xs text-amber-700" : "text-xs text-muted"}>
-              / {limit}
+            <span
+              className={
+                isOvertime
+                  ? "text-xs font-medium text-amber-700"
+                  : "text-xs font-medium text-slate-400 dark:text-slate-400"
+              }
+            >
+              /{limit}
             </span>
           )}
           {isOvertime && overtimePenalty > 0 && (
-            <span className="rounded bg-amber-200/80 px-1.5 py-0.5 text-[10px] font-bold text-amber-950">
+            <span className="rounded-full bg-amber-200/80 px-1.5 py-0.5 text-[10px] font-bold text-amber-950">
               −{overtimePenalty} poin
             </span>
           )}

@@ -374,9 +374,99 @@ def _format_glossary(ctx: PatientPersonaContext) -> str:
     )
 
 
+PATIENT_FAREWELL_PHRASES: tuple[str, ...] = (
+    "Oke baik, terima kasih banyak ya, saya pamit dulu.",
+    "Baik, sudah sangat jelas, terima kasih, saya permisi pulang dulu.",
+    "Sudah paham semua, terima kasih banyak, saya pamit pulang ya.",
+    "Terima kasih atas penjelasannya, kalau begitu saya pamit dulu.",
+)
+
+
+def _normalize_farewell_text(text: str) -> str:
+    return re.sub(r"\s+", " ", re.sub(r"[^a-z0-9\s]", " ", (text or "").lower())).strip()
+
+
+_NORMALIZED_FAREWELL_PHRASES: tuple[str, ...] = tuple(
+    _normalize_farewell_text(p) for p in PATIENT_FAREWELL_PHRASES
+)
+
+_DEPARTURE_FOLLOW_UP_PATTERNS: tuple[re.Pattern[str], ...] = (
+    re.compile(
+        r"\b(aturan pakai|dosis|minum obat|dikonsumsi|sesudah makan|sebelum makan|pagi|siang|malam|hari)\b",
+        re.IGNORECASE,
+    ),
+    re.compile(r"\b(jeda|jarak waktu|jangan diminum bersamaan|terpisah)\b", re.IGNORECASE),
+    re.compile(
+        r"\b(rencana tindak lanjut|tindak lanjut|kontrol|periksa ke dokter|dokter|puskesmas|rumah sakit|rs)\b",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"\b(pantau|perhatikan|waspada|jika muncul|efek samping|tanda bahaya|memburuk|tidak membaik)\b",
+        re.IGNORECASE,
+    ),
+)
+
+
+def _is_required_counseling_complete(
+    ctx: PatientPersonaContext,
+    history: Sequence[TurnHistoryItem] | None,
+    student_message: str,
+) -> bool:
+    student_texts = [
+        (item.text or "").strip()
+        for item in (history or [])
+        if item.role == "student" and (item.text or "").strip()
+    ]
+    if (student_message or "").strip():
+        student_texts.append(student_message.strip())
+    if len(student_texts) < 2:
+        return False
+
+    combined_student = "\n".join(student_texts)
+    matched_follow_up = sum(1 for pat in _DEPARTURE_FOLLOW_UP_PATTERNS if pat.search(combined_student))
+    if matched_follow_up < 2:
+        return False
+
+    all_conv_tokens = _expand_with_synonyms(
+        _tokenize_content(
+            "\n".join(
+                [
+                    *((item.text or "") for item in (history or [])),
+                    student_message or "",
+                ]
+            )
+        )
+    )
+    for item in ctx.key_info_triggers:
+        if (item.mode or "").strip().lower() == "opsional":
+            continue
+        req_tokens = _tokenize_content(item.informasi or "")
+        if req_tokens and not _has_token_or_stem_overlap(req_tokens, all_conv_tokens):
+            return False
+
+    for trig in (*ctx.cue_triggers, *ctx.probe_triggers):
+        if (trig.jenis_atau_sifat or "").strip().lower() == "opsional":
+            continue
+        req_tokens = _tokenize_content(trig.kalimat or "")
+        if req_tokens and not _has_token_or_stem_overlap(req_tokens, all_conv_tokens):
+            return False
+
+    return True
+
+
+def _detect_patient_departure(reply_text: str) -> bool:
+    """Deteksi pamit pasien murni di backend berdasarkan 4 frasa pamit baku."""
+    norm_reply = _normalize_farewell_text(reply_text)
+    if not norm_reply:
+        return False
+    return any(phrase in norm_reply for phrase in _NORMALIZED_FAREWELL_PHRASES)
+
+
 def build_patient_system_prompt(
     ctx: PatientPersonaContext,
     history: Sequence[TurnHistoryItem] | None = None,
+    *,
+    all_required_covered: bool = False,
 ) -> str:
     p = ctx.patient
     b = ctx.brief_summary
@@ -415,6 +505,18 @@ def build_patient_system_prompt(
         brief_lines.append(f"- Aturan Pakai Tertulis pada Resep: {'; '.join(b.signa)}")
     if b.jumlah:
         brief_lines.append(f"- Jumlah Obat pada Resep: {', '.join(b.jumlah)}")
+
+    farewell_options_str = "\n".join(f'   - "{p}"' for p in PATIENT_FAREWELL_PHRASES)
+    departure_status_note = (
+        "STATUS KELENGKAPAN KONSELING: SEMUA informasi wajib & rencana tindak lanjut yang dinilai SUDAH TERSAMPAIKAN. "
+        "Jika apoteker sedang menutup sesi (misalnya menanyakan 'ada lagi yang ingin ditanyakan?', 'sudah jelas?', atau mengucapkan salam penutup) "
+        "ATAU setelah kamu mengonfirmasi semua penjelasan sudah jelas, WAJIB akhiri jawabanmu dengan memilih SALAH SATU dari 4 kalimat pamit persis berikut ini:\n"
+        f"{farewell_options_str}"
+        if all_required_covered
+        else "STATUS KELENGKAPAN KONSELING: BELUM semua informasi wajib untuk penilaian tersampaikan. "
+        "DILARANG berpamitan/pergi dulu dan DILARANG mengucapkan salah satu dari 4 kalimat pamit berikut:\n"
+        f"{farewell_options_str}"
+    )
 
     return f"""Kamu adalah pemeran pasien/pendamping dalam simulasi praktik KIE (Komunikasi, Informasi, dan Edukasi) kefarmasian.
 Mahasiswa farmasi sedang berperan sebagai apoteker/tenaga kefarmasian yang berdialog denganmu.
@@ -479,6 +581,7 @@ ATURAN KETAT PERAN:
    - Nilai `emotion` WAJIB salah satu dari: "neutral", "anxious", "confused", "pain", "relieved", "sad", "angry", "surprised", "skeptical", "disgust".
    - Nilai `intensity` berupa angka desimal 0.3 sampai 1.0 (0.4 = ringan/halus, 0.7 = sedang/jelas, 0.9 = kuat).
    - Setiap `text` harus berbahasa Indonesia lisan yang natural (pakai koma untuk jeda napas, tanda tanya/seru seperlunya, tidak kaku seperti teks buku, dan TANPA tag [EMOSI:...]).
+11. {departure_status_note}
 """.strip()
 
 
@@ -1189,8 +1292,18 @@ class GeminiPatientService:
         history: list[TurnHistoryItem],
         student_message: str,
     ) -> tuple[str, PatientEmotion, list[EmotionSegment], float]:
+        self.last_patient_departed = False
         prior_history = _normalize_history_without_current(history, student_message)
-        system_instruction = build_patient_system_prompt(persona_context, history=prior_history)
+        all_required_covered = _is_required_counseling_complete(
+            persona_context,
+            prior_history,
+            student_message,
+        )
+        system_instruction = build_patient_system_prompt(
+            persona_context,
+            history=prior_history,
+            all_required_covered=all_required_covered,
+        )
         contents = _map_history_to_contents(
             prior_history,
             student_message,
@@ -1380,16 +1493,17 @@ class GeminiPatientService:
             raise RuntimeError("Gemini mengembalikan respons kosong.")
 
         # Simpan kode pemicu terverifikasi untuk dicatat pada transkrip_dialog.pemicu_terkait
+        final_raw = (
+            raw_corr
+            if (violation is not None and corrected_clean and "raw_corr" in locals())
+            else raw_reply
+        )
         if violation is not None and (filtered_by_guardrail or not corrected_clean):
             self.last_triggered_codes = []
         else:
-            final_raw = (
-                raw_corr
-                if (violation is not None and corrected_clean and "raw_corr" in locals())
-                else raw_reply
-            )
             self.last_triggered_codes = _extract_verified_trigger_codes(
                 raw_reply=final_raw,
                 persona_context=persona_context,
             )
+        self.last_patient_departed = _detect_patient_departure(reply)
         return reply, emotion, segments, intensity

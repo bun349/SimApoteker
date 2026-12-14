@@ -132,7 +132,8 @@ function computePopoverPosition(
 export function InteractiveTour() {
   const { pathname } = useLocation();
   const profile = useAuthStore((s) => s.profile);
-  const sidebarCollapsed = useUiStore((s) => s.collapsed);
+  const tourRequestId = useUiStore((s) => s.tourRequestId);
+  const lastHandledTourReqRef = useRef(tourRequestId);
   const role = profile?.peran;
   const userScope = profile?.id || "anon";
 
@@ -174,6 +175,14 @@ export function InteractiveTour() {
     setIsOpen(false);
     setTargetRect(null);
   }, [pathname]);
+
+  // Mulai panduan saat dipicu dari tombol "Panduan Fitur" di sidebar
+  useEffect(() => {
+    if (tourRequestId > lastHandledTourReqRef.current) {
+      lastHandledTourReqRef.current = tourRequestId;
+      startTour();
+    }
+  }, [tourRequestId, startTour]);
 
   // Auto-mulai sekali saja pada kunjungan pertama ke halaman beranda (autoStart = true)
   useEffect(() => {
@@ -325,8 +334,8 @@ export function InteractiveTour() {
 
   return createPortal(
     <>
-      {/* Tombol mengambang diposisikan konsisten di pojok kiri bawah area utama agar tidak menutupi tombol aksi */}
-      {!isOpen && (
+      {/* Tombol mengambang hanya tampil pada halaman tanpa sidebar selain Ruang Simulasi (Ruang Simulasi punya tombol Panduan Fitur di pojok kanan) */}
+      {!isOpen && !hasDesktopSidebar && !isSessionRoute && (
         <button
           data-tour-fab="true"
           type="button"
@@ -334,13 +343,7 @@ export function InteractiveTour() {
           aria-label="Buka panduan fitur halaman ini"
           title="Buka panduan interaktif halaman ini"
           className={cn(
-            "fixed z-[900] inline-flex items-center gap-2 rounded-full border border-white/15 bg-[#0B172A]/95 px-3.5 py-2 text-xs font-semibold text-white shadow-xl backdrop-blur-md transition-all duration-200 hover:-translate-y-0.5 hover:border-gold-400/50 hover:bg-[#0F203A] active:translate-y-0 print:hidden",
-            hasDesktopSidebar
-              ? sidebarCollapsed
-                ? "left-5 lg:left-[5.5rem]"
-                : "left-5 lg:left-[16rem]"
-              : "left-5",
-            isSessionRoute ? "bottom-24" : "bottom-5",
+            "fixed bottom-5 left-5 z-[900] inline-flex items-center gap-2 rounded-full border border-white/15 bg-[#0B172A]/95 px-3.5 py-2 text-xs font-semibold text-white shadow-xl backdrop-blur-md transition-all duration-200 hover:-translate-y-0.5 hover:border-gold-400/50 hover:bg-[#0F203A] active:translate-y-0 print:hidden",
           )}
         >
           <HelpCircle size={15} className="shrink-0 text-gold-400" />

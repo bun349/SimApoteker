@@ -25,7 +25,7 @@ export function TranscriptPanel({ messages, fontSize, onFontSize, typing = false
   }, [messages.length, typing]);
 
   return (
-    <section className="flex min-h-[420px] flex-col overflow-hidden rounded-xl border border-line bg-white lg:h-full lg:min-h-0">
+    <section className="flex h-full min-h-0 flex-col overflow-hidden rounded-2xl border border-line bg-white">
       <div className="flex items-center justify-between gap-3 border-b border-line px-5 py-3">
         <h2 className="flex items-center gap-2 text-sm font-semibold text-ink">
           <MessagesSquare size={16} className="text-muted" /> Transkrip Percakapan

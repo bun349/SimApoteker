@@ -1,8 +1,21 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, FileText, RotateCcw, X } from "lucide-react";
+import {
+  AlertTriangle,
+  CheckCircle2,
+  ChevronDown,
+  FileText,
+  HelpCircle,
+  Loader2,
+  Lock,
+  Mic,
+  RotateCcw,
+  Square,
+  X,
+} from "lucide-react";
 import { useAuthStore } from "@/store/authStore";
+import { useUiStore } from "@/store/uiStore";
 import { useCaseDetail } from "@/hooks/useCaseDetail";
 import { formatMmSs, useSimulationSession } from "@/hooks/useSimulationSession";
 import { usePatientAudio } from "@/hooks/usePatientAudio";
@@ -13,8 +26,8 @@ import { ChronicPrescriptionSheet } from "@/components/simulation/ChronicPrescri
 import { SessionHeader } from "@/components/simulation/session/SessionHeader";
 import { AvatarPanel } from "@/components/simulation/session/AvatarPanel";
 import { TranscriptPanel } from "@/components/simulation/session/TranscriptPanel";
-import { SessionControls } from "@/components/simulation/session/SessionControls";
 import { ForceFinishModal } from "@/components/simulation/session/ForceFinishModal";
+import { cn } from "@/lib/utils";
 import {
   DEFAULT_MANDIRI_TIMER_CONFIG,
   loadMandiriTimerConfig,
@@ -27,6 +40,9 @@ import {
 } from "@/lib/avatarVisemes";
 import type { CaseMode } from "@/types/simulation";
 
+const RE_PRESCRIPTION_HANDOVER =
+  /\b(resep|resepnya|salinan|tebus|menebus|iter|kopi\s+resep|copy\s+resep|obat\s+rutin|obat\s+bulanan|surat\s+dokter|ini\s+obatnya|ambil\s+obat|serahkan|menyerahkan|kasih\s+resep|ngasih\s+resep|berikan\s+resep)\b/i;
+
 export default function SessionPage() {
   const { id } = useParams();
   const [sp] = useSearchParams();
@@ -35,15 +51,21 @@ export default function SessionPage() {
   const goBack = useGoBack("/simulasi");
 
   const profile = useAuthStore((s) => s.profile);
+  const requestTourStart = useUiStore((s) => s.requestTourStart);
   const rawMode = sp.get("mode");
   const mode: CaseMode = rawMode === "mandiri" ? "mandiri" : "praktikum";
   const tugasId = sp.get("tugas");
 
-  const [size, setSize] = useState(16);
+  const [size, setSize] = useState(14);
+  const [showTranscript, setShowTranscript] = useState(false);
+  const [dismissedResumedNotice, setDismissedResumedNotice] = useState(false);
+  const [chronicPrescriptionUnlocked, setChronicPrescriptionUnlocked] = useState(false);
+  const [hasAvatarDeparted, setHasAvatarDeparted] = useState(false);
   const [showForceFinishModal, setShowForceFinishModal] = useState(false);
+  const [showMandiriEarlyExitModal, setShowMandiriEarlyExitModal] = useState(false);
   const [showPracticumConfirmModal, setShowPracticumConfirmModal] = useState(false);
   const [showPrescriptionModal, setShowPrescriptionModal] = useState(false);
-  const [pendingMissingItems, setPendingMissingItems] = useState<string[]>([]);
+  const [pendingMissingItems] = useState<string[]>([]);
 
   const { data: caseDetail } = useCaseDetail(id, mode, tugasId);
   const initialMandiriConfig = useMemo(
@@ -69,10 +91,11 @@ export default function SessionPage() {
     isStarting,
     isSending,
     isFinishing,
-    canFinishSession,
     finishResult,
     patientEmotion: sessionEmotion,
     latestPatientSpeech,
+    patientDeparted = false,
+    departedSpeechId = null,
     error,
     sendMessage,
     finishSession,
@@ -127,7 +150,8 @@ export default function SessionPage() {
   const {
     audioElement,
     alignment,
-    isPlaying: isAudioPlaying,
+    isPlaying: isAudioPlaying = false,
+    completedSpeechId = null,
     playAudio,
     playTextLipSync,
     stopAudio,
@@ -137,6 +161,9 @@ export default function SessionPage() {
 
   useEffect(() => {
     lastPlayedSpeechIdRef.current = null;
+    setDismissedResumedNotice(false);
+    setChronicPrescriptionUnlocked(false);
+    setHasAvatarDeparted(false);
   }, [id, sessionId]);
 
   useEffect(() => {
@@ -151,6 +178,7 @@ export default function SessionPage() {
           latestPatientSpeech.audioMimeType,
         );
         void playAudio({
+          speechId: latestPatientSpeech.id,
           src: audioBlob,
           alignment: latestPatientSpeech.alignment,
         });
@@ -160,8 +188,9 @@ export default function SessionPage() {
       }
     }
 
-    if (latestPatientSpeech.text) {
+    if (latestPatientSpeech.text && playTextLipSync) {
       playTextLipSync(latestPatientSpeech.text, {
+        speechId: latestPatientSpeech.id,
         jenisKelamin: personaContext?.patient.jenisKelamin,
       });
     }
@@ -191,8 +220,35 @@ export default function SessionPage() {
     return unique.join(", ");
   }, [personaContext]);
 
+  // Tunggu ucapan pamit pasien selesai diputar sebelum avatar pergi & tombol Selesaikan Sesi muncul di balon chat
+  useEffect(() => {
+    if (!patientDeparted || hasAvatarDeparted) return;
+    if (departedSpeechId && latestPatientSpeech?.id === departedSpeechId) {
+      if (!isAudioPlaying && completedSpeechId === departedSpeechId) {
+        setHasAvatarDeparted(true);
+      }
+      return;
+    }
+    if (!isAudioPlaying) {
+      setHasAvatarDeparted(true);
+    }
+  }, [
+    patientDeparted,
+    hasAvatarDeparted,
+    departedSpeechId,
+    latestPatientSpeech?.id,
+    isAudioPlaying,
+    completedSpeechId,
+  ]);
+
   const voiceDisabled =
-    !sessionId || isStarting || isSending || isFinishing || isSessionFinished || isPracticumBlocked;
+    !sessionId ||
+    isStarting ||
+    isSending ||
+    isFinishing ||
+    isSessionFinished ||
+    isPracticumBlocked ||
+    hasAvatarDeparted;
 
   const {
     isRecording,
@@ -227,7 +283,10 @@ export default function SessionPage() {
   }, [cancelRecording]);
 
   const isAnyModalOpen =
-    showPrescriptionModal || showForceFinishModal || showPracticumConfirmModal;
+    showPrescriptionModal ||
+    showForceFinishModal ||
+    showMandiriEarlyExitModal ||
+    showPracticumConfirmModal;
 
   // Simpan status terbaru di ref agar listener keyboard tahan Space selalu stabil tanpa melewatkan keyup
   const spaceControlRef = useRef({
@@ -364,7 +423,7 @@ export default function SessionPage() {
     return () => window.removeEventListener("keydown", onKey);
   }, [showPracticumConfirmModal, isFinishing]);
 
-  const handleFinishClick = async () => {
+  const handleEarlyFinishClick = () => {
     handleCancelRecording();
     stopAudio();
 
@@ -373,21 +432,20 @@ export default function SessionPage() {
       return;
     }
 
+    setShowMandiriEarlyExitModal(true);
+  };
+
+  const handleCompleteAfterDeparture = async () => {
+    handleCancelRecording();
+    stopAudio();
+
     const res = await finishSession({
-      forceFinish: false,
+      forceFinish: true,
       discardOnForceFinish: false,
     });
-    if (!res) return;
-
-    if (res.canFinish && sessionId) {
+    if (res?.canFinish && sessionId) {
       invalidateStudentProgress();
       navigate(resolvePostFinishPath(sessionId, res.evaluationStatus), { replace: true });
-      return;
-    }
-
-    if (!res.canFinish && mode === "mandiri") {
-      setPendingMissingItems(res.missingItems ?? []);
-      setShowForceFinishModal(true);
     }
   };
 
@@ -432,6 +490,7 @@ export default function SessionPage() {
     if (res?.canFinish) {
       invalidateStudentProgress();
       setShowForceFinishModal(false);
+      setShowMandiriEarlyExitModal(false);
       navigate("/riwayat", { replace: true });
     }
   };
@@ -453,6 +512,85 @@ export default function SessionPage() {
         caseDetail?.prescription ||
         (personaContext?.briefSummary?.obat?.length ?? 0) > 0,
     );
+
+  // Untuk resep kronis, tunggu avatar selesai mengatakan penyerahan resep sebelum tombol Salinan Resep muncul
+  useEffect(() => {
+    if (!isChronicPrescription || chronicPrescriptionUnlocked) return;
+
+    const patientMessages = messages.filter((m) => m.from === "pasien");
+    if (patientMessages.length === 0) return;
+
+    if (isResumed) {
+      setChronicPrescriptionUnlocked(true);
+      return;
+    }
+
+    const handoverMsg =
+      patientMessages.find((m) => RE_PRESCRIPTION_HANDOVER.test(m.text)) ??
+      (studentTurnCount >= 2 ? patientMessages[patientMessages.length - 1] : null);
+
+    if (!handoverMsg) return;
+
+    if (latestPatientSpeech?.id === handoverMsg.id) {
+      if (!isAudioPlaying && completedSpeechId === handoverMsg.id) {
+        setChronicPrescriptionUnlocked(true);
+      }
+    } else if (!isAudioPlaying) {
+      setChronicPrescriptionUnlocked(true);
+    }
+  }, [
+    isChronicPrescription,
+    chronicPrescriptionUnlocked,
+    messages,
+    isResumed,
+    studentTurnCount,
+    latestPatientSpeech?.id,
+    isAudioPlaying,
+    completedSpeechId,
+  ]);
+
+  const showPrescriptionButton =
+    canViewPrescription &&
+    (isAcutePrescription || (isChronicPrescription && chronicPrescriptionUnlocked));
+
+  const latestPatientMessage = useMemo(() => {
+    for (let i = messages.length - 1; i >= 0; i -= 1) {
+      if (messages[i].from === "pasien") {
+        return messages[i];
+      }
+    }
+    return null;
+  }, [messages]);
+
+  const isAvatarWaitingToSpeak =
+    isStarting || isSending || (!latestPatientMessage && !isSessionFinished);
+
+  const isVoiceBusy = isTranscribing || isSending || isStarting;
+  const isEarlyFinishDisabled =
+    isSessionFinished ||
+    isPracticumBlocked ||
+    isFinishing ||
+    isVoiceBusy ||
+    isRecording ||
+    (mode === "praktikum" && studentTurnCount < 1);
+  const showEarlyLockIcon =
+    mode === "praktikum" && studentTurnCount < 1 && !isSessionFinished;
+  const isMicDisabled =
+    isSessionFinished || isPracticumBlocked || isFinishing || isVoiceBusy || hasAvatarDeparted;
+
+  const turnCaption = isSessionFinished
+    ? "Sesi selesai"
+    : hasAvatarDeparted
+      ? "Pasien telah berpamitan. Klik Selesaikan Sesi pada balon percakapan."
+      : isRecording
+        ? "Lepas Space atau klik untuk kirim"
+        : isTranscribing
+          ? "Memproses suara Anda..."
+          : isSending || isStarting
+            ? "Pasien sedang menyiapkan jawaban..."
+            : isAudioPlaying
+              ? "Pasien sedang berbicara..."
+              : "Giliran Anda";
 
   // Tutup modal salinan resep dengan tombol Escape
   useEffect(() => {
@@ -540,18 +678,16 @@ export default function SessionPage() {
   }
 
   return (
-    <div className="mx-auto flex w-full max-w-[1400px] flex-col gap-4 lg:h-[calc(100vh-7rem)]">
+    <div className="mx-auto flex w-full max-w-[1600px] flex-col gap-3.5 lg:h-[calc(100vh-5.75rem)]">
       <div data-tour="session-header">
         <SessionHeader
-          title={personaContext?.judul || "Sesi Simulasi KIE"}
+          title={personaContext?.judul || caseDetail?.title || "Sesi Simulasi KIE"}
           modeLabel={mode.toUpperCase()}
           elapsed={elapsedLabel}
           limit={simLimitLabel}
           isOvertime={isSimOvertime}
           overtimePenalty={timerPolicy.penaltiOvertimeSimulasi}
           onExit={handleExitSession}
-          showPrescriptionButton={canViewPrescription}
-          onOpenPrescription={() => setShowPrescriptionModal(true)}
         />
       </div>
 
@@ -574,13 +710,24 @@ export default function SessionPage() {
         </div>
       )}
 
-      {isResumed && !isSessionFinished && (
+      {isResumed && !isSessionFinished && !dismissedResumedNotice && (
         <div
           role="status"
-          className="rounded-xl border border-sky-200 bg-sky-50 px-4 py-2 text-xs font-medium text-sky-900"
+          className="flex items-center justify-between gap-3 rounded-xl border border-sky-200 bg-sky-50 px-4 py-2 text-xs font-medium text-sky-900"
         >
-          Sesi dilanjutkan otomatis dari durasi terakhir ({resumedFromLabel || elapsedLabel})
-          {mode === "mandiri" && !isPageVisible ? " — timer dijeda karena tab tidak aktif." : "."}
+          <span>
+            Sesi dilanjutkan otomatis dari durasi terakhir ({resumedFromLabel || elapsedLabel})
+            {mode === "mandiri" && !isPageVisible ? " — timer dijeda karena tab tidak aktif." : "."}
+          </span>
+          <button
+            type="button"
+            onClick={() => setDismissedResumedNotice(true)}
+            aria-label="Hapus notifikasi durasi sesi"
+            title="Hapus notifikasi"
+            className="shrink-0 rounded-md p-1 text-sky-700 transition hover:bg-sky-200/60 hover:text-sky-950"
+          >
+            <X size={14} />
+          </button>
         </div>
       )}
 
@@ -602,9 +749,27 @@ export default function SessionPage() {
         </div>
       )}
 
-      <div className="grid flex-1 gap-4 lg:min-h-0 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
-        <div data-tour="session-avatar" className="min-h-0">
+      {/* Panggung Utama Simulasi */}
+      <div
+        className="relative flex min-h-[540px] flex-1 flex-col overflow-hidden rounded-3xl border border-slate-200/80 bg-[#E6EBFA] bg-cover bg-center shadow-xs dark:border-slate-800 dark:bg-[#131e33] lg:min-h-0"
+        style={{ backgroundImage: "url('/images/pharmacy-bg.jpg')" }}
+      >
+        {/* Lapisan halus agar kontras UI & dark mode tetap nyaman */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 bg-gradient-to-b from-white/10 via-transparent to-slate-900/15 dark:from-slate-950/50 dark:via-slate-950/35 dark:to-slate-950/60"
+        />
+
+        {/* Avatar 3D berpijak di bagian bawah panggung (bergeser keluar saat pasien pamit) */}
+        <div
+          data-tour="session-avatar"
+          className={cn(
+            "absolute inset-0 h-full w-full transition-all duration-700 ease-in-out",
+            hasAvatarDeparted && "pointer-events-none translate-x-20 opacity-0",
+          )}
+        >
           <AvatarPanel
+            frameless
             modelUrl={patientModelUrl}
             audioElement={audioElement}
             alignment={alignment}
@@ -613,72 +778,218 @@ export default function SessionPage() {
             thinking={isSending && !isAudioPlaying}
             name={patientName}
             subtitle={subtitle}
-            patientStatus={
-              isStarting
-                ? "Menyiapkan Sesi..."
-                : isSessionFinished
-                  ? "Pasien Pamit"
-                  : isAudioPlaying
-                    ? "Pasien Berbicara"
-                    : isSending
-                      ? "Pasien Merespons"
-                      : messages.length === 0 && isAcutePrescription
-                        ? "Menunggu Sapaan Apoteker"
-                        : "Pasien Mendengarkan"
-            }
-            virtualStatus={
-              isSessionFinished
-                ? "Sesi Selesai"
-                : isAudioPlaying
-                  ? "Sedang Berbicara..."
-                  : isSending
-                    ? "Sedang Merespons..."
-                    : "Pasien Virtual Siap"
-            }
             speaking={isAudioPlaying || isSending}
           />
         </div>
 
-        <div className="flex min-h-0 flex-col">
-          <div data-tour="session-transcript" className="min-h-0 flex-1">
-            <TranscriptPanel
-              messages={messages}
-              fontSize={size}
-              onFontSize={(d) => setSize((s) => Math.min(22, Math.max(12, s + d)))}
-              typing={isSending}
-              emptyHint={
-                isAcutePrescription
-                  ? "Pasien telah menyerahkan salinan resep dokter di loket dan menunggu Anda. Awali sesi dengan sapaan, verifikasi nama lengkap pasien, dan konfirmasi resep baru."
-                  : undefined
-              }
+        {/* Pojok Kiri Atas: Tombol Transkrip & Salinan Resep di bawahnya */}
+        <div className="pointer-events-none absolute left-4 top-4 z-20 flex max-w-[calc(100%-2rem)] flex-col items-start gap-2.5 sm:left-5 sm:top-5">
+          <button
+            type="button"
+            data-tour="session-transcript"
+            onClick={() => setShowTranscript((prev) => !prev)}
+            aria-expanded={showTranscript}
+            className="pointer-events-auto inline-flex items-center gap-2.5 rounded-full bg-white px-3.5 py-2 text-sm font-semibold text-slate-800 shadow-sm ring-1 ring-slate-200/70 transition hover:bg-slate-50 dark:bg-slate-900 dark:text-slate-100 dark:ring-slate-700"
+          >
+            <span className="grid h-6 w-6 place-items-center rounded-full bg-[#E6EBFA] text-[#3B5BDB] dark:bg-indigo-500/20 dark:text-indigo-300">
+              <ChevronDown
+                size={14}
+                className={cn("transition-transform duration-200", showTranscript && "rotate-180")}
+              />
+            </span>
+            <span>Transkrip</span>
+            {messages.length > 0 && (
+              <span className="rounded-full bg-[#EEF2FF] px-2 py-0.5 text-[11px] font-semibold text-[#3B5BDB] dark:bg-indigo-500/20 dark:text-indigo-300">
+                {messages.length}
+              </span>
+            )}
+          </button>
+
+          {showPrescriptionButton && (
+            <button
+              type="button"
+              onClick={() => setShowPrescriptionModal(true)}
+              className="animate-page-enter pointer-events-auto inline-flex items-center gap-2.5 rounded-full bg-white px-3.5 py-2 text-sm font-semibold text-slate-800 shadow-sm ring-1 ring-slate-200/70 transition hover:bg-slate-50 dark:bg-slate-900 dark:text-slate-100 dark:ring-slate-700"
+            >
+              <span className="grid h-6 w-6 place-items-center rounded-full bg-[#E6EBFA] text-[#3B5BDB] dark:bg-indigo-500/20 dark:text-indigo-300">
+                <FileText size={13} />
+              </span>
+              <span>Salinan Resep</span>
+            </button>
+          )}
+
+          {showTranscript && (
+            <div className="pointer-events-auto mt-0.5 h-[min(360px,48vh)] w-[min(370px,calc(100vw-3rem))] overflow-hidden rounded-2xl shadow-xl ring-1 ring-slate-200/80 dark:ring-slate-700">
+              <TranscriptPanel
+                messages={messages}
+                fontSize={size}
+                onFontSize={(d) => setSize((s) => Math.min(20, Math.max(12, s + d)))}
+                typing={isSending}
+                emptyHint={
+                  isAcutePrescription
+                    ? "Pasien telah menyerahkan salinan resep dokter di loket dan menunggu Anda. Awali sesi dengan sapaan, verifikasi nama lengkap pasien, dan konfirmasi resep baru."
+                    : undefined
+                }
+              />
+            </div>
+          )}
+        </div>
+
+        {/* Balon Ucapan di sebelah kanan kepala avatar */}
+        <div className="pointer-events-none absolute right-4 top-20 z-10 max-w-[240px] sm:left-[calc(50%+105px)] sm:right-auto sm:top-[25%] sm:max-w-[300px] lg:left-[calc(50%+125px)] lg:max-w-[350px]">
+          <div
+            role="status"
+            aria-live="polite"
+            className="pointer-events-auto relative rounded-2xl bg-white px-5 py-3.5 text-sm leading-relaxed text-slate-800 shadow-[0_8px_24px_-6px_rgba(30,41,59,0.12)] ring-1 ring-slate-200/60 dark:bg-slate-900 dark:text-slate-100 dark:ring-slate-700"
+          >
+            {/* Ekor balon ucapan mengarah ke avatar */}
+            <span
+              aria-hidden="true"
+              className="hidden h-3.5 w-3.5 -translate-y-1/2 rotate-45 rounded-[2px] bg-white sm:absolute sm:-left-1.5 sm:top-7 sm:block dark:bg-slate-900"
             />
+            {isAvatarWaitingToSpeak ? (
+              <span
+                className="inline-flex items-center gap-1.5 py-1"
+                aria-label="Pasien sedang menunggu untuk berbicara"
+              >
+                <span className="sr-only">...</span>
+                <span className="h-2 w-2 animate-bounce rounded-full bg-slate-400 [animation-delay:-0.3s]" />
+                <span className="h-2 w-2 animate-bounce rounded-full bg-slate-400 [animation-delay:-0.15s]" />
+                <span className="h-2 w-2 animate-bounce rounded-full bg-slate-400" />
+              </span>
+            ) : (
+              <>
+                <p className="max-h-40 overflow-y-auto whitespace-pre-line font-medium">
+                  {latestPatientMessage?.text}
+                </p>
+                {hasAvatarDeparted && !isSessionFinished && (
+                  <div className="mt-3 border-t border-slate-100 pt-3 dark:border-slate-800">
+                    <button
+                      type="button"
+                      disabled={isFinishing}
+                      onClick={() => void handleCompleteAfterDeparture()}
+                      className="inline-flex w-full items-center justify-center gap-2 rounded-full bg-[#2F54EB] px-4 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-[#2444CC] disabled:opacity-50 sm:text-sm"
+                    >
+                      {isFinishing ? (
+                        <Loader2 size={15} className="animate-spin" />
+                      ) : (
+                        <CheckCircle2 size={15} />
+                      )}
+                      {isFinishing ? "Menyelesaikan..." : "Selesaikan Sesi"}
+                    </button>
+                  </div>
+                )}
+              </>
+            )}
           </div>
         </div>
-      </div>
 
-      <div data-tour="session-controls">
-        <SessionControls
-          recording={isRecording}
-          isTranscribing={isTranscribing}
-          isSending={isSending || isStarting}
-          recordTime={recordTime}
-          audioLevel={audioLevel}
-          canFinish={canFinishSession}
-          studentTurnCount={studentTurnCount}
-          mode={mode}
-          isFinishing={isFinishing}
-          isSessionFinished={isSessionFinished || isPracticumBlocked}
-          finishHint={finishHint}
-          onToggleRecord={toggleRecording}
-          onCancelRecord={handleCancelRecording}
-          onFinish={handleFinishClick}
-          onDiscardZeroTurn={() => {
-            handleCancelRecording();
-            stopAudio();
-            setPendingMissingItems([]);
-            setShowForceFinishModal(true);
-          }}
-        />
+        {/* Tombol Tekan untuk Bicara di tengah bawah avatar */}
+        <div
+          data-tour="session-controls"
+          className="pointer-events-none absolute inset-x-4 bottom-5 z-20 flex flex-col items-center gap-2 sm:inset-x-5"
+        >
+          <div className="pointer-events-auto flex flex-wrap items-center justify-center gap-2">
+            <button
+              type="button"
+              onClick={toggleRecording}
+              disabled={isMicDisabled}
+              aria-pressed={isRecording}
+              className={cn(
+                "inline-flex items-center justify-center gap-2.5 rounded-full px-7 py-3 text-sm font-semibold text-white transition active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-55",
+                isRecording
+                  ? "bg-red-600 shadow-[0_10px_24px_-6px_rgba(220,38,38,0.45)] hover:bg-red-700"
+                  : "bg-[#2F54EB] shadow-[0_10px_24px_-6px_rgba(47,84,235,0.45)] hover:bg-[#2444CC]",
+              )}
+            >
+              {isVoiceBusy ? (
+                <Loader2 size={17} className="animate-spin" />
+              ) : isRecording ? (
+                <Square size={14} fill="currentColor" />
+              ) : (
+                <Mic size={17} />
+              )}
+              <span>
+                {isTranscribing
+                  ? "Memproses suara..."
+                  : isSending || isStarting
+                    ? "Menunggu respons..."
+                    : isRecording
+                      ? `Selesai & Kirim (${recordTime})`
+                      : "Tekan untuk bicara"}
+              </span>
+              {isRecording && (
+                <span aria-hidden="true" className="ml-0.5 inline-flex h-3.5 items-end gap-0.5">
+                  {[0.45, 0.9, 1, 0.6].map((weight, idx) => {
+                    const pct = Math.max(20, Math.min(100, Math.round(audioLevel * weight * 100)));
+                    return (
+                      <span
+                        key={idx}
+                        style={{ height: `${pct}%` }}
+                        className="w-0.5 rounded-full bg-white transition-[height] duration-75"
+                      />
+                    );
+                  })}
+                </span>
+              )}
+            </button>
+
+            {isRecording && (
+              <button
+                type="button"
+                onClick={handleCancelRecording}
+                disabled={isSessionFinished}
+                className="rounded-full bg-white/95 px-4 py-2.5 text-xs font-semibold text-slate-700 shadow-sm ring-1 ring-slate-200 transition hover:bg-white disabled:opacity-50"
+              >
+                Batalkan
+              </button>
+            )}
+          </div>
+
+          <p className="text-xs font-medium text-slate-600 dark:text-slate-300">{turnCaption}</p>
+        </div>
+
+        {/* Pojok Kanan Atas: Tombol Panduan Fitur melayang */}
+        <div className="pointer-events-none absolute right-4 top-4 z-20 sm:right-5 sm:top-5">
+          <button
+            type="button"
+            data-tour-fab="true"
+            onClick={requestTourStart}
+            aria-label="Buka panduan fitur halaman ini"
+            title="Panduan Fitur"
+            className="pointer-events-auto inline-flex items-center gap-2 rounded-full bg-white/95 px-3.5 py-2 text-xs font-semibold text-slate-800 shadow-sm ring-1 ring-slate-200/80 backdrop-blur-xs transition hover:bg-white sm:text-sm dark:bg-slate-900/90 dark:text-slate-100 dark:ring-slate-700"
+          >
+            <HelpCircle size={16} className="text-[#3B5BDB] dark:text-indigo-300" />
+            <span className="hidden sm:inline">Panduan Fitur</span>
+          </button>
+        </div>
+
+        {/* Pojok Kanan: Tombol Akhiri Lebih Awal (selama pasien belum pamit) */}
+        {!hasAvatarDeparted && !isSessionFinished && (
+          <div className="pointer-events-none absolute right-4 top-16 z-20 flex flex-col items-end gap-1.5 sm:bottom-5 sm:right-5 sm:top-auto">
+            <div className="pointer-events-auto flex flex-wrap items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={handleEarlyFinishClick}
+                disabled={isEarlyFinishDisabled}
+                title={
+                  mode === "mandiri"
+                    ? "Akhiri sesi latihan lebih awal (tanpa laporan/rapor)"
+                    : finishHint
+                }
+                className={cn(
+                  "inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-4 py-2 text-xs font-semibold shadow-xs transition sm:text-sm",
+                  !isEarlyFinishDisabled
+                    ? "border border-navy-900/20 bg-white/95 text-navy-900 hover:bg-white dark:bg-slate-900 dark:text-slate-100"
+                    : "cursor-not-allowed border border-slate-200/80 bg-white/70 text-slate-400 dark:border-slate-700 dark:bg-slate-900/60",
+                )}
+              >
+                {showEarlyLockIcon && <Lock size={13} />}
+                {isFinishing ? "Memproses..." : "Akhiri Lebih Awal"}
+              </button>
+            </div>
+          </div>
+        )}
       </div>
 
       <ForceFinishModal
@@ -759,6 +1070,47 @@ export default function SessionPage() {
                 className="rounded-xl bg-navy-900 px-4 py-2 text-xs font-bold text-white transition hover:bg-navy-800"
               >
                 Tutup
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {showMandiriEarlyExitModal && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="mandiri-early-exit-title"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-navy-900/40 p-4 backdrop-blur-[1px]"
+        >
+          <div className="w-full max-w-md rounded-2xl border border-line bg-white p-6 shadow-xl">
+            <h2
+              id="mandiri-early-exit-title"
+              className="font-serif text-lg font-bold text-navy-900"
+            >
+              Akhiri Sesi Mandiri Lebih Awal?
+            </h2>
+            <p className="mt-2 text-sm leading-relaxed text-muted">
+              Seluruh informasi yang dinilai belum tuntas sampai pasien berpamitan. Jika Anda
+              mengakhiri sesi sekarang, <b>sesi akan dibatalkan/dihapus tanpa laporan (rapor)</b>{" "}
+              dan Anda dapat mengulang latihan kembali kapan saja.
+            </p>
+            <div className="mt-5 flex justify-end gap-2">
+              <button
+                type="button"
+                disabled={isFinishing}
+                onClick={() => setShowMandiriEarlyExitModal(false)}
+                className="rounded-xl border border-line bg-cream px-4 py-2 text-xs font-semibold text-navy-900 hover:bg-sky-50 disabled:opacity-50"
+              >
+                Lanjutkan Sesi
+              </button>
+              <button
+                type="button"
+                disabled={isFinishing}
+                onClick={handleConfirmDiscardAndFinish}
+                className="rounded-xl bg-rose-600 px-4 py-2 text-xs font-bold text-white hover:bg-rose-700 disabled:opacity-50"
+              >
+                {isFinishing ? "Menghapus..." : "Akhiri & Hapus Sesi"}
               </button>
             </div>
           </div>

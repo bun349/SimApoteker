@@ -7,6 +7,7 @@ import { roleLabel } from "@/lib/roles"; // Pastikan path ini sesuai
 export function AppShell() {
   const profile = useAuthStore((s) => s.profile);
   const { pathname } = useLocation();
+  const isImmersiveSession = /^\/simulasi\/[^/]+\/sesi$/.test(pathname);
   
   return (
     <div className="flex min-h-screen flex-col">
@@ -20,10 +21,18 @@ export function AppShell() {
         } : undefined}
       />
       <div className="flex flex-1">
-        <div className="print:hidden">
-          <Sidebar />
-        </div>
-        <main className="min-w-0 flex-1 px-5 py-7 lg:px-10 print:p-0">
+        {!isImmersiveSession && (
+          <div className="print:hidden">
+            <Sidebar />
+          </div>
+        )}
+        <main
+          className={
+            isImmersiveSession
+              ? "min-w-0 flex-1 px-4 py-4 lg:px-6 lg:py-5 print:p-0"
+              : "min-w-0 flex-1 px-5 py-7 lg:px-10 print:p-0"
+          }
+        >
           <div key={pathname} className="animate-page-enter">
             <Outlet />
           </div>

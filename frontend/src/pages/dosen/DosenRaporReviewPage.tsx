@@ -29,6 +29,7 @@ import {
 import {
   fetchSessionRaporApi,
   recalculateSessionRaporApi,
+  reopenPracticumAttemptApi,
   type RaporBundleResponse,
   type StatusRapor,
 } from "@/api/evaluation";
@@ -192,6 +193,31 @@ export default function DosenRaporReviewPage() {
   const [recalculating, setRecalculating] = useState(false);
   const [saveSuccess, setSaveSuccess] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
+  const [reopenModalOpen, setReopenModalOpen] = useState(false);
+  const [reopenReason, setReopenReason] = useState("");
+  const [reopening, setReopening] = useState(false);
+  const [reopenError, setReopenError] = useState<string | null>(null);
+
+  const handleReopenAttempt = async () => {
+    if (!sessionId || reopening) return;
+    setReopening(true);
+    setReopenError(null);
+    try {
+      await reopenPracticumAttemptApi(sessionId, reopenReason);
+      void qc.invalidateQueries({ queryKey: ["dosen", "antrean"] });
+      void qc.invalidateQueries({ queryKey: ["dosen", "rekap"] });
+      void qc.invalidateQueries({ queryKey: ["dosen", "dashboard"] });
+      void qc.invalidateQueries({ queryKey: ["dashboard"] });
+      setReopenModalOpen(false);
+      goBack(backPath);
+    } catch (err) {
+      setReopenError(
+        err instanceof Error ? err.message : "Gagal membuka ulang percobaan praktikum.",
+      );
+    } finally {
+      setReopening(false);
+    }
+  };
 
   // Sinkronkan tab aktif bila parameter ?tab= berubah saat komponen tetap mounted
   useEffect(() => {
@@ -591,14 +617,32 @@ export default function DosenRaporReviewPage() {
               {recalculating ? "Mengevaluasi..." : "Evaluasi Ulang"}
             </button>
             {String(session.mode || "praktikum").toLowerCase() === "praktikum" && (
-              <button
-                type="button"
-                disabled={isUnratable}
-                onClick={handleFocusReviewForm}
-                className="inline-flex items-center gap-2 rounded-xl bg-navy-900 px-4 py-2.5 text-xs font-semibold text-white transition hover:bg-navy-800 disabled:cursor-not-allowed disabled:opacity-45"
-              >
-                <PencilLine size={14} /> Ubah / Tinjau Nilai
-              </button>
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setReopenError(null);
+                    setReopenReason("");
+                    setReopenModalOpen(true);
+                  }}
+                  className={cn(
+                    "inline-flex items-center gap-2 rounded-xl px-3.5 py-2.5 text-xs font-semibold transition",
+                    isInsufficientData || isUnratable
+                      ? "border border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100"
+                      : "border border-line bg-white text-muted hover:bg-slate-50 hover:text-ink",
+                  )}
+                >
+                  <RotateCcw size={14} /> Buka Percobaan Ulang
+                </button>
+                <button
+                  type="button"
+                  disabled={isUnratable}
+                  onClick={handleFocusReviewForm}
+                  className="inline-flex items-center gap-2 rounded-xl bg-navy-900 px-4 py-2.5 text-xs font-semibold text-white transition hover:bg-navy-800 disabled:cursor-not-allowed disabled:opacity-45"
+                >
+                  <PencilLine size={14} /> Ubah / Tinjau Nilai
+                </button>
+              </>
             )}
           </div>
         </div>
@@ -1480,22 +1524,47 @@ export default function DosenRaporReviewPage() {
               </p>
             </div>
           ) : isUnratable ? (
-            <div className="mt-4 rounded-xl border border-red-200 bg-red-50 p-4 text-xs text-red-800">
+            <div className="mt-4 space-y-3 rounded-xl border border-red-200 bg-red-50 p-4 text-xs text-red-800">
               <p className="font-semibold">Sesi Tidak Dapat Dinilai</p>
-              <p className="mt-1 leading-relaxed">
+              <p className="leading-relaxed">
                 Sesi ini tidak memiliki giliran percakapan mahasiswa yang valid sehingga belum dapat
-                diberikan nilai resmi.
+                diberikan nilai resmi. Percobaan praktikum mahasiswa saat ini terkunci.
               </p>
+              <button
+                type="button"
+                onClick={() => {
+                  setReopenError(null);
+                  setReopenReason("");
+                  setReopenModalOpen(true);
+                }}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-red-700 px-3 py-2 text-xs font-semibold text-white transition hover:bg-red-800"
+              >
+                <RotateCcw size={13} /> Buka Percobaan Ulang untuk Mahasiswa
+              </button>
             </div>
           ) : (
             <form onSubmit={handleSubmitReview} className="mt-4 space-y-4">
               {isInsufficientData && (
-                <div className="flex items-start gap-2 rounded-xl border border-gold-400/60 bg-gold-100/75 px-3 py-2.5 text-xs text-amber-950">
-                  <AlertTriangle size={14} className="mt-0.5 shrink-0 text-amber-700" />
-                  <p>
-                    Sesi ini berstatus <b>Tidak Cukup Data</b> (percakapan masih terlalu singkat).
-                    Anda tetap bisa mengisi nilai manual jika diperlukan.
-                  </p>
+                <div className="space-y-2.5 rounded-xl border border-gold-400/60 bg-gold-100/75 px-3 py-2.5 text-xs text-amber-950">
+                  <div className="flex items-start gap-2">
+                    <AlertTriangle size={14} className="mt-0.5 shrink-0 text-amber-700" />
+                    <p>
+                      Sesi ini berstatus <b>Tidak Cukup Data</b> (percakapan masih terlalu singkat)
+                      dan percobaan praktikum mahasiswa terkunci. Anda dapat memberi nilai manual
+                      atau membuka percobaan ulang agar mahasiswa dapat mengulang sesi.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setReopenError(null);
+                      setReopenReason("");
+                      setReopenModalOpen(true);
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-amber-400 bg-white px-3 py-1.5 text-xs font-semibold text-amber-900 transition hover:bg-amber-50"
+                  >
+                    <RotateCcw size={13} /> Buka Percobaan Ulang
+                  </button>
                 </div>
               )}
 
@@ -1758,6 +1827,72 @@ export default function DosenRaporReviewPage() {
         reviewer={reviewer}
         weights={weights}
       />
+
+      {/* Modal Konfirmasi Buka Percobaan Ulang Praktikum */}
+      {reopenModalOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="reopen-attempt-title"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-navy-900/45 p-4 backdrop-blur-[1px]"
+        >
+          <div className="w-full max-w-md rounded-2xl border border-line bg-white p-6 shadow-xl">
+            <h2 id="reopen-attempt-title" className="font-serif text-lg font-bold text-navy-900">
+              Buka Percobaan Ulang Praktikum?
+            </h2>
+            <p className="mt-2 text-sm leading-relaxed text-muted">
+              Percobaan praktikum sebelumnya milik{" "}
+              <b className="text-ink">{student?.nama_lengkap || "mahasiswa ini"}</b> pada skenario{" "}
+              <b className="text-ink">{scenario.judul || scenario.kode_skenario}</b> akan dihapus
+              beserta transkrip &amp; rapornya, sehingga mahasiswa dapat mengerjakan ulang skenario
+              ini dari awal.
+            </p>
+
+            <div className="mt-4">
+              <label
+                htmlFor="reopen-reason-input"
+                className="block text-xs font-semibold text-ink"
+              >
+                Alasan pembukaan ulang (opsional, tercatat di log audit)
+              </label>
+              <textarea
+                id="reopen-reason-input"
+                rows={2}
+                value={reopenReason}
+                onChange={(e) => setReopenReason(e.target.value)}
+                placeholder="Mis. Kendala mikrofon / sesi terputus lebih awal..."
+                className="mt-1.5 w-full rounded-xl border border-line px-3 py-2 text-xs text-ink outline-none focus:border-navy-900"
+              />
+            </div>
+
+            {reopenError && (
+              <p className="mt-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
+                {reopenError}
+              </p>
+            )}
+
+            <div className="mt-5 flex justify-end gap-2">
+              <button
+                type="button"
+                disabled={reopening}
+                onClick={() => setReopenModalOpen(false)}
+                className="rounded-xl border border-line bg-cream px-4 py-2 text-xs font-semibold text-navy-900 hover:bg-sky-50 disabled:opacity-50"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                disabled={reopening}
+                onClick={() => void handleReopenAttempt()}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-amber-600 px-4 py-2 text-xs font-bold text-white hover:bg-amber-700 disabled:opacity-50"
+              >
+                {reopening && <Loader2 size={13} className="animate-spin" />}
+                {reopening ? "Membuka..." : "Ya, Buka Percobaan Ulang"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

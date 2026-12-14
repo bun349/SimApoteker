@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router";
-import { AlertTriangle, ArrowRight, Clock, Loader2, X } from "lucide-react";
+import { useQuery } from "@tanstack/react-query";
+import { AlertTriangle, ArrowRight, Award, ClipboardList, Clock, Loader2, ShieldCheck, X } from "lucide-react";
+import { fetchStudentHistoryApi } from "@/api/evaluation";
 import { useDashboard } from "@/hooks/useDashboard";
 import { ModeCards } from "@/components/dashboard/ModeCards";
 import { CaseCard } from "@/components/dashboard/CaseCard";
@@ -10,6 +12,7 @@ import { cn } from "@/lib/utils";
 import type { CaseMode } from "@/types/simulation";
 
 const MAX_DASHBOARD_CASES = 3;
+const MAX_DASHBOARD_HISTORY = 3;
 const DASHBOARD_MODE_STORAGE_KEY = "vikie_dashboard_mode";
 
 function readInitialMode(paramMode: string | null): { mode: CaseMode; explicit: boolean } {
@@ -28,6 +31,47 @@ function readInitialMode(paramMode: string | null): { mode: CaseMode; explicit: 
 export default function DashboardPage() {
   const [sp, setSp] = useSearchParams();
   const { data, isLoading, isError, refetch } = useDashboard();
+  const studentId = data?.student.id ?? "";
+  const historySummaryQuery = useQuery({
+    queryKey: ["student", "history-summary", studentId],
+    queryFn: () => fetchStudentHistoryApi(studentId),
+    enabled: Boolean(studentId),
+    staleTime: 30_000,
+  });
+
+  const historySummary = historySummaryQuery.data?.summary ?? {
+    total_sessions: data?.student.totalSessions ?? 0,
+    total_all: data?.historyTotal ?? 0,
+    mandiri_count: 0,
+    praktikum_count: 0,
+    avg_official_score: null,
+    avg_ddi_detection: null,
+    avg_duration_sec: 0,
+  };
+
+  const validationStats = useMemo(() => {
+    const items = historySummaryQuery.data?.items ?? [];
+    const completedPracticum = items.filter(
+      (it) =>
+        it.mode === "praktikum" &&
+        it.status_evaluasi !== "berjalan" &&
+        it.status_evaluasi !== "tidak_cukup_data" &&
+        it.status_evaluasi !== "tidak_dapat_dinilai",
+    );
+    let validated = 0;
+    let pending = 0;
+    let auto = 0;
+    for (const it of completedPracticum) {
+      if (it.status_evaluasi === "selesai_ditinjau" || it.rapor?.is_overridden) {
+        validated += 1;
+      } else if (it.status_evaluasi === "perlu_ditinjau_dosen" || it.perlu_ditinjau_dosen) {
+        pending += 1;
+      } else if (it.status_evaluasi === "selesai_otomatis") {
+        auto += 1;
+      }
+    }
+    return { total: completedPracticum.length, validated, pending, auto };
+  }, [historySummaryQuery.data?.items]);
   const initial = readInitialMode(sp.get("mode"));
   const [selectedMode, setSelectedMode] = useState<CaseMode>(initial.mode);
   const [initializedMode, setInitializedMode] = useState(initial.explicit);
@@ -104,24 +148,19 @@ export default function DashboardPage() {
 
   const activeCases = selectedMode === "praktikum" ? praktikumCases : mandiriCases;
   const displayedCases = activeCases.slice(0, MAX_DASHBOARD_CASES);
+  const displayedHistory = history.slice(0, MAX_DASHBOARD_HISTORY);
   const firstName = student.name.split(",")[0].split(" ").slice(0, 2).join(" ");
-  const pactPercent =
-    student.avgPact != null ? Math.max(0, Math.min(100, student.avgPact)) : 0;
-  const kontenPercent =
-    student.avgKontenKlinis != null ? Math.max(0, Math.min(100, student.avgKontenKlinis)) : 0;
-  const dokPercent =
-    student.avgDokumentasi != null ? Math.max(0, Math.min(100, student.avgDokumentasi)) : 0;
 
   return (
-    <div className="mx-auto w-full max-w-6xl space-y-8 pb-8">
-      <header className="flex flex-col gap-5 border-b border-line pb-6 lg:flex-row lg:items-end lg:justify-between">
+    <div className="mx-auto w-full max-w-6xl space-y-7 pb-8">
+      <header className="space-y-5 border-b border-line pb-6">
         <div>
           <p className="flex flex-wrap items-center gap-2 text-xs font-semibold text-olive-600">
             <span>
               TA {student.academicYear} · {student.block}
             </span>
             {student.isClassArchived && (
-              <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-800">
+              <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-[10px] font-bold text-amber-800">
                 Kelas Diarsipkan
               </span>
             )}
@@ -131,56 +170,95 @@ export default function DashboardPage() {
           </h1>
         </div>
 
-        <div data-tour="mhs-dashboard-stats" className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-          <div className="min-w-[124px] rounded-xl border border-line bg-white px-4 py-3">
-            <div className="text-xs font-medium text-muted">Total Sesi</div>
-            <div className="mt-0.5 text-2xl font-bold tabular-nums text-ink">
-              {student.totalSessions}{" "}
-              <span className="text-xs font-normal text-muted">selesai</span>
+        {/* 3 Kartu Ringkasan Riwayat Simulasi (dipindah ke Dashboard) */}
+        <div data-tour="mhs-dashboard-stats" className="grid gap-4 sm:grid-cols-3">
+          <div className="flex flex-col justify-between rounded-2xl border border-line bg-white p-5 shadow-sm">
+            <div>
+              <div className="flex items-start justify-between gap-2">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-muted">
+                  Total Sesi Dijalankan
+                </p>
+                <span className="grid h-8 w-8 shrink-0 place-items-center rounded-xl bg-sky-50 text-navy-800">
+                  <ClipboardList size={16} />
+                </span>
+              </div>
+              <div className="mt-2 flex items-baseline gap-1.5">
+                <span className="font-serif text-3xl font-bold tabular-nums text-navy-900">
+                  {historySummary.total_sessions}
+                </span>
+                <span className="text-xs text-muted">Sesi Selesai</span>
+              </div>
             </div>
-            <p className="mt-1.5 text-[11px] text-muted">Simulasi tuntas</p>
+            <p className="mt-3 text-xs text-muted">
+              <b className="text-ink">{historySummary.mandiri_count}</b> Latihan Mandiri ·{" "}
+              <b className="text-ink">{historySummary.praktikum_count}</b> Praktikum
+            </p>
           </div>
 
-          <div className="min-w-[136px] rounded-xl border border-line bg-white px-4 py-3">
-            <div className="text-xs font-medium text-muted">Komunikasi</div>
-            <div className="mt-0.5 text-2xl font-bold tabular-nums text-ink">
-              {student.avgPact != null ? student.avgPact.toFixed(1) : "—"}{" "}
-              <span className="text-xs font-normal text-muted">/ 100</span>
+          <div className="flex flex-col justify-between rounded-2xl border border-line bg-white p-5 shadow-sm">
+            <div>
+              <div className="flex items-start justify-between gap-2">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-muted">
+                  Rata-rata Nilai Resmi
+                </p>
+                <span className="grid h-8 w-8 shrink-0 place-items-center rounded-xl bg-gold-100 text-amber-800">
+                  <Award size={16} />
+                </span>
+              </div>
+              <div className="mt-2 flex items-baseline gap-1.5">
+                <span className="font-serif text-3xl font-bold tabular-nums text-navy-900">
+                  {historySummary.avg_official_score !== null
+                    ? historySummary.avg_official_score.toFixed(1)
+                    : "—"}
+                </span>
+                <span className="text-xs text-muted">/ 100</span>
+              </div>
             </div>
-            <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
-              <div
-                className="h-full rounded-full bg-olive-600 transition-all"
-                style={{ width: `${pactPercent}%` }}
-              />
-            </div>
+            <p className="mt-3 text-xs text-muted">
+              {historySummary.avg_official_score !== null
+                ? "Dari sesi Praktikum yang telah selesai"
+                : "Belum ada sesi Praktikum yang dinilai"}
+            </p>
           </div>
 
-          <div className="min-w-[136px] rounded-xl border border-line bg-white px-4 py-3">
-            <div className="text-xs font-medium text-muted">Konten Klinis</div>
-            <div className="mt-0.5 text-2xl font-bold tabular-nums text-ink">
-              {student.avgKontenKlinis != null ? student.avgKontenKlinis.toFixed(1) : "—"}{" "}
-              <span className="text-xs font-normal text-muted">/ 100</span>
+          <div className="flex flex-col justify-between rounded-2xl border border-line bg-white p-5 shadow-sm">
+            <div>
+              <div className="flex items-start justify-between gap-2">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-muted">
+                  Status Validasi Dosen
+                </p>
+                <span className="grid h-8 w-8 shrink-0 place-items-center rounded-xl bg-sky-50 text-navy-800">
+                  <ShieldCheck size={16} />
+                </span>
+              </div>
+              <div className="mt-2 flex flex-wrap items-baseline gap-2">
+                <span className="font-serif text-3xl font-bold tabular-nums text-navy-900">
+                  {validationStats.validated}
+                </span>
+                <span className="text-xs text-muted">Tervalidasi</span>
+                {validationStats.pending > 0 && (
+                  <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-800">
+                    {validationStats.pending} Menunggu
+                  </span>
+                )}
+              </div>
             </div>
-            <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
-              <div
-                className="h-full rounded-full bg-navy-900 transition-all"
-                style={{ width: `${kontenPercent}%` }}
-              />
-            </div>
-          </div>
-
-          <div className="min-w-[136px] rounded-xl border border-line bg-white px-4 py-3">
-            <div className="text-xs font-medium text-muted">Dokumentasi</div>
-            <div className="mt-0.5 text-2xl font-bold tabular-nums text-ink">
-              {student.avgDokumentasi != null ? student.avgDokumentasi.toFixed(1) : "—"}{" "}
-              <span className="text-xs font-normal text-muted">/ 100</span>
-            </div>
-            <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
-              <div
-                className="h-full rounded-full bg-gold-400 transition-all"
-                style={{ width: `${dokPercent}%` }}
-              />
-            </div>
+            <p className="mt-3 text-xs text-muted">
+              {validationStats.total === 0 ? (
+                "Belum ada sesi praktikum selesai"
+              ) : (
+                <>
+                  <b className="text-ink">{validationStats.validated}</b> Tervalidasi ·{" "}
+                  <b className="text-ink">{validationStats.pending}</b> Menunggu
+                  {validationStats.auto > 0 && (
+                    <>
+                      {" "}
+                      · <b className="text-ink">{validationStats.auto}</b> Selesai Otomatis
+                    </>
+                  )}
+                </>
+              )}
+            </p>
           </div>
         </div>
       </header>
@@ -314,7 +392,7 @@ export default function DashboardPage() {
               to={`/simulasi?tab=${selectedMode}`}
               className="inline-flex items-center gap-1 rounded-lg border border-line bg-white px-3 py-1.5 text-xs font-semibold text-navy-900 transition hover:bg-slate-50"
             >
-              Kasus Lainnya <ArrowRight size={13} />
+              Lihat Semua <ArrowRight size={13} />
             </Link>
           </div>
         </div>
@@ -347,7 +425,7 @@ export default function DashboardPage() {
       </section>
 
       <div data-tour="mhs-history-table">
-        <HistoryTable rows={history} total={historyTotal} />
+        <HistoryTable rows={displayedHistory} total={historyTotal} />
       </div>
     </div>
   );

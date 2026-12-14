@@ -1735,6 +1735,8 @@ class SupabaseEvaluationRepository:
             needs_oral_review = (not oral_done) and (
                 st_eval == "perlu_ditinjau_dosen"
                 or rp_st == "perlu_ditinjau_dosen"
+                or st_eval in ("tidak_cukup_data", "tidak_dapat_dinilai")
+                or rp_st in ("tidak_cukup_data", "tidak_dapat_dinilai")
                 or (bool(s.get("perlu_ditinjau_dosen")) and rp_st != "otomatis")
             )
             needs_doc_review = doc_st == "perlu_ditinjau_dosen"
@@ -1816,7 +1818,26 @@ class SupabaseEvaluationRepository:
                 if doc_reason not in alasan_list:
                     alasan_list.append(doc_reason)
 
-            if needs_oral_review and uncorrected_critical_kk:
+            is_insufficient_or_ungradable = (
+                st_eval in ("tidak_cukup_data", "tidak_dapat_dinilai")
+                or rp_st in ("tidak_cukup_data", "tidak_dapat_dinilai")
+            )
+            if needs_oral_review and is_insufficient_or_ungradable:
+                priority_rank = 2
+                prioritas = "sedang"
+                if st_eval == "tidak_dapat_dinilai" or rp_st == "tidak_dapat_dinilai":
+                    pemicu_judul = "Sesi tidak dapat dinilai"
+                    pemicu_deskripsi = (
+                        "Percakapan tidak memiliki giliran valid sehingga percobaan praktikum terkunci. "
+                        "Periksa sesi atau buka percobaan ulang untuk mahasiswa."
+                    )
+                else:
+                    pemicu_judul = "Data belum cukup"
+                    pemicu_deskripsi = (
+                        "Percakapan terlalu singkat untuk dinilai otomatis sehingga percobaan praktikum terkunci. "
+                        "Periksa sesi, beri nilai manual, atau buka percobaan ulang."
+                    )
+            elif needs_oral_review and uncorrected_critical_kk:
                 first = uncorrected_critical_kk[0]
                 priority_rank = 1
                 prioritas = "tinggi"
@@ -2474,4 +2495,84 @@ class SupabaseEvaluationRepository:
             catatan_override_butir=catatan_override_butir,
             komentar_dosen_dokumentasi=komentar_dosen_dokumentasi,
             alasan_perubahan=alasan_perubahan,
+        )
+
+    def _reopen_practicum_attempt_sync(
+        self,
+        *,
+        session_id: str,
+        id_dosen: str,
+        alasan: str | None = None,
+    ) -> dict[str, Any]:
+        ses_res = (
+            self.db.table("sesi_simulasi")
+            .select("id, id_mahasiswa, id_skenario, mode, status_evaluasi, kode_sesi")
+            .eq("id", session_id)
+            .limit(1)
+            .execute()
+        )
+        rows = ses_res.data or []
+        if not rows:
+            raise LookupError("Sesi simulasi tidak ditemukan.")
+        session = rows[0]
+        if str(session.get("mode") or "").strip().lower() != "praktikum":
+            raise ValueError("Pembukaan ulang percobaan hanya berlaku untuk sesi Praktikum.")
+        if str(session.get("status_evaluasi") or "").strip().lower() == "berjalan":
+            raise ValueError("Sesi praktikum masih berlangsung dan belum terkunci.")
+
+        # Hapus seluruh data turunan sesi agar mahasiswa dapat memulai percobaan baru dari awal
+        for child_table in (
+            "penilaian_dokumentasi",
+            "dokumentasi_konseling",
+            "rapor_penilaian",
+            "transkrip_dialog",
+        ):
+            try:
+                self.db.table(child_table).delete().eq("id_sesi", session_id).execute()
+            except Exception:
+                pass
+
+        del_res = self.db.table("sesi_simulasi").delete().eq("id", session_id).execute()
+        if not del_res.data:
+            raise RuntimeError("Gagal menghapus sesi praktikum sebelumnya.")
+
+        try:
+            self.db.table("log_audit").insert(
+                {
+                    "id_pengguna": id_dosen,
+                    "aksi": "buka_ulang_percobaan_praktikum",
+                    "entitas": "sesi_simulasi",
+                    "id_entitas": session_id,
+                    "detail": {
+                        "kode_sesi": session.get("kode_sesi"),
+                        "id_mahasiswa": session.get("id_mahasiswa"),
+                        "id_skenario": session.get("id_skenario"),
+                        "status_sebelumnya": session.get("status_evaluasi"),
+                        "alasan": (alasan or "").strip() or None,
+                    },
+                }
+            ).execute()
+        except Exception:
+            pass
+
+        return {
+            "reopened": True,
+            "session_id": session_id,
+            "id_mahasiswa": session.get("id_mahasiswa"),
+            "id_skenario": session.get("id_skenario"),
+            "status_sebelumnya": session.get("status_evaluasi"),
+        }
+
+    async def reopen_practicum_attempt(
+        self,
+        *,
+        session_id: str,
+        id_dosen: str,
+        alasan: str | None = None,
+    ) -> dict[str, Any]:
+        return await asyncio.to_thread(
+            self._reopen_practicum_attempt_sync,
+            session_id=session_id,
+            id_dosen=id_dosen,
+            alasan=alasan,
         )

@@ -3,18 +3,19 @@ import { Link } from "react-router";
 import {
   AlertTriangle,
   ArrowRight,
-  Award,
+  BookOpen,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
   ClipboardList,
   Clock,
+  FileText,
   Flag,
   Loader2,
+  MessageSquare,
   Play,
   Search,
   ShieldAlert,
-  ShieldCheck,
 } from "lucide-react";
 import {
   fetchStudentHistoryApi,
@@ -36,10 +37,10 @@ const JENIS_LABEL: Record<string, string> = {
   resep_kronis: "Resep Kronis",
 };
 
-function formatWibDateTime(iso?: string | null): string {
-  if (!iso) return "—";
+function formatWibDateParts(iso?: string | null): { date: string; time: string } {
+  if (!iso) return { date: "—", time: "" };
   const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return "—";
+  if (Number.isNaN(d.getTime())) return { date: "—", time: "" };
   const datePart = new Intl.DateTimeFormat("id-ID", {
     day: "2-digit",
     month: "short",
@@ -52,7 +53,7 @@ function formatWibDateTime(iso?: string | null): string {
     hour12: false,
     timeZone: "Asia/Jakarta",
   }).format(d);
-  return `${datePart}, ${timePart.replace(".", ":")} WIB`;
+  return { date: datePart, time: `${timePart.replace(".", ":")} WIB` };
 }
 
 function getStatusBadge(item: StudentHistoryItem): {
@@ -66,7 +67,7 @@ function getStatusBadge(item: StudentHistoryItem): {
   switch (item.status_evaluasi) {
     case "perlu_ditinjau_dosen":
       return {
-        label: "Perlu Ditinjau Dosen",
+        label: "Perlu Ditinjau",
         description:
           "Sesi ini menunggu pemeriksaan dan validasi nilai akhir oleh dosen penguji (misalnya tugas praktikum atau ada temuan klinis yang perlu ditinjau).",
         cls: "bg-gold-100 text-amber-900 border border-amber-200",
@@ -82,7 +83,7 @@ function getStatusBadge(item: StudentHistoryItem): {
       };
     case "tidak_cukup_data":
       return {
-        label: "Tidak Cukup Data",
+        label: "Data Belum Cukup",
         description:
           "Percakapan terlalu singkat atau giliran bicara belum mencukupi sehingga sistem belum dapat melakukan penilaian menyeluruh.",
         cls: "bg-amber-100 text-amber-900 border border-amber-200",
@@ -90,7 +91,7 @@ function getStatusBadge(item: StudentHistoryItem): {
       };
     case "tidak_dapat_dinilai":
       return {
-        label: "Tidak Dapat Dinilai",
+        label: "Belum Dinilai",
         description:
           "Sesi tidak dapat dinilai otomatis karena belum memenuhi syarat evaluasi (misalnya tidak ada giliran komunikasi valid atau diakhiri terlalu awal).",
         cls: "bg-red-50 text-red-700 border border-red-200",
@@ -108,7 +109,7 @@ function getStatusBadge(item: StudentHistoryItem): {
     default:
       if (hasMissedFlag) {
         return {
-          label: "Penilaian Terlewat",
+          label: "Belum Lengkap",
           description:
             "Sesi dinilai otomatis oleh sistem, namun masih ada poin penting konseling atau komponen evaluasi yang terlewat. Buka rapor untuk melihat rinciannya.",
           cls: "bg-amber-100 text-amber-900 border border-amber-200",
@@ -116,7 +117,7 @@ function getStatusBadge(item: StudentHistoryItem): {
         };
       }
       return {
-        label: "Lengkap",
+        label: "Selesai Lengkap",
         description:
           "Evaluasi otomatis oleh sistem telah selesai secara lengkap dan rapor hasil konseling sudah siap dilihat.",
         cls: "bg-lime-100 text-lime-800 border border-lime-200",
@@ -225,38 +226,44 @@ export default function RiwayatSimulasiPage() {
     praktikum_count: 0,
     avg_official_score: null,
     avg_ddi_detection: null,
+    avg_dokumentasi: null,
     avg_duration_sec: 0,
   };
 
-  const validationStats = useMemo(() => {
-    const completedPracticum = allItems.filter(
+  const dimensionAverages = useMemo(() => {
+    const completedValid = allItems.filter(
       (it) =>
-        it.mode === "praktikum" &&
         it.status_evaluasi !== "berjalan" &&
         it.status_evaluasi !== "tidak_cukup_data" &&
         it.status_evaluasi !== "tidak_dapat_dinilai",
     );
-    let validated = 0;
-    let pending = 0;
-    let auto = 0;
-
-    for (const it of completedPracticum) {
-      if (it.status_evaluasi === "selesai_ditinjau" || it.rapor?.is_overridden) {
-        validated += 1;
-      } else if (it.status_evaluasi === "perlu_ditinjau_dosen" || it.perlu_ditinjau_dosen) {
-        pending += 1;
-      } else if (it.status_evaluasi === "selesai_otomatis") {
-        auto += 1;
+    const pactScores: number[] = [];
+    const kontenScores: number[] = [];
+    const docScores: number[] = [];
+    for (const it of completedValid) {
+      const kom = it.rapor?.skor_komunikasi_dosen ?? it.rapor?.skor_komunikasi_tampil;
+      if (typeof kom === "number" && Number.isFinite(kom)) pactScores.push(kom);
+      const kon = it.rapor?.skor_konten_dosen ?? it.rapor?.skor_konten_tampil;
+      if (typeof kon === "number" && Number.isFinite(kon)) kontenScores.push(kon);
+      if (typeof it.dokumentasi_score === "number" && Number.isFinite(it.dokumentasi_score)) {
+        docScores.push(it.dokumentasi_score);
       }
     }
-
+    const avg = (arr: number[]) =>
+      arr.length > 0 ? arr.reduce((a, b) => a + b, 0) / arr.length : null;
+    const avgPact = avg(pactScores);
+    const avgKonten = avg(kontenScores);
+    const avgDok =
+      typeof summary.avg_dokumentasi === "number" ? summary.avg_dokumentasi : avg(docScores);
     return {
-      total: completedPracticum.length,
-      validated,
-      pending,
-      auto,
+      avgPact,
+      avgKonten,
+      avgDok,
+      pactPercent: avgPact != null ? Math.max(0, Math.min(100, avgPact)) : 0,
+      kontenPercent: avgKonten != null ? Math.max(0, Math.min(100, avgKonten)) : 0,
+      dokPercent: avgDok != null ? Math.max(0, Math.min(100, avgDok)) : 0,
     };
-  }, [allItems]);
+  }, [allItems, summary.avg_dokumentasi]);
 
   if (loading) {
     return (
@@ -270,7 +277,7 @@ export default function RiwayatSimulasiPage() {
   return (
     <div className="mx-auto w-full max-w-6xl space-y-6 pb-12">
       {/* Header */}
-      <header>
+      <header className="border-b border-line pb-5">
         <p className="text-xs text-muted">
           <Link to="/" className="hover:underline">
             Portal Mahasiswa
@@ -298,93 +305,93 @@ export default function RiwayatSimulasiPage() {
         </div>
       )}
 
-      {/* 3 Kartu Ringkasan KPI */}
-      <div data-tour="riwayat-summary" className="grid gap-4 sm:grid-cols-3">
+      {/* 4 Kartu Ringkasan Dimensi (dipindah dari Dashboard) */}
+      <div data-tour="riwayat-summary" className="grid grid-cols-2 gap-4 lg:grid-cols-4">
         <div className="flex flex-col justify-between rounded-2xl border border-line bg-white p-5 shadow-sm">
-          <div>
-            <div className="flex items-start justify-between gap-2">
-              <p className="text-[10px] font-bold uppercase tracking-wider text-muted">
-                Total Sesi Dijalankan
-              </p>
-              <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-sky-50 text-navy-800">
-                <ClipboardList size={15} />
-              </span>
-            </div>
-            <div className="mt-2 flex items-baseline gap-1.5">
-              <span className="font-serif text-3xl font-bold tabular-nums text-navy-900">
-                {summary.total_sessions}
-              </span>
-              <span className="text-xs text-muted">Sesi Selesai</span>
-            </div>
+          <div className="flex items-start justify-between gap-2">
+            <p className="text-[10px] font-bold uppercase tracking-wider text-muted">
+              Total Sesi
+            </p>
+            <span className="grid h-8 w-8 shrink-0 place-items-center rounded-xl bg-sky-50 text-navy-800">
+              <ClipboardList size={16} />
+            </span>
           </div>
-          <p className="mt-3 text-xs text-muted">
-            <b className="text-ink">{summary.mandiri_count}</b> Latihan Mandiri •{" "}
-            <b className="text-ink">{summary.praktikum_count}</b> Praktikum
-          </p>
+          <div className="mt-2 flex items-baseline gap-1.5">
+            <span className="font-serif text-3xl font-bold tabular-nums text-navy-900">
+              {summary.total_sessions}
+            </span>
+            <span className="text-xs text-muted">selesai</span>
+          </div>
+          <p className="mt-2.5 text-xs text-muted">Simulasi tuntas</p>
         </div>
 
         <div className="flex flex-col justify-between rounded-2xl border border-line bg-white p-5 shadow-sm">
-          <div>
-            <div className="flex items-start justify-between gap-2">
-              <p className="text-[10px] font-bold uppercase tracking-wider text-muted">
-                Rata-rata Nilai Resmi
-              </p>
-              <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-gold-100 text-amber-800">
-                <Award size={15} />
-              </span>
-            </div>
-            <div className="mt-2 flex items-baseline gap-1.5">
-              <span className="font-serif text-3xl font-bold tabular-nums text-navy-900">
-                {summary.avg_official_score !== null ? summary.avg_official_score.toFixed(1) : "—"}
-              </span>
-              <span className="text-xs text-muted">/ 100</span>
-            </div>
+          <div className="flex items-start justify-between gap-2">
+            <p className="text-[10px] font-bold uppercase tracking-wider text-muted">
+              Komunikasi
+            </p>
+            <span className="grid h-8 w-8 shrink-0 place-items-center rounded-xl bg-olive-100 text-olive-700">
+              <MessageSquare size={16} />
+            </span>
           </div>
-          <p className="mt-3 text-xs text-muted">
-            {summary.avg_official_score !== null
-              ? "Rata-rata nilai sesi Praktikum Terjadwal"
-              : "Belum ada sesi Praktikum yang dinilai"}
-          </p>
+          <div className="mt-2 flex items-baseline gap-1.5">
+            <span className="font-serif text-3xl font-bold tabular-nums text-navy-900">
+              {dimensionAverages.avgPact !== null ? dimensionAverages.avgPact.toFixed(1) : "—"}
+            </span>
+            <span className="text-xs text-muted">/ 100</span>
+          </div>
+          <div className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
+            <div
+              className="h-full rounded-full bg-olive-600 transition-all"
+              style={{ width: `${dimensionAverages.pactPercent}%` }}
+            />
+          </div>
         </div>
 
         <div className="flex flex-col justify-between rounded-2xl border border-line bg-white p-5 shadow-sm">
-          <div>
-            <div className="flex items-start justify-between gap-2">
-              <p className="text-[10px] font-bold uppercase tracking-wider text-muted">
-                Status Validasi Dosen
-              </p>
-              <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-sky-50 text-navy-800">
-                <ShieldCheck size={15} />
-              </span>
-            </div>
-            <div className="mt-2 flex flex-wrap items-baseline gap-2">
-              <span className="font-serif text-3xl font-bold tabular-nums text-navy-900">
-                {validationStats.validated}
-              </span>
-              <span className="text-xs text-muted">Tervalidasi</span>
-              {validationStats.pending > 0 && (
-                <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-800">
-                  {validationStats.pending} Menunggu
-                </span>
-              )}
-            </div>
+          <div className="flex items-start justify-between gap-2">
+            <p className="text-[10px] font-bold uppercase tracking-wider text-muted">
+              Konten Klinis
+            </p>
+            <span className="grid h-8 w-8 shrink-0 place-items-center rounded-xl bg-sky-50 text-navy-800">
+              <BookOpen size={16} />
+            </span>
           </div>
-          <p className="mt-3 text-xs text-muted">
-            {validationStats.total === 0 ? (
-              "Belum ada sesi praktikum selesai"
-            ) : (
-              <>
-                <b className="text-ink">{validationStats.validated}</b> Tervalidasi ·{" "}
-                <b className="text-ink">{validationStats.pending}</b> Menunggu
-                {validationStats.auto > 0 && (
-                  <>
-                    {" "}
-                    · <b className="text-ink">{validationStats.auto}</b> Selesai Otomatis
-                  </>
-                )}
-              </>
-            )}
-          </p>
+          <div className="mt-2 flex items-baseline gap-1.5">
+            <span className="font-serif text-3xl font-bold tabular-nums text-navy-900">
+              {dimensionAverages.avgKonten !== null ? dimensionAverages.avgKonten.toFixed(1) : "—"}
+            </span>
+            <span className="text-xs text-muted">/ 100</span>
+          </div>
+          <div className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
+            <div
+              className="h-full rounded-full bg-navy-900 transition-all"
+              style={{ width: `${dimensionAverages.kontenPercent}%` }}
+            />
+          </div>
+        </div>
+
+        <div className="flex flex-col justify-between rounded-2xl border border-line bg-white p-5 shadow-sm">
+          <div className="flex items-start justify-between gap-2">
+            <p className="text-[10px] font-bold uppercase tracking-wider text-muted">
+              Dokumentasi
+            </p>
+            <span className="grid h-8 w-8 shrink-0 place-items-center rounded-xl bg-gold-100 text-amber-800">
+              <FileText size={16} />
+            </span>
+          </div>
+          <div className="mt-2 flex items-baseline gap-1.5">
+            <span className="font-serif text-3xl font-bold tabular-nums text-navy-900">
+              {dimensionAverages.avgDok !== null ? dimensionAverages.avgDok.toFixed(1) : "—"}
+            </span>
+            <span className="text-xs text-muted">/ 100</span>
+          </div>
+          <div className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
+            <div
+              className="h-full rounded-full bg-gold-400 transition-all"
+              style={{ width: `${dimensionAverages.dokPercent}%` }}
+            />
+          </div>
         </div>
       </div>
 
@@ -470,13 +477,13 @@ export default function RiwayatSimulasiPage() {
           <table className="w-full text-left text-sm">
             <thead className="border-b border-line bg-[#FAFAF8] text-[10px] font-bold uppercase tracking-wider text-muted">
               <tr>
-                <th className="px-5 py-3.5">Waktu Sesi</th>
-                <th className="px-5 py-3.5">Skenario</th>
-                <th className="px-5 py-3.5">Kategori</th>
-                <th className="px-5 py-3.5">Mode Sesi</th>
-                <th className="px-5 py-3.5">Status Evaluasi</th>
-                <th className="px-5 py-3.5">Nilai</th>
-                <th className="px-5 py-3.5 text-right">Aksi</th>
+                <th className="px-5 py-3.5 text-left">Waktu Sesi</th>
+                <th className="px-5 py-3.5 text-left">Skenario</th>
+                <th className="px-5 py-3.5 text-center">Kategori</th>
+                <th className="px-5 py-3.5 text-center">Mode Sesi</th>
+                <th className="px-5 py-3.5 text-center">Status Evaluasi</th>
+                <th className="px-5 py-3.5 text-center">Nilai</th>
+                <th className="px-5 py-3.5 text-center">Aksi</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-line">
@@ -503,11 +510,13 @@ export default function RiwayatSimulasiPage() {
                   const jenisLabel = JENIS_LABEL[item.scenario.jenis] || "KIE";
                   const score =
                     item.rapor?.nilai_resmi_akhir ?? item.rapor?.nilai_gabungan_sistem_tampil ?? null;
+                  const dt = formatWibDateParts(item.waktu_selesai || item.waktu_mulai);
 
                   return (
                     <tr key={item.id} className="transition hover:bg-cream/40">
-                      <td className="whitespace-nowrap px-5 py-4 text-xs text-muted">
-                        <div>{formatWibDateTime(item.waktu_selesai || item.waktu_mulai)}</div>
+                      <td className="whitespace-nowrap px-5 py-4 text-xs">
+                        <div className="font-semibold text-ink">{dt.date}</div>
+                        {dt.time && <div className="mt-0.5 text-[11px] text-muted">{dt.time}</div>}
                       </td>
 
                       <td className="min-w-[220px] px-5 py-4">
@@ -516,16 +525,16 @@ export default function RiwayatSimulasiPage() {
                         </div>
                       </td>
 
-                      <td className="whitespace-nowrap px-5 py-4">
-                        <span className="rounded bg-sky-50 px-2.5 py-1 text-[11px] font-medium text-navy-800">
+                      <td className="whitespace-nowrap px-5 py-4 text-center">
+                        <span className="inline-flex w-[112px] items-center justify-center rounded-md bg-sky-50 px-2.5 py-1 text-[11px] font-semibold text-navy-800">
                           {jenisLabel}
                         </span>
                       </td>
 
-                      <td className="whitespace-nowrap px-5 py-4">
+                      <td className="whitespace-nowrap px-5 py-4 text-center">
                         <span
                           className={cn(
-                            "inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-semibold",
+                            "inline-flex w-[156px] items-center justify-center gap-1.5 rounded-full px-3 py-1.5 text-[11px] font-semibold",
                             isPracticum
                               ? "bg-sky-100 text-navy-900"
                               : "bg-slate-100 text-slate-700",
@@ -533,7 +542,7 @@ export default function RiwayatSimulasiPage() {
                         >
                           <span
                             className={cn(
-                              "h-1.5 w-1.5 rounded-full",
+                              "h-1.5 w-1.5 shrink-0 rounded-full",
                               isPracticum ? "bg-navy-900" : "bg-slate-500",
                             )}
                           />
@@ -541,25 +550,25 @@ export default function RiwayatSimulasiPage() {
                         </span>
                       </td>
 
-                      <td className="whitespace-nowrap px-5 py-4">
+                      <td className="whitespace-nowrap px-5 py-4 text-center">
                         <HoverTooltip title={badge.label} content={badge.description}>
                           <span
                             className={cn(
-                              "inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-semibold",
+                              "inline-flex w-[156px] items-center justify-center gap-1.5 rounded-full px-3 py-1.5 text-[11px] font-semibold",
                               badge.cls,
                             )}
                           >
-                            <BadgeIcon size={12} /> {badge.label}
+                            <BadgeIcon size={12} className="shrink-0" /> {badge.label}
                           </span>
                         </HoverTooltip>
                       </td>
 
-                      <td className="whitespace-nowrap px-5 py-4 tabular-nums">
+                      <td className="whitespace-nowrap px-5 py-4 text-center tabular-nums">
                         {item.status_evaluasi === "berjalan" ||
                         item.status_evaluasi === "tidak_cukup_data" ||
                         item.status_evaluasi === "tidak_dapat_dinilai" ||
                         score === null ? (
-                          <span className="text-sm text-muted">—</span>
+                          <span className="text-sm font-semibold text-muted">—</span>
                         ) : (
                           <span className="font-serif text-base font-bold text-navy-900">
                             {Number.isInteger(score) ? score : Number(score.toFixed(1))}
@@ -567,18 +576,18 @@ export default function RiwayatSimulasiPage() {
                         )}
                       </td>
 
-                      <td className="whitespace-nowrap px-5 py-4 text-right">
+                      <td className="whitespace-nowrap px-5 py-4 text-center">
                         {item.status_evaluasi === "berjalan" ? (
                           <Link
                             to={`/simulasi/${item.id_skenario}?mode=${item.mode}`}
-                            className="inline-flex items-center gap-1.5 rounded-xl bg-navy-900 px-3.5 py-2 text-xs font-bold text-white transition hover:bg-navy-800"
+                            className="inline-flex w-[132px] items-center justify-center gap-1.5 rounded-xl bg-navy-900 px-3.5 py-2 text-xs font-bold text-white transition hover:bg-navy-800"
                           >
-                            <Play size={12} /> Lanjutkan
+                            Lanjutkan <Play size={12} />
                           </Link>
                         ) : (
                           <Link
                             to={`/rapor?sesi=${encodeURIComponent(item.id)}`}
-                            className="inline-flex items-center gap-1.5 rounded-xl border border-line bg-white px-3.5 py-2 text-xs font-semibold text-navy-900 transition hover:bg-cream"
+                            className="inline-flex w-[132px] items-center justify-center gap-1.5 rounded-xl border border-line bg-white px-3.5 py-2 text-xs font-semibold text-navy-900 transition hover:bg-cream"
                           >
                             Buka Rapor <ArrowRight size={13} />
                           </Link>

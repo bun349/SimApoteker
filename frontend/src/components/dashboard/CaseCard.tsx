@@ -2,7 +2,7 @@ import { AlertTriangle, ArrowRight, CalendarDays, CheckCircle2, Clock } from "lu
 import { Link } from "react-router";
 import type { CaseMode, PatientCase } from "@/types/simulation";
 import { getDeadlineInfo } from "@/lib/deadline";
-import { cn, formatDeadline } from "@/lib/utils";
+import { cn, formatCategoryLabel, formatDeadline } from "@/lib/utils";
 
 const categoryStyle: Record<string, string> = {
   "RESEP KRONIS": "bg-sky-50 text-navy-900",
@@ -46,11 +46,11 @@ export function CaseCard({
           <div className="flex items-center gap-1.5">
             <span
               className={cn(
-                "rounded-md px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider",
+                "rounded-md px-2.5 py-0.5 text-[11px] font-semibold",
                 chipStyle,
               )}
             >
-              {c.category || "PRAKTIKUM"}
+              {formatCategoryLabel(c.category) || "Praktikum"}
             </span>
             {canResume && (
               <span className="inline-flex items-center gap-1 rounded-md bg-gold-100 px-2 py-0.5 text-[10px] font-semibold text-amber-900">

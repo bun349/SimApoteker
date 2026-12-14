@@ -44,17 +44,17 @@ export function DeadlineBell() {
         aria-expanded={open}
         title="Pengingat Tenggat Praktikum"
         className={cn(
-          "relative grid h-9 w-9 place-items-center rounded-lg transition",
+          "relative grid h-10 w-10 place-items-center rounded-xl transition",
           open
             ? "bg-slate-100 text-navy-900"
             : "text-muted hover:bg-slate-100 hover:text-ink",
         )}
       >
-        <Bell size={18} />
+        <Bell size={22} />
         {upcoming.length > 0 && (
           <span
             className={cn(
-              "absolute -right-0.5 -top-0.5 grid h-4 min-w-4 place-items-center rounded-full px-1 text-[10px] font-bold text-white",
+              "absolute right-0.5 top-0.5 grid h-4.5 min-w-4.5 place-items-center rounded-full px-1 text-[10px] font-bold text-white",
               hasCritical ? "bg-red-600" : "bg-amber-600",
             )}
           >

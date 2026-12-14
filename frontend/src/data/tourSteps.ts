@@ -335,23 +335,23 @@ export function resolvePageTour(pathname: string, role?: Role): PageTourConfig {
         {
           id: "session-header",
           target: '[data-tour="session-header"]',
-          title: "Header Sesi, Timer & Salinan Resep",
+          title: "Header Sesi & Timer",
           description:
-            "Pantau durasi berjalan di pojok kanan. Khusus kasus Resep Akut & Kronis, tombol Lihat Salinan Resep tersedia di sini kapan saja.",
+            "Pantau judul skenario dan durasi simulasi berjalan di pojok kanan atas.",
         },
         {
           id: "session-avatar",
           target: '[data-tour="session-avatar"]',
           title: "Pasien Virtual 3D",
           description:
-            "Perhatikan ekspresi wajah, suara, dan status pasien virtual saat mendengarkan maupun menjawab pertanyaan konseling Anda.",
+            "Perhatikan ekspresi wajah, suara, dan balon ucapan pasien virtual saat mendengarkan maupun menjawab pertanyaan konseling Anda.",
         },
         {
           id: "session-transcript",
           target: '[data-tour="session-transcript"]',
-          title: "Transkrip Percakapan",
+          title: "Transkrip & Salinan Resep",
           description:
-            "Seluruh dialog terekam secara real-time di panel ini. Gunakan ikon A↓ / A↑ di pojok kanan panel untuk memperkecil atau memperbesar huruf.",
+            "Klik tombol Transkrip untuk membuka riwayat dialog secara real-time. Untuk kasus resep, tombol Salinan Resep akan tersedia tepat di bawahnya.",
         },
         {
           id: "session-controls",

@@ -103,6 +103,8 @@ export function useSimulationSession({
   const [finishResult, setFinishResult] = useState<FinishSimulationApiResponse | null>(null);
   const [patientEmotion, setPatientEmotion] = useState<PatientEmotion>("neutral");
   const [latestPatientSpeech, setLatestPatientSpeech] = useState<PatientSpeechCue | null>(null);
+  const [patientDeparted, setPatientDeparted] = useState(false);
+  const [departedSpeechId, setDepartedSpeechId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const startedKeyRef = useRef<string | null>(null);
@@ -338,6 +340,8 @@ export function useSimulationSession({
         setResumedFromSec(resumedFlag ? resolvedElapsed : null);
         setStudentTurnCount(initialTurnCount);
         setFinishResult(null);
+        setPatientDeparted(false);
+        setDepartedSpeechId(null);
         setMessages(initialMessages);
         setPatientEmotion(resolvedEmotion);
         if (!resumedFlag && started.openingText) {
@@ -472,6 +476,10 @@ export function useSimulationSession({
 
         const resolvedEmotion = res.emotion ?? inferPatientEmotionFromText(res.replyText);
         setPatientEmotion(resolvedEmotion);
+        if (res.patientDeparted) {
+          setPatientDeparted(true);
+          setDepartedSpeechId(res.turnId);
+        }
         setLatestPatientSpeech({
           id: res.turnId,
           text: res.replyText,
@@ -688,6 +696,8 @@ export function useSimulationSession({
     finishResult,
     patientEmotion,
     latestPatientSpeech,
+    patientDeparted,
+    departedSpeechId,
     error,
     sendMessage,
     finishSession,

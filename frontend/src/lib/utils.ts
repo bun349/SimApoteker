@@ -108,3 +108,16 @@ export function cleanSigna(raw: string, drugName?: string): string {
 
   return text.replace(/\s{2,}/g, " ").trim();
 }
+
+/**
+ * Mengubah label jenis/kategori skenario (mis. "RESEP AKUT", "resep_kronis", "SWAMEDIKASI")
+ * menjadi format Title Case yang rapi tanpa huruf kapital semua.
+ */
+export function formatCategoryLabel(raw?: string | null): string {
+  const s = (raw || "").trim().toLowerCase().replace(/_/g, " ");
+  if (!s) return "";
+  if (s === "resep akut") return "Resep Akut";
+  if (s === "resep kronis") return "Resep Kronis";
+  if (s === "swamedikasi") return "Swamedikasi";
+  return s.replace(/\b\w/g, (ch) => ch.toUpperCase());
+}

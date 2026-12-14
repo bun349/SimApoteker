@@ -34,6 +34,8 @@ export interface AvatarPanelProps {
   patientStatus?: string;
   virtualStatus?: string;
   speaking?: boolean;
+  /** Mode panggung penuh tanpa bar header/footer kartu (avatar tetap berpijak di bawah) */
+  frameless?: boolean;
   className?: string;
 }
 
@@ -75,6 +77,7 @@ export function AvatarPanel({
   patientStatus = "Pasien Mendengarkan",
   virtualStatus = "Siap berdialog",
   speaking = false,
+  frameless = false,
   className = "",
 }: AvatarPanelProps) {
   const [loadedModelUrl, setLoadedModelUrl] = useState<string | null>(null);
@@ -114,6 +117,101 @@ export function AvatarPanel({
     </div>
   );
 
+  const canvasBlock = (
+    <div
+      className={cn(
+        "relative flex-1 overflow-hidden",
+        frameless
+          ? "h-full w-full"
+          : "min-h-[300px] bg-gradient-to-b from-slate-50 to-slate-100/80",
+      )}
+    >
+      {!isModelReady && (
+        <div
+          className={cn(
+            "pointer-events-none absolute inset-0 z-10 flex flex-col items-center justify-center gap-2 backdrop-blur-[1px]",
+            frameless ? "bg-[#E6EBFA]/70 dark:bg-[#131e33]/70" : "bg-slate-50/80",
+          )}
+        >
+          <Loader2 size={24} className="animate-spin text-navy-900" />
+          <span className="text-xs font-medium text-muted">Memuat avatar pasien 3D...</span>
+        </div>
+      )}
+
+      <AvatarCanvasErrorBoundary fallback={fallbackView}>
+        <Canvas
+          dpr={[1, 2]}
+          camera={{
+            position: frameless ? [0, 1.43, 1.32] : [0, 1.47, 1.32],
+            fov: 32,
+            near: 0.1,
+            far: 50,
+          }}
+          gl={{ antialias: true, alpha: frameless, powerPreference: "high-performance" }}
+        >
+          {!frameless && <color attach="background" args={["#f4f7fb"]} />}
+
+          {/* Pencahayaan potret 3-titik agar kontur alis, mata, pipi, dan senyum terbaca jelas */}
+          <ambientLight intensity={0.45} />
+          <directionalLight position={[1.6, 2.3, 1.8]} intensity={1.55} color="#fff7ed" />
+          <directionalLight position={[-1.8, 1.7, 1.2]} intensity={0.55} color="#e0f2fe" />
+          <directionalLight position={[-0.8, 2.2, -1.5]} intensity={0.65} color="#ffffff" />
+
+          <Environment resolution={256} frames={1}>
+            <Lightformer
+              form="rect"
+              intensity={1.35}
+              position={[0.8, 2.2, 2]}
+              scale={[3.5, 2, 1]}
+              target={[0, 1.5, 0]}
+            />
+            <Lightformer
+              form="ring"
+              intensity={0.75}
+              position={[-2, 1.8, 1.5]}
+              scale={2}
+              target={[0, 1.5, 0]}
+            />
+          </Environment>
+
+          <Suspense fallback={null}>
+            {modelUrl && (
+              <BrunetteAvatarModel
+                key={modelUrl}
+                modelUrl={modelUrl}
+                audioElement={audioElement}
+                alignment={alignment}
+                emotion={emotion}
+                emotionSegments={emotionSegments}
+                thinking={thinking}
+                onLoaded={handleModelLoaded}
+              />
+            )}
+          </Suspense>
+
+          <OrbitControls
+            target={frameless ? [0, 1.4, 0] : [0, 1.44, 0]}
+            enablePan={false}
+            enableDamping
+            dampingFactor={0.08}
+            minDistance={0.78}
+            maxDistance={2.0}
+            minPolarAngle={Math.PI * 0.36}
+            maxPolarAngle={Math.PI * 0.6}
+            minAzimuthAngle={-Math.PI * 0.25}
+            maxAzimuthAngle={Math.PI * 0.25}
+          />
+        </Canvas>
+      </AvatarCanvasErrorBoundary>
+    </div>
+  );
+
+  if (frameless) {
+    return (
+      <div className={cn("relative h-full w-full overflow-hidden", className)}>{canvasBlock}</div>
+    );
+  }
+
   return (
     <section
       className={cn(
@@ -135,75 +233,7 @@ export function AvatarPanel({
       </div>
 
       {/* Area Canvas 3D Avatar */}
-      <div className="relative min-h-[300px] flex-1 overflow-hidden bg-gradient-to-b from-slate-50 to-slate-100/80">
-        {!isModelReady && (
-          <div className="pointer-events-none absolute inset-0 z-10 flex flex-col items-center justify-center gap-2 bg-slate-50/80 backdrop-blur-[1px]">
-            <Loader2 size={24} className="animate-spin text-navy-900" />
-            <span className="text-xs font-medium text-muted">Memuat avatar pasien 3D...</span>
-          </div>
-        )}
-
-        <AvatarCanvasErrorBoundary fallback={fallbackView}>
-          <Canvas
-            dpr={[1, 2]}
-            camera={{ position: [0, 1.47, 1.32], fov: 32, near: 0.1, far: 50 }}
-            gl={{ antialias: true, powerPreference: "high-performance" }}
-          >
-            <color attach="background" args={["#f4f7fb"]} />
-
-            {/* Pencahayaan potret 3-titik agar kontur alis, mata, pipi, dan senyum terbaca jelas */}
-            <ambientLight intensity={0.45} />
-            <directionalLight position={[1.6, 2.3, 1.8]} intensity={1.55} color="#fff7ed" />
-            <directionalLight position={[-1.8, 1.7, 1.2]} intensity={0.55} color="#e0f2fe" />
-            <directionalLight position={[-0.8, 2.2, -1.5]} intensity={0.65} color="#ffffff" />
-
-            <Environment resolution={256} frames={1}>
-              <Lightformer
-                form="rect"
-                intensity={1.35}
-                position={[0.8, 2.2, 2]}
-                scale={[3.5, 2, 1]}
-                target={[0, 1.5, 0]}
-              />
-              <Lightformer
-                form="ring"
-                intensity={0.75}
-                position={[-2, 1.8, 1.5]}
-                scale={2}
-                target={[0, 1.5, 0]}
-              />
-            </Environment>
-
-            <Suspense fallback={null}>
-              {modelUrl && (
-                <BrunetteAvatarModel
-                  key={modelUrl}
-                  modelUrl={modelUrl}
-                  audioElement={audioElement}
-                  alignment={alignment}
-                  emotion={emotion}
-                  emotionSegments={emotionSegments}
-                  thinking={thinking}
-                  onLoaded={handleModelLoaded}
-                />
-              )}
-            </Suspense>
-
-            <OrbitControls
-              target={[0, 1.44, 0]}
-              enablePan={false}
-              enableDamping
-              dampingFactor={0.08}
-              minDistance={0.78}
-              maxDistance={2.0}
-              minPolarAngle={Math.PI * 0.36}
-              maxPolarAngle={Math.PI * 0.6}
-              minAzimuthAngle={-Math.PI * 0.25}
-              maxAzimuthAngle={Math.PI * 0.25}
-            />
-          </Canvas>
-        </AvatarCanvasErrorBoundary>
-      </div>
+      {canvasBlock}
 
       {/* Bar identitas pasien di bawah */}
       <div className="flex items-center justify-between gap-3 border-t border-line px-4 py-3">

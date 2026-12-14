@@ -45,6 +45,11 @@ export function StepIdentitas({ form, onChange, kodeStatus, versi, beku, author,
     return parsed.length > 0 ? parsed : [""];
   });
 
+  const [instruksiItems, setInstruksiItems] = useState<string[]>(() => {
+    const parsed = parseFokusKiePoints(form.instruksiTugas);
+    return parsed.length > 0 ? parsed : [""];
+  });
+
   // Sinkronkan bila form.fokusKie berubah dari luar (mis. memuat draf baru)
   useEffect(() => {
     const currentSerialized = serializeFokusKiePoints(fokusItems);
@@ -55,6 +60,48 @@ export function StepIdentitas({ form, onChange, kodeStatus, versi, beku, author,
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [form.fokusKie]);
+
+  // Sinkronkan bila form.instruksiTugas berubah dari luar (mis. memuat draf baru)
+  useEffect(() => {
+    const currentSerialized = serializeFokusKiePoints(instruksiItems);
+    const incomingSerialized = serializeFokusKiePoints(parseFokusKiePoints(form.instruksiTugas));
+    if (currentSerialized !== incomingSerialized) {
+      const parsed = parseFokusKiePoints(form.instruksiTugas);
+      setInstruksiItems(parsed.length > 0 ? parsed : [""]);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [form.instruksiTugas]);
+
+  const commitInstruksiItems = (next: string[]) => {
+    const normalized = next.length > 0 ? next : [""];
+    setInstruksiItems(normalized);
+    onChange({ instruksiTugas: serializeFokusKiePoints(normalized).slice(0, INSTRUKSI_TUGAS_MAX) });
+  };
+
+  const handleInstruksiItemChange = (idx: number, rawVal: string) => {
+    if (rawVal.includes("\n")) {
+      const pasted = parseFokusKiePoints(rawVal);
+      if (pasted.length > 1) {
+        const next = [...instruksiItems];
+        next.splice(idx, 1, ...pasted);
+        commitInstruksiItems(next);
+        return;
+      }
+    }
+    const next = instruksiItems.map((item, i) => (i === idx ? rawVal.replace(/\r?\n/g, " ") : item));
+    commitInstruksiItems(next);
+  };
+
+  const addInstruksiItem = () => {
+    setInstruksiItems((prev) => [...prev, ""]);
+  };
+
+  const removeInstruksiItem = (idx: number) => {
+    const next = instruksiItems.filter((_, i) => i !== idx);
+    commitInstruksiItems(next);
+  };
+
+  const instruksiCharCount = form.instruksiTugas.length;
 
   const commitFokusItems = (next: string[]) => {
     const normalized = next.length > 0 ? next : [""];
@@ -221,33 +268,68 @@ export function StepIdentitas({ form, onChange, kodeStatus, versi, beku, author,
         </CollapsibleGuide>
       </div>
 
-      {/* Instruksi Tugas (Tampil ke Mahasiswa Sebelum Simulasi) */}
+      {/* Instruksi Tugas (Per Poin · Tampil ke Mahasiswa Sebelum Simulasi) */}
       <div>
         <div className="mb-2 flex items-baseline justify-between gap-2">
-          <label htmlFor="instruksi-tugas" className="text-sm font-semibold">
-            Instruksi Tugas{" "}
+          <label className="text-sm font-semibold">
+            Instruksi Tugas (Per Poin){" "}
             <span className="text-xs font-normal text-navy-800">(Wajib tampil ke mahasiswa sebelum simulasi)</span>
           </label>
-          <span className="shrink-0 text-xs text-muted">{form.instruksiTugas.length} / {INSTRUKSI_TUGAS_MAX} Karakter</span>
+          <span className="shrink-0 text-xs text-muted">{instruksiCharCount} / {INSTRUKSI_TUGAS_MAX} Karakter</span>
         </div>
-        <textarea
-          id="instruksi-tugas"
-          rows={4}
-          maxLength={INSTRUKSI_TUGAS_MAX}
-          value={form.instruksiTugas}
-          onChange={(e) => onChange({ instruksiTugas: e.target.value })}
-          placeholder="Contoh: Anda bertugas sebagai apoteker di apotek. Seorang pasien laki-laki bernama Pak Budi (58 tahun) datang meminta obat untuk keluhan nyeri lutut. Lakukan penggalian informasi secara sistematis (WWHAM), tentukan rekomendasi terapi atau tindak lanjut yang aman, sampaikan edukasi dengan bahasa yang mudah dipahami pasien, lalu lengkapi formulir dokumentasi konseling setelah sesi berakhir."
-          className={cn(field, "resize-none leading-relaxed")}
-        />
-        <CollapsibleGuide title="Panduan Penulisan Instruksi Tugas (Lembar Brief Mahasiswa)">
+
+        <div className="space-y-2">
+          {instruksiItems.map((poin, idx) => (
+            <div key={idx} className="flex items-start gap-2">
+              <span className="mt-2.5 grid h-6 w-6 shrink-0 place-items-center rounded-full bg-navy-900/10 text-[11px] font-bold text-navy-900">
+                {idx + 1}
+              </span>
+              <input
+                type="text"
+                value={poin}
+                onChange={(e) => handleInstruksiItemChange(idx, e.target.value)}
+                placeholder={
+                  idx === 0
+                    ? "Poin 1 — Misal: Gali informasi pasien secara sistematis (WWHAM, riwayat alergi, dan obat rutin)."
+                    : `Poin ${idx + 1} — Tulis arahan tugas operasional berikutnya...`
+                }
+                className={cn(field, "py-2.5")}
+              />
+              {instruksiItems.length > 1 && (
+                <button
+                  type="button"
+                  onClick={() => removeInstruksiItem(idx)}
+                  aria-label={`Hapus poin Instruksi Tugas ${idx + 1}`}
+                  className="mt-1.5 grid h-8 w-8 shrink-0 place-items-center rounded-lg border border-line bg-white text-muted transition hover:border-red-200 hover:bg-red-50 hover:text-red-600"
+                >
+                  <Trash2 size={14} />
+                </button>
+              )}
+            </div>
+          ))}
+        </div>
+
+        <button
+          type="button"
+          onClick={addInstruksiItem}
+          disabled={instruksiCharCount >= INSTRUKSI_TUGAS_MAX}
+          className="mt-2.5 inline-flex items-center gap-1.5 rounded-lg border border-dashed border-navy-900/30 bg-white px-3.5 py-2 text-xs font-semibold text-navy-900 transition hover:bg-sky-50 disabled:cursor-not-allowed disabled:opacity-50"
+        >
+          <Plus size={14} /> Tambah Poin Instruksi Tugas
+        </button>
+
+        <CollapsibleGuide title="Panduan Penulisan Instruksi Tugas (Lembar Brief Mahasiswa · Per Poin)">
           <p className="text-muted">
-            Tulis seperti lembar instruksi stasiun OSCE yang <b className="text-ink">netral dan operasional</b> agar aman ditampilkan di mode Latihan Mandiri maupun Praktikum Terjadwal tanpa membocorkan kunci jawaban atau interaksi obat tersembunyi. Sertakan peran mahasiswa, konteks singkat pasien, tugas penggalian &amp; edukasi, serta arahan mengisi dokumentasi pasca-sesi.
+            Tulis seperti lembar instruksi stasiun OSCE dalam bentuk <b className="text-ink">poin-poin netral dan operasional</b> agar aman ditampilkan di mode Latihan Mandiri maupun Praktikum Terjadwal tanpa membocorkan kunci jawaban atau interaksi obat tersembunyi.
           </p>
           <div className="mt-2 rounded-lg border border-sky-200/70 bg-white/80 p-2.5 text-muted">
-            <p className="font-semibold text-ink">Contoh pengisian yang tepat:</p>
-            <p className="mt-1 italic">
-              &ldquo;Anda bertugas sebagai apoteker di apotek. Seorang pasien laki-laki bernama Pak Budi (58 tahun) datang meminta obat untuk keluhan nyeri lutut. Lakukan penggalian informasi secara sistematis (WWHAM), tentukan rekomendasi terapi atau tindak lanjut yang aman, sampaikan edukasi dengan bahasa yang mudah dipahami pasien, lalu lengkapi formulir dokumentasi konseling setelah sesi berakhir.&rdquo;
-            </p>
+            <p className="font-semibold text-ink">Contoh pengisian per poin:</p>
+            <ul className="mt-1.5 list-disc space-y-1 pl-4 text-ink/85">
+              <li>Lakukan penggalian informasi pasien secara sistematis (WWHAM, riwayat alergi, dan obat lain yang dikonsumsi).</li>
+              <li>Tentukan rekomendasi terapi atau tindak lanjut yang aman bagi pasien.</li>
+              <li>Sampaikan edukasi penggunaan obat dan tanda bahaya dengan bahasa yang mudah dipahami.</li>
+              <li>Lengkapi formulir dokumentasi konseling setelah sesi berakhir.</li>
+            </ul>
           </div>
           <p className="mt-1.5 text-[11px] text-muted">
             Jika dikosongkan, sistem akan memakai instruksi standar yang netral sesuai jenis skenario.

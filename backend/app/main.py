@@ -46,7 +46,7 @@ _default_origins = [
     "http://127.0.0.1:4173",
 ]
 _env_origins = [
-    o.strip()
+    o.strip().rstrip("/")
     for o in os.getenv("CORS_ORIGINS", "").split(",")
     if o.strip()
 ]
