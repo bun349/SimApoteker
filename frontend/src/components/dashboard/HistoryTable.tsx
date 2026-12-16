@@ -64,23 +64,37 @@ const statusMeta: Record<
   },
 };
 
+const categoryStyle: Record<string, string> = {
+  "RESEP KRONIS": "bg-sky-50 text-navy-900",
+  "RESEP AKUT": "bg-gold-100 text-amber-900",
+  SWAMEDIKASI: "bg-olive-100 text-olive-700",
+};
+
 export function HistoryTable({ rows, total }: { rows: SimulationHistory[]; total: number }) {
   return (
-    <section className="overflow-hidden rounded-2xl border border-line bg-white shadow-sm">
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-6 py-4">
+    <section className="space-y-4">
+      <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h3 className="text-base font-semibold text-ink">Riwayat Simulasi Terakhir</h3>
+          <h2 className="text-lg font-bold text-navy-900">Riwayat Simulasi Terakhir</h2>
           <p className="text-xs text-muted">
-            Menampilkan 3 sesi terakhir yang sudah selesai.
+            Tinjau hasil sesi simulasi konseling terakhir yang sudah selesai.
           </p>
         </div>
-        <Link
-          to="/riwayat"
-          className="inline-flex items-center gap-1 text-xs font-semibold text-navy-900 hover:underline"
-        >
-          Lihat Semua ({total}) <ArrowRight size={13} />
-        </Link>
+
+        <div className="flex items-center gap-3">
+          <span className="text-xs font-medium text-muted">
+            Menampilkan {rows.length} dari {total} sesi
+          </span>
+          <Link
+            to="/riwayat"
+            className="inline-flex items-center gap-1 rounded-lg border border-line bg-white px-3 py-1.5 text-xs font-semibold text-navy-900 transition hover:bg-slate-50"
+          >
+            Lihat Semua <ArrowRight size={13} />
+          </Link>
+        </div>
       </div>
+
+      <div className="overflow-hidden rounded-2xl border border-line bg-white shadow-sm">
 
       {rows.length === 0 ? (
         <div className="px-6 py-10 text-center text-sm text-muted">
@@ -119,7 +133,13 @@ export function HistoryTable({ rows, total }: { rows: SimulationHistory[]; total
                     </td>
 
                     <td className="whitespace-nowrap px-5 py-4 text-center">
-                      <span className="inline-flex w-[112px] items-center justify-center rounded-md bg-sky-50 px-2.5 py-1 text-[11px] font-semibold text-navy-800">
+                      <span
+                        className={cn(
+                          "inline-flex w-[112px] items-center justify-center rounded-md px-2.5 py-1 text-[11px] font-semibold",
+                          categoryStyle[r.category?.toUpperCase() || ""] ||
+                            "bg-slate-100 text-slate-700",
+                        )}
+                      >
                         {formatCategoryLabel(r.category)}
                       </span>
                     </td>
@@ -181,6 +201,7 @@ export function HistoryTable({ rows, total }: { rows: SimulationHistory[]; total
           </table>
         </div>
       )}
+      </div>
     </section>
   );
 }

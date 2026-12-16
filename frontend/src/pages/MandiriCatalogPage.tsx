@@ -128,7 +128,7 @@ export default function MandiriCatalogPage() {
               className={cn(
                 "rounded-lg px-3 py-1.5 transition",
                 activeTab === "praktikum"
-                  ? "bg-white text-navy-900 shadow-sm"
+                  ? "bg-gold-100 text-amber-900 shadow-sm"
                   : "text-muted hover:text-ink",
               )}
             >
@@ -140,7 +140,7 @@ export default function MandiriCatalogPage() {
               className={cn(
                 "rounded-lg px-3 py-1.5 transition",
                 activeTab === "mandiri"
-                  ? "bg-white text-navy-900 shadow-sm"
+                  ? "bg-olive-100 text-olive-700 shadow-sm"
                   : "text-muted hover:text-ink",
               )}
             >

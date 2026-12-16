@@ -97,7 +97,7 @@ export function Topbar({ user }: { user?: TopbarUser }) {
           className="flex items-center gap-2.5"
         >
           <img
-            src="/images/logo.png"
+            src={theme === "dark" ? "/images/logo4.png" : "/images/logo3.png"}
             alt="Logo VIKIE"
             className="h-8 w-8 shrink-0 object-contain"
           />

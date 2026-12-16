@@ -121,15 +121,15 @@ export default function AdminDashboardPage() {
       <section data-tour="admin-kpi" className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <Link
           to="/admin/pengguna?tab=mahasiswa"
-          className="group rounded-2xl border border-line bg-white p-5 transition hover:border-navy-900/30"
+          className="group rounded-2xl border border-line border-t-[3px] border-t-[#1D5EA8] bg-white p-5 shadow-sm transition hover:border-navy-900/30"
         >
           <div className="flex items-center justify-between">
             <p className="text-xs font-semibold text-muted">Mahasiswa Aktif</p>
-            <span className="grid h-9 w-9 place-items-center rounded-xl bg-navy-900/5 text-navy-900">
-              <GraduationCap size={17} />
+            <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-[#EEF5FF] text-[#1D5EA8]">
+              <GraduationCap size={22} />
             </span>
           </div>
-          <p className="mt-3 text-3xl font-bold tabular-nums text-navy-900">
+          <p className="mt-3 text-3xl font-bold tabular-nums text-[#1D5EA8]">
             {qOverview.isLoading ? "—" : (kpi?.total_mahasiswa_aktif ?? 0)}
           </p>
           <p className="mt-1.5 text-xs text-muted tabular-nums">
@@ -139,15 +139,15 @@ export default function AdminDashboardPage() {
 
         <Link
           to="/admin/pengguna?tab=dosen"
-          className="group rounded-2xl border border-line bg-white p-5 transition hover:border-navy-900/30"
+          className="group rounded-2xl border border-line border-t-[3px] border-t-[#047857] bg-white p-5 shadow-sm transition hover:border-navy-900/30"
         >
           <div className="flex items-center justify-between">
             <p className="text-xs font-semibold text-muted">Dosen Aktif</p>
-            <span className="grid h-9 w-9 place-items-center rounded-xl bg-olive-100 text-olive-700">
-              <UserCheck size={17} />
+            <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-[#ECFDF5] text-[#047857]">
+              <UserCheck size={22} />
             </span>
           </div>
-          <p className="mt-3 text-3xl font-bold tabular-nums text-navy-900">
+          <p className="mt-3 text-3xl font-bold tabular-nums text-[#047857]">
             {qOverview.isLoading ? "—" : (kpi?.total_dosen_aktif ?? 0)}
           </p>
           <p className="mt-1.5 text-xs text-muted tabular-nums">
@@ -157,15 +157,15 @@ export default function AdminDashboardPage() {
 
         <Link
           to="/admin/kelas"
-          className="group rounded-2xl border border-line bg-white p-5 transition hover:border-navy-900/30"
+          className="group rounded-2xl border border-line border-t-[3px] border-t-[#3730A3] bg-white p-5 shadow-sm transition hover:border-navy-900/30"
         >
           <div className="flex items-center justify-between">
             <p className="text-xs font-semibold text-muted">Kelas Aktif</p>
-            <span className="grid h-9 w-9 place-items-center rounded-xl bg-sky-50 text-navy-900">
-              <Building2 size={17} />
+            <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-[#EEF2FF] text-[#3730A3]">
+              <Building2 size={22} />
             </span>
           </div>
-          <p className="mt-3 text-3xl font-bold tabular-nums text-navy-900">
+          <p className="mt-3 text-3xl font-bold tabular-nums text-[#3730A3]">
             {qOverview.isLoading ? "—" : (kpi?.kelas_aktif ?? 0)}
           </p>
           <p className="mt-1.5 text-xs text-muted">
@@ -175,23 +175,18 @@ export default function AdminDashboardPage() {
 
         <Link
           to="/admin/pengguna?pw=default"
-          className={cn(
-            "group rounded-2xl border p-5 transition",
-            (kpi?.belum_ganti_password ?? 0) > 0
-              ? "border-gold-400/60 bg-gold-100/65 hover:bg-gold-100"
-              : "border-line bg-white hover:border-navy-900/30",
-          )}
+          className="group rounded-2xl border border-line border-t-[3px] border-t-[#B45309] bg-white p-5 shadow-sm transition hover:border-amber-300"
         >
           <div className="flex items-center justify-between">
-            <p className="text-xs font-semibold text-amber-900">Belum Ganti Sandi Default</p>
-            <span className="grid h-9 w-9 place-items-center rounded-xl bg-gold-400/30 text-amber-900">
-              <KeyRound size={17} />
+            <p className="text-xs font-semibold text-muted">Belum Ganti Sandi Default</p>
+            <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-[#FEF3C7] text-[#B45309]">
+              <KeyRound size={22} />
             </span>
           </div>
-          <p className="mt-3 text-3xl font-bold tabular-nums text-amber-950">
+          <p className="mt-3 text-3xl font-bold tabular-nums text-[#B45309]">
             {qOverview.isLoading ? "—" : (kpi?.belum_ganti_password ?? 0)}
           </p>
-          <p className="mt-1.5 text-xs text-amber-900/80">
+          <p className="mt-1.5 text-xs text-muted">
             Masih menggunakan sandi awal <code>DDMMYYYY</code>
           </p>
         </Link>

@@ -133,6 +133,8 @@ export function InteractiveTour() {
   const { pathname } = useLocation();
   const profile = useAuthStore((s) => s.profile);
   const tourRequestId = useUiStore((s) => s.tourRequestId);
+  const theme = useUiStore((s) => s.theme);
+  const isDark = theme === "dark";
   const lastHandledTourReqRef = useRef(tourRequestId);
   const role = profile?.peran;
   const userScope = profile?.id || "anon";
@@ -313,7 +315,6 @@ export function InteractiveTour() {
   }, [isOpen, closeTour, handleNext, handlePrev]);
 
   const isSessionRoute = /^\/simulasi\/[^/]+\/sesi$/.test(pathname);
-  const hasDesktopSidebar = !isSessionRoute && pathname !== "/login" && pathname !== "/ganti-password";
 
   const popoverPos = isOpen
     ? computePopoverPosition(targetRect, popoverSize.height, popoverSize.width)
@@ -334,8 +335,8 @@ export function InteractiveTour() {
 
   return createPortal(
     <>
-      {/* Tombol mengambang hanya tampil pada halaman tanpa sidebar selain Ruang Simulasi (Ruang Simulasi punya tombol Panduan Fitur di pojok kanan) */}
-      {!isOpen && !hasDesktopSidebar && !isSessionRoute && (
+      {/* Tombol mengambang Panduan Fitur (kecuali Ruang Simulasi yang punya tombol sendiri di pojok kanan) */}
+      {!isOpen && !isSessionRoute && (
         <button
           data-tour-fab="true"
           type="button"
@@ -343,10 +344,16 @@ export function InteractiveTour() {
           aria-label="Buka panduan fitur halaman ini"
           title="Buka panduan interaktif halaman ini"
           className={cn(
-            "fixed bottom-5 left-5 z-[900] inline-flex items-center gap-2 rounded-full border border-white/15 bg-[#0B172A]/95 px-3.5 py-2 text-xs font-semibold text-white shadow-xl backdrop-blur-md transition-all duration-200 hover:-translate-y-0.5 hover:border-gold-400/50 hover:bg-[#0F203A] active:translate-y-0 print:hidden",
+            "fixed bottom-5 right-5 z-[900] inline-flex items-center gap-2 rounded-full border px-3.5 py-2 text-xs font-semibold shadow-xl backdrop-blur-md transition-all duration-200 hover:-translate-y-0.5 active:translate-y-0 print:hidden",
+            isDark
+              ? "border-white/15 bg-[#0B172A]/95 text-white hover:border-gold-400/50 hover:bg-[#0F203A]"
+              : "border-slate-200 bg-white/95 text-navy-900 hover:border-navy-900/30 hover:bg-slate-50",
           )}
         >
-          <HelpCircle size={15} className="shrink-0 text-gold-400" />
+          <HelpCircle
+            size={15}
+            className={cn("shrink-0", isDark ? "text-gold-400" : "text-navy-900")}
+          />
           <span>Panduan Fitur</span>
         </button>
       )}
@@ -414,15 +421,32 @@ export function InteractiveTour() {
               left: popoverPos.left,
               width: `min(${POPOVER_WIDTH}px, calc(100vw - ${VIEWPORT_MARGIN * 2}px))`,
             }}
-            className="fixed z-[1001] rounded-2xl border border-white/15 bg-[#0B172A] p-5 text-white shadow-[0_24px_60px_rgba(0,0,0,0.55)] transition-all duration-300 ease-out"
+            className={cn(
+              "fixed z-[1001] rounded-2xl border p-5 transition-all duration-300 ease-out",
+              isDark
+                ? "border-white/15 bg-[#0B172A] text-white shadow-[0_24px_60px_rgba(0,0,0,0.55)]"
+                : "border-slate-200/90 bg-white text-navy-900 shadow-[0_24px_60px_rgba(15,23,42,0.22)]",
+            )}
           >
             {/* Header: Badge + Counter + Tombol Exit */}
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
-                <span className="rounded-full border border-gold-400/30 bg-gold-400/15 px-2.5 py-0.5 text-[11px] font-bold text-gold-400">
+                <span
+                  className={cn(
+                    "rounded-full border px-2.5 py-0.5 text-[11px] font-bold",
+                    isDark
+                      ? "border-gold-400/30 bg-gold-400/15 text-gold-400"
+                      : "border-navy-900/15 bg-navy-900/5 text-navy-900",
+                  )}
+                >
                   {config.badge}
                 </span>
-                <span className="text-xs font-medium tabular-nums text-slate-400">
+                <span
+                  className={cn(
+                    "text-xs font-medium tabular-nums",
+                    isDark ? "text-slate-400" : "text-slate-500",
+                  )}
+                >
                   {stepIndex + 1} / {activeSteps.length}
                 </span>
               </div>
@@ -432,17 +456,32 @@ export function InteractiveTour() {
                 onClick={closeTour}
                 aria-label="Keluar dari panduan"
                 title="Keluar dari panduan (Esc)"
-                className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-slate-400 transition hover:bg-white/10 hover:text-white"
+                className={cn(
+                  "inline-flex h-7 w-7 items-center justify-center rounded-lg transition",
+                  isDark
+                    ? "text-slate-400 hover:bg-white/10 hover:text-white"
+                    : "text-slate-400 hover:bg-slate-100 hover:text-navy-900",
+                )}
               >
                 <X size={16} />
               </button>
             </div>
 
             {/* Konten langkah */}
-            <h3 className="mt-3 text-[15px] font-bold leading-snug text-white">
+            <h3
+              className={cn(
+                "mt-3 text-[15px] font-bold leading-snug",
+                isDark ? "text-white" : "text-navy-900",
+              )}
+            >
               {currentStep.title}
             </h3>
-            <p className="mt-1.5 text-xs leading-relaxed text-slate-300">
+            <p
+              className={cn(
+                "mt-1.5 text-xs leading-relaxed",
+                isDark ? "text-slate-300" : "text-slate-600",
+              )}
+            >
               {currentStep.description}
             </p>
 
@@ -458,8 +497,12 @@ export function InteractiveTour() {
                     className={cn(
                       "h-1.5 rounded-full transition-all",
                       idx === stepIndex
-                        ? "w-5 bg-gold-400"
-                        : "w-1.5 bg-slate-600 hover:bg-slate-400",
+                        ? isDark
+                          ? "w-5 bg-gold-400"
+                          : "w-5 bg-navy-900"
+                        : isDark
+                          ? "w-1.5 bg-slate-600 hover:bg-slate-400"
+                          : "w-1.5 bg-slate-300 hover:bg-slate-400",
                     )}
                   />
                 ))}
@@ -468,19 +511,34 @@ export function InteractiveTour() {
               <button
                 type="button"
                 onClick={closeTour}
-                className="shrink-0 text-xs font-medium text-slate-400 transition hover:text-white"
+                className={cn(
+                  "shrink-0 text-xs font-medium transition",
+                  isDark
+                    ? "text-slate-400 hover:text-white"
+                    : "text-slate-500 hover:text-navy-900",
+                )}
               >
                 Lewati
               </button>
             </div>
 
             {/* Tombol navigasi Sebelumnya & Lanjut / Selesai */}
-            <div className="mt-4 flex items-center justify-between gap-2 border-t border-white/10 pt-3.5">
+            <div
+              className={cn(
+                "mt-4 flex items-center justify-between gap-2 border-t pt-3.5",
+                isDark ? "border-white/10" : "border-slate-200",
+              )}
+            >
               {stepIndex > 0 ? (
                 <button
                   type="button"
                   onClick={handlePrev}
-                  className="inline-flex items-center gap-1 rounded-xl border border-white/15 bg-white/5 px-3 py-2 text-xs font-semibold text-slate-200 transition hover:bg-white/10 hover:text-white"
+                  className={cn(
+                    "inline-flex items-center gap-1 rounded-xl border px-3 py-2 text-xs font-semibold transition",
+                    isDark
+                      ? "border-white/15 bg-white/5 text-slate-200 hover:bg-white/10 hover:text-white"
+                      : "border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 hover:text-navy-900",
+                  )}
                 >
                   <ChevronLeft size={14} /> Sebelumnya
                 </button>
@@ -491,7 +549,12 @@ export function InteractiveTour() {
               <button
                 type="button"
                 onClick={handleNext}
-                className="inline-flex items-center gap-1 rounded-xl bg-gold-400 px-4 py-2 text-xs font-bold text-navy-900 shadow-sm transition hover:brightness-95"
+                className={cn(
+                  "inline-flex items-center gap-1 rounded-xl px-4 py-2 text-xs font-bold shadow-sm transition",
+                  isDark
+                    ? "bg-gold-400 text-navy-900 hover:brightness-95"
+                    : "bg-navy-900 text-white hover:bg-navy-800",
+                )}
               >
                 {isLastStep ? (
                   <>

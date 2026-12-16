@@ -19,7 +19,6 @@ import {
 import { cn } from "@/lib/utils";
 import { useUiStore } from "@/store/uiStore";
 import { useAuthStore } from "@/store/authStore";
-import { useOnline } from "@/hooks/useOnline";
 import { fetchDosenReviewQueueApi } from "@/api/antrean";
 import type { Role } from "@/types/auth";
 
@@ -143,10 +142,9 @@ function Item({
 }
 
 export function Sidebar() {
-  const { collapsed, mobileOpen, setMobileOpen, requestTourStart } = useUiStore();
+  const { collapsed, mobileOpen, setMobileOpen } = useUiStore();
   const { pathname } = useLocation();
   const profile = useAuthStore((s) => s.profile);
-  const online = useOnline();
 
   const role = profile?.peran || "mahasiswa";
   const navGroups = navByRole[role];
@@ -208,50 +206,41 @@ export function Sidebar() {
                     badgeCount={item.to === "/dosen/antrean" ? pendingReviewCount : undefined}
                   />
                 ))}
-                {index === navGroups.length - 1 && (
-                  <button
-                    type="button"
-                    data-tour-fab="true"
-                    onClick={requestTourStart}
-                    title={collapsed ? "Panduan Fitur" : undefined}
-                    aria-label="Buka panduan fitur halaman ini"
-                    className={cn(
-                      "group flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium text-muted transition-all duration-200 hover:translate-x-0.5 hover:bg-slate-100 hover:text-ink",
-                      collapsed && "lg:justify-center lg:px-0",
-                    )}
-                  >
-                    <HelpCircle
-                      size={17}
-                      className="shrink-0 text-muted transition-transform duration-200 group-hover:scale-110 group-hover:text-navy-900"
-                    />
-                    <span className={cn("flex-1 truncate text-left", collapsed && "lg:hidden")}>
-                      Panduan Fitur
-                    </span>
-                  </button>
-                )}
               </nav>
             </div>
           ))}
         </div>
 
-        <div className="border-t border-line px-4 py-3.5 text-xs text-muted">
-          <div
-            className={cn("flex items-center gap-2", collapsed && "lg:justify-center")}
-            title={collapsed ? (online ? "Terhubung" : "Koneksi Terputus") : undefined}
+        <div className="border-t border-line px-3 py-3">
+          <NavLink
+            to="/bantuan"
+            title={collapsed ? "Pusat Bantuan" : undefined}
+            aria-label="Buka Pusat Bantuan dan FAQ"
+            className={({ isActive }) =>
+              cn(
+                "group flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-all duration-200",
+                collapsed && "lg:justify-center lg:px-0",
+                isActive
+                  ? "bg-navy-900 text-white shadow-sm"
+                  : "text-muted hover:translate-x-0.5 hover:bg-slate-100 hover:text-ink",
+              )
+            }
           >
-            <span
-              className={cn(
-                "h-2 w-2 shrink-0 rounded-full",
-                online ? "animate-pulse bg-olive-600" : "bg-red-500",
-              )}
-            />
-            <span className={cn("font-medium text-ink", collapsed && "lg:hidden")}>
-              {online ? "Koneksi Aktif" : "Koneksi Terputus"}
-            </span>
-          </div>
-          <p className={cn("mt-0.5 text-[11px] text-muted", collapsed && "lg:hidden")}>
-            VIKIE • Farmasi Unpad
-          </p>
+            {({ isActive }) => (
+              <>
+                <HelpCircle
+                  size={17}
+                  className={cn(
+                    "shrink-0 transition-transform duration-200 group-hover:scale-110",
+                    isActive ? "text-gold-400" : "text-muted group-hover:text-navy-900",
+                  )}
+                />
+                <span className={cn("flex-1 truncate", collapsed && "lg:hidden")}>
+                  Bantuan
+                </span>
+              </>
+            )}
+          </NavLink>
         </div>
       </aside>
     </>

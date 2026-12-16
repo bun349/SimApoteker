@@ -172,18 +172,18 @@ export default function DashboardPage() {
 
         {/* 3 Kartu Ringkasan Riwayat Simulasi (dipindah ke Dashboard) */}
         <div data-tour="mhs-dashboard-stats" className="grid gap-4 sm:grid-cols-3">
-          <div className="flex flex-col justify-between rounded-2xl border border-line bg-white p-5 shadow-sm">
+          <div className="flex flex-col justify-between rounded-2xl border border-line border-t-[3px] border-t-[#1D5EA8] bg-white p-5 shadow-sm">
             <div>
               <div className="flex items-start justify-between gap-2">
                 <p className="text-[10px] font-bold uppercase tracking-wider text-muted">
                   Total Sesi Dijalankan
                 </p>
-                <span className="grid h-8 w-8 shrink-0 place-items-center rounded-xl bg-sky-50 text-navy-800">
-                  <ClipboardList size={16} />
+                <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-[#EEF5FF] text-[#1D5EA8]">
+                  <ClipboardList size={22} />
                 </span>
               </div>
               <div className="mt-2 flex items-baseline gap-1.5">
-                <span className="font-serif text-3xl font-bold tabular-nums text-navy-900">
+                <span className="font-serif text-3xl font-bold tabular-nums text-[#1D5EA8]">
                   {historySummary.total_sessions}
                 </span>
                 <span className="text-xs text-muted">Sesi Selesai</span>
@@ -195,18 +195,18 @@ export default function DashboardPage() {
             </p>
           </div>
 
-          <div className="flex flex-col justify-between rounded-2xl border border-line bg-white p-5 shadow-sm">
+          <div className="flex flex-col justify-between rounded-2xl border border-line border-t-[3px] border-t-[#B45309] bg-white p-5 shadow-sm">
             <div>
               <div className="flex items-start justify-between gap-2">
                 <p className="text-[10px] font-bold uppercase tracking-wider text-muted">
                   Rata-rata Nilai Resmi
                 </p>
-                <span className="grid h-8 w-8 shrink-0 place-items-center rounded-xl bg-gold-100 text-amber-800">
-                  <Award size={16} />
+                <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-[#FEF3C7] text-[#B45309]">
+                  <Award size={22} />
                 </span>
               </div>
               <div className="mt-2 flex items-baseline gap-1.5">
-                <span className="font-serif text-3xl font-bold tabular-nums text-navy-900">
+                <span className="font-serif text-3xl font-bold tabular-nums text-[#B45309]">
                   {historySummary.avg_official_score !== null
                     ? historySummary.avg_official_score.toFixed(1)
                     : "—"}
@@ -221,18 +221,18 @@ export default function DashboardPage() {
             </p>
           </div>
 
-          <div className="flex flex-col justify-between rounded-2xl border border-line bg-white p-5 shadow-sm">
+          <div className="flex flex-col justify-between rounded-2xl border border-line border-t-[3px] border-t-[#047857] bg-white p-5 shadow-sm">
             <div>
               <div className="flex items-start justify-between gap-2">
                 <p className="text-[10px] font-bold uppercase tracking-wider text-muted">
                   Status Validasi Dosen
                 </p>
-                <span className="grid h-8 w-8 shrink-0 place-items-center rounded-xl bg-sky-50 text-navy-800">
-                  <ShieldCheck size={16} />
+                <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-[#ECFDF5] text-[#047857]">
+                  <ShieldCheck size={22} />
                 </span>
               </div>
               <div className="mt-2 flex flex-wrap items-baseline gap-2">
-                <span className="font-serif text-3xl font-bold tabular-nums text-navy-900">
+                <span className="font-serif text-3xl font-bold tabular-nums text-[#047857]">
                   {validationStats.validated}
                 </span>
                 <span className="text-xs text-muted">Tervalidasi</span>

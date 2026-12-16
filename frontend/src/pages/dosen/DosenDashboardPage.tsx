@@ -4,21 +4,20 @@ import { useQuery } from "@tanstack/react-query";
 import {
   AlertTriangle,
   ArrowRight,
-  BookOpen,
+  Award,
   CalendarClock,
   CheckCircle2,
+  ClipboardCheck,
   Download,
   Flag,
   FolderOpen,
   Loader2,
   Plus,
   Search,
-  X,
 } from "lucide-react";
 import { useAuthStore } from "@/store/authStore";
 import {
   fetchDosenDashboardData,
-  fetchKamusIstilahUmum,
   type DashboardSessionStatus,
 } from "@/api/dosenDashboard";
 import { cn } from "@/lib/utils";
@@ -83,10 +82,6 @@ export default function DosenDashboardPage() {
   const [statusFilter, setStatusFilter] = useState<"semua" | DashboardSessionStatus>("semua");
   const [kelasFilter, setKelasFilter] = useState("semua");
 
-  // Modal Kamus Istilah Medis
-  const [kamusOpen, setKamusOpen] = useState(false);
-  const [kamusQuery, setKamusQuery] = useState("");
-
   const qDashboard = useQuery({
     queryKey: ["dosen", "dashboard", dosenId, profile?.auth_user_id ?? ""],
     queryFn: () =>
@@ -95,13 +90,6 @@ export default function DosenDashboardPage() {
         authUserId: profile?.auth_user_id,
       }),
     enabled: !!dosenId,
-  });
-
-  const qKamus = useQuery({
-    queryKey: ["dosen", "kamus-istilah"],
-    queryFn: fetchKamusIstilahUmum,
-    enabled: kamusOpen,
-    staleTime: 5 * 60_000,
   });
 
   const data = qDashboard.data;
@@ -151,18 +139,6 @@ export default function DosenDashboardPage() {
       })
       .slice(0, 8);
   }, [data?.recentSessions, search, statusFilter, kelasFilter]);
-
-  const filteredKamus = useMemo(() => {
-    const rows = qKamus.data ?? [];
-    const q = kamusQuery.trim().toLowerCase();
-    if (!q) return rows;
-    return rows.filter(
-      (k) =>
-        k.istilah.toLowerCase().includes(q) ||
-        k.kelompok.toLowerCase().includes(q) ||
-        k.padanan_awam.some((p) => p.toLowerCase().includes(q)),
-    );
-  }, [qKamus.data, kamusQuery]);
 
   const handleDownloadRecapCsv = () => {
     if (!recap || recap.students.length === 0) return;
@@ -282,13 +258,20 @@ export default function DosenDashboardPage() {
          ================================================================ */}
       <section data-tour="dosen-kpi" className="grid gap-4 md:grid-cols-3">
         {/* KPI 1: Rerata Nilai Gabungan */}
-        <div className="rounded-2xl border border-line bg-white p-5">
-          <p className="text-xs font-medium text-muted">Rerata Nilai Gabungan</p>
-          <div className="mt-2 flex items-baseline gap-1.5">
-            <span className="text-3xl font-bold tabular-nums text-navy-900">
-              {summary.rata_rata_nilai !== null ? summary.rata_rata_nilai.toFixed(1) : "—"}
-            </span>
-            <span className="text-xs text-muted">/ 100</span>
+        <div className="flex flex-col justify-between rounded-2xl border border-line border-t-[3px] border-t-[#1D5EA8] bg-white p-5 shadow-sm">
+          <div>
+            <div className="flex items-start justify-between gap-2">
+              <p className="text-xs font-medium text-muted">Rerata Nilai Gabungan</p>
+              <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-[#EEF5FF] text-[#1D5EA8]">
+                <Award size={22} />
+              </span>
+            </div>
+            <div className="mt-2 flex items-baseline gap-1.5">
+              <span className="text-3xl font-bold tabular-nums text-[#1D5EA8]">
+                {summary.rata_rata_nilai !== null ? summary.rata_rata_nilai.toFixed(1) : "—"}
+              </span>
+              <span className="text-xs text-muted">/ 100</span>
+            </div>
           </div>
           <p className="mt-2.5 text-xs text-muted tabular-nums">
             {summary.nilai_terendah !== null && summary.nilai_tertinggi !== null
@@ -300,76 +283,54 @@ export default function DosenDashboardPage() {
         {/* KPI 2: Jumlah Antrean Perlu Ditinjau */}
         <Link
           to="/dosen/antrean"
-          className={cn(
-            "group flex flex-col justify-between rounded-2xl border p-5 transition",
-            pendingReviewCount > 0
-              ? "border-gold-400/60 bg-gold-100/75 hover:bg-gold-100"
-              : "border-line bg-white hover:border-slate-300",
-          )}
+          className="group flex flex-col justify-between rounded-2xl border border-line border-t-[3px] border-t-[#B45309] bg-white p-5 shadow-sm transition hover:border-amber-300"
         >
           <div>
-            <div className="flex items-center justify-between gap-2">
-              <p
-                className={cn(
-                  "text-xs font-medium",
-                  pendingReviewCount > 0 ? "text-amber-900" : "text-muted",
-                )}
-              >
-                Antrean Perlu Ditinjau
-              </p>
-              <ArrowRight
-                size={14}
-                className={cn(
-                  "transition group-hover:translate-x-0.5",
-                  pendingReviewCount > 0 ? "text-amber-900" : "text-muted",
-                )}
-              />
+            <div className="flex items-start justify-between gap-2">
+              <p className="text-xs font-medium text-muted">Antrean Perlu Ditinjau</p>
+              <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-[#FEF3C7] text-[#B45309]">
+                <ClipboardCheck size={22} />
+              </span>
             </div>
             <div className="mt-2 flex items-baseline gap-1.5">
-              <span
-                className={cn(
-                  "text-3xl font-bold tabular-nums",
-                  pendingReviewCount > 0 ? "text-amber-950" : "text-navy-900",
-                )}
-              >
+              <span className="text-3xl font-bold tabular-nums text-[#B45309]">
                 {pendingReviewCount}
               </span>
-              <span
-                className={cn(
-                  "text-xs",
-                  pendingReviewCount > 0 ? "text-amber-900/80" : "text-muted",
-                )}
-              >
-                sesi
-              </span>
+              <span className="text-xs text-muted">sesi</span>
             </div>
           </div>
-          <p
-            className={cn(
-              "mt-2.5 text-xs",
-              pendingReviewCount > 0 ? "text-amber-900/85" : "text-muted",
-            )}
-          >
-            {pendingReviewCount > 0
-              ? "Buka daftar tinjauan"
-              : "Semua sesi sudah ditinjau"}
+          <p className="mt-2.5 inline-flex items-center gap-1 text-xs text-muted">
+            <span>
+              {pendingReviewCount > 0 ? "Buka daftar tinjauan" : "Semua sesi sudah ditinjau"}
+            </span>
+            <ArrowRight
+              size={13}
+              className="text-[#B45309] transition group-hover:translate-x-0.5"
+            />
           </p>
         </Link>
 
         {/* KPI 3: Tingkat Penyelesaian Sesi Mahasiswa */}
-        <div className="rounded-2xl border border-line bg-white p-5">
-          <p className="text-xs font-medium text-muted">Tingkat Penyelesaian Mahasiswa</p>
-          <div className="mt-2 flex items-baseline gap-2">
-            <span className="text-3xl font-bold tabular-nums text-navy-900">
-              {summary.total_tuntas}/{summary.total_mahasiswa}
-            </span>
-            <span className="text-xs font-semibold tabular-nums text-olive-700">
-              {summary.tingkat_penyelesaian_persen.toFixed(0)}%
-            </span>
+        <div className="flex flex-col justify-between rounded-2xl border border-line border-t-[3px] border-t-[#047857] bg-white p-5 shadow-sm">
+          <div>
+            <div className="flex items-start justify-between gap-2">
+              <p className="text-xs font-medium text-muted">Tingkat Penyelesaian Mahasiswa</p>
+              <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-[#ECFDF5] text-[#047857]">
+                <CheckCircle2 size={22} />
+              </span>
+            </div>
+            <div className="mt-2 flex items-baseline gap-2">
+              <span className="text-3xl font-bold tabular-nums text-[#047857]">
+                {summary.total_tuntas}/{summary.total_mahasiswa}
+              </span>
+              <span className="text-xs font-semibold tabular-nums text-[#047857]">
+                {summary.tingkat_penyelesaian_persen.toFixed(0)}%
+              </span>
+            </div>
           </div>
           <div className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
             <div
-              className="h-full rounded-full bg-olive-600 transition-all"
+              className="h-full rounded-full bg-[#047857] transition-all"
               style={{ width: `${Math.min(100, summary.tingkat_penyelesaian_persen)}%` }}
             />
           </div>
@@ -615,23 +576,11 @@ export default function DosenDashboardPage() {
             <p className="mt-0.5 text-xs text-muted">
               {data
                 ? `${data.scenarioCounts.diterbitkan} skenario rilis · ${data.scenarioCounts.draf} draf`
-                : "Akses cepat daftar skenario dan kamus istilah medis."}
+                : "Akses cepat daftar skenario praktikum."}
             </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setKamusOpen(true)}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-line bg-white px-3.5 py-2 text-xs font-semibold text-navy-900 transition hover:bg-slate-50"
-            >
-              <BookOpen size={13} /> Kamus Istilah Medis
-              {data && data.kamusCount > 0 && (
-                <span className="rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-muted tabular-nums">
-                  {data.kamusCount}
-                </span>
-              )}
-            </button>
             <Link
               to="/dosen/kasus"
               className="inline-flex items-center gap-1.5 rounded-xl border border-line bg-cream px-3.5 py-2 text-xs font-semibold text-navy-900 transition hover:bg-slate-100"
@@ -703,97 +652,6 @@ export default function DosenDashboardPage() {
           </div>
         )}
       </section>
-
-      {/* Modal Ringan Kamus Istilah Medis */}
-      {kamusOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4 backdrop-blur-[1px]"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setKamusOpen(false);
-          }}
-        >
-          <div className="flex max-h-[82vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-line bg-white shadow-xl">
-            <div className="flex items-center justify-between gap-3 border-b border-line px-5 py-4">
-              <div>
-                <h2 className="text-base font-bold text-navy-900">Kamus Istilah Medis &amp; Padanan Awam</h2>
-                <p className="mt-0.5 text-xs text-muted">
-                  Acuan deteksi jargon medis pada evaluasi PaCT Tool E.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setKamusOpen(false)}
-                className="rounded-lg border border-line p-1.5 text-muted hover:bg-slate-50 hover:text-ink"
-                aria-label="Tutup kamus"
-              >
-                <X size={16} />
-              </button>
-            </div>
-
-            <div className="border-b border-line bg-cream/60 px-5 py-3">
-              <div className="relative">
-                <Search
-                  size={14}
-                  className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted"
-                />
-                <input
-                  type="text"
-                  value={kamusQuery}
-                  onChange={(e) => setKamusQuery(e.target.value)}
-                  placeholder="Cari istilah medis, kelompok, atau padanan awam..."
-                  className="w-full rounded-xl border border-line bg-white py-2 pl-9 pr-3 text-xs text-ink outline-none focus:border-navy-900"
-                />
-              </div>
-            </div>
-
-            <div className="flex-1 overflow-y-auto px-5 py-4">
-              {qKamus.isLoading ? (
-                <div className="flex items-center justify-center py-10 text-xs text-muted">
-                  <Loader2 size={18} className="mr-2 animate-spin text-navy-900" />
-                  Memuat kamus istilah...
-                </div>
-              ) : filteredKamus.length === 0 ? (
-                <p className="py-10 text-center text-xs text-muted">
-                  Tidak ada istilah medis yang sesuai pencarian.
-                </p>
-              ) : (
-                <div className="divide-y divide-line">
-                  {filteredKamus.map((k) => (
-                    <div
-                      key={k.id}
-                      className="flex flex-col gap-1 py-3 first:pt-0 last:pb-0 sm:flex-row sm:items-start sm:justify-between sm:gap-4"
-                    >
-                      <div>
-                        <div className="flex items-center gap-2">
-                          <span className="text-xs font-bold text-navy-900">{k.istilah}</span>
-                          <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium text-muted">
-                            {k.kelompok}
-                          </span>
-                        </div>
-                        {k.variasi_ejaan.length > 0 && (
-                          <p className="mt-0.5 text-[11px] text-muted">
-                            Variasi: {k.variasi_ejaan.join(", ")}
-                          </p>
-                        )}
-                      </div>
-                      <div className="flex flex-wrap gap-1 sm:justify-end">
-                        {k.padanan_awam.map((pad, idx) => (
-                          <span
-                            key={idx}
-                            className="rounded-md bg-olive-100/80 px-2 py-0.5 text-[11px] font-medium text-olive-700"
-                          >
-                            {pad}
-                          </span>
-                        ))}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 }

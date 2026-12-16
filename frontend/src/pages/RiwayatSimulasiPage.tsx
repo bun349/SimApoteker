@@ -37,6 +37,12 @@ const JENIS_LABEL: Record<string, string> = {
   resep_kronis: "Resep Kronis",
 };
 
+const JENIS_BADGE_STYLE: Record<string, string> = {
+  swamedikasi: "bg-olive-100 text-olive-700",
+  resep_akut: "bg-gold-100 text-amber-900",
+  resep_kronis: "bg-sky-50 text-navy-900",
+};
+
 function formatWibDateParts(iso?: string | null): { date: string; time: string } {
   if (!iso) return { date: "—", time: "" };
   const d = new Date(iso);
@@ -307,17 +313,17 @@ export default function RiwayatSimulasiPage() {
 
       {/* 4 Kartu Ringkasan Dimensi (dipindah dari Dashboard) */}
       <div data-tour="riwayat-summary" className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-        <div className="flex flex-col justify-between rounded-2xl border border-line bg-white p-5 shadow-sm">
+        <div className="flex flex-col justify-between rounded-2xl border border-line border-t-[3px] border-t-[#1D5EA8] bg-white p-5 shadow-sm">
           <div className="flex items-start justify-between gap-2">
             <p className="text-[10px] font-bold uppercase tracking-wider text-muted">
               Total Sesi
             </p>
-            <span className="grid h-8 w-8 shrink-0 place-items-center rounded-xl bg-sky-50 text-navy-800">
-              <ClipboardList size={16} />
+            <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-[#EEF5FF] text-[#1D5EA8]">
+              <ClipboardList size={22} />
             </span>
           </div>
           <div className="mt-2 flex items-baseline gap-1.5">
-            <span className="font-serif text-3xl font-bold tabular-nums text-navy-900">
+            <span className="font-serif text-3xl font-bold tabular-nums text-[#1D5EA8]">
               {summary.total_sessions}
             </span>
             <span className="text-xs text-muted">selesai</span>
@@ -325,70 +331,70 @@ export default function RiwayatSimulasiPage() {
           <p className="mt-2.5 text-xs text-muted">Simulasi tuntas</p>
         </div>
 
-        <div className="flex flex-col justify-between rounded-2xl border border-line bg-white p-5 shadow-sm">
+        <div className="flex flex-col justify-between rounded-2xl border border-line border-t-[3px] border-t-[#047857] bg-white p-5 shadow-sm">
           <div className="flex items-start justify-between gap-2">
             <p className="text-[10px] font-bold uppercase tracking-wider text-muted">
               Komunikasi
             </p>
-            <span className="grid h-8 w-8 shrink-0 place-items-center rounded-xl bg-olive-100 text-olive-700">
-              <MessageSquare size={16} />
+            <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-[#ECFDF5] text-[#047857]">
+              <MessageSquare size={22} />
             </span>
           </div>
           <div className="mt-2 flex items-baseline gap-1.5">
-            <span className="font-serif text-3xl font-bold tabular-nums text-navy-900">
+            <span className="font-serif text-3xl font-bold tabular-nums text-[#047857]">
               {dimensionAverages.avgPact !== null ? dimensionAverages.avgPact.toFixed(1) : "—"}
             </span>
             <span className="text-xs text-muted">/ 100</span>
           </div>
           <div className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
             <div
-              className="h-full rounded-full bg-olive-600 transition-all"
+              className="h-full rounded-full bg-[#047857] transition-all"
               style={{ width: `${dimensionAverages.pactPercent}%` }}
             />
           </div>
         </div>
 
-        <div className="flex flex-col justify-between rounded-2xl border border-line bg-white p-5 shadow-sm">
+        <div className="flex flex-col justify-between rounded-2xl border border-line border-t-[3px] border-t-[#3730A3] bg-white p-5 shadow-sm">
           <div className="flex items-start justify-between gap-2">
             <p className="text-[10px] font-bold uppercase tracking-wider text-muted">
               Konten Klinis
             </p>
-            <span className="grid h-8 w-8 shrink-0 place-items-center rounded-xl bg-sky-50 text-navy-800">
-              <BookOpen size={16} />
+            <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-[#EEF2FF] text-[#3730A3]">
+              <BookOpen size={22} />
             </span>
           </div>
           <div className="mt-2 flex items-baseline gap-1.5">
-            <span className="font-serif text-3xl font-bold tabular-nums text-navy-900">
+            <span className="font-serif text-3xl font-bold tabular-nums text-[#3730A3]">
               {dimensionAverages.avgKonten !== null ? dimensionAverages.avgKonten.toFixed(1) : "—"}
             </span>
             <span className="text-xs text-muted">/ 100</span>
           </div>
           <div className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
             <div
-              className="h-full rounded-full bg-navy-900 transition-all"
+              className="h-full rounded-full bg-[#3730A3] transition-all"
               style={{ width: `${dimensionAverages.kontenPercent}%` }}
             />
           </div>
         </div>
 
-        <div className="flex flex-col justify-between rounded-2xl border border-line bg-white p-5 shadow-sm">
+        <div className="flex flex-col justify-between rounded-2xl border border-line border-t-[3px] border-t-[#B45309] bg-white p-5 shadow-sm">
           <div className="flex items-start justify-between gap-2">
             <p className="text-[10px] font-bold uppercase tracking-wider text-muted">
               Dokumentasi
             </p>
-            <span className="grid h-8 w-8 shrink-0 place-items-center rounded-xl bg-gold-100 text-amber-800">
-              <FileText size={16} />
+            <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-[#FEF3C7] text-[#B45309]">
+              <FileText size={22} />
             </span>
           </div>
           <div className="mt-2 flex items-baseline gap-1.5">
-            <span className="font-serif text-3xl font-bold tabular-nums text-navy-900">
+            <span className="font-serif text-3xl font-bold tabular-nums text-[#B45309]">
               {dimensionAverages.avgDok !== null ? dimensionAverages.avgDok.toFixed(1) : "—"}
             </span>
             <span className="text-xs text-muted">/ 100</span>
           </div>
           <div className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
             <div
-              className="h-full rounded-full bg-gold-400 transition-all"
+              className="h-full rounded-full bg-[#B45309] transition-all"
               style={{ width: `${dimensionAverages.dokPercent}%` }}
             />
           </div>
@@ -526,7 +532,13 @@ export default function RiwayatSimulasiPage() {
                       </td>
 
                       <td className="whitespace-nowrap px-5 py-4 text-center">
-                        <span className="inline-flex w-[112px] items-center justify-center rounded-md bg-sky-50 px-2.5 py-1 text-[11px] font-semibold text-navy-800">
+                        <span
+                          className={cn(
+                            "inline-flex w-[112px] items-center justify-center rounded-md px-2.5 py-1 text-[11px] font-semibold",
+                            JENIS_BADGE_STYLE[item.scenario.jenis] ??
+                              "bg-slate-100 text-slate-700",
+                          )}
+                        >
                           {jenisLabel}
                         </span>
                       </td>

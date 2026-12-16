@@ -5,6 +5,7 @@ import {
   BarChart3,
   CalendarClock,
   CheckCircle2,
+  ClipboardCheck,
   Loader2,
   Lock,
   MoreVertical,
@@ -523,21 +524,51 @@ export default function PenugasanPage() {
 
       {/* 2. Tiga Kartu KPI Ringkas */}
       <div className="grid gap-4 sm:grid-cols-3">
-        <div className="rounded-2xl border border-line bg-white px-5 py-4">
-          <p className="text-xs font-medium text-muted">Tugas aktif</p>
-          <p className="mt-1.5 text-2xl font-bold tabular-nums text-navy-900">{counts.aktif}</p>
+        <div className="flex flex-col justify-between rounded-2xl border border-line border-t-[3px] border-t-[#1D5EA8] bg-white p-5 shadow-sm">
+          <div>
+            <div className="flex items-start justify-between gap-2">
+              <p className="text-xs font-medium text-muted">Tugas aktif</p>
+              <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-[#EEF5FF] text-[#1D5EA8]">
+                <CalendarClock size={22} />
+              </span>
+            </div>
+            <p className="mt-1.5 text-3xl font-bold tabular-nums text-[#1D5EA8]">
+              {counts.aktif}
+            </p>
+          </div>
+          <p className="mt-2.5 text-xs text-muted">Penugasan praktikum sedang berjalan</p>
         </div>
 
-        <div className="rounded-2xl border border-gold-400/40 bg-gold-100/75 px-5 py-4">
-          <p className="text-xs font-medium text-amber-900">Perlu ditinjau</p>
-          <p className="mt-1.5 text-2xl font-bold tabular-nums text-amber-900">
-            {counts.perluDitinjau}
+        <div className="flex flex-col justify-between rounded-2xl border border-[#FDE68A] bg-[#FEF5D4] p-5 shadow-sm">
+          <div>
+            <div className="flex items-start justify-between gap-2">
+              <p className="text-xs font-semibold text-navy-900">Perlu ditinjau</p>
+              <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-white text-[#B45309] shadow-xs">
+                <ClipboardCheck size={22} />
+              </span>
+            </div>
+            <p className="mt-1.5 text-3xl font-bold tabular-nums text-[#B45309]">
+              {counts.perluDitinjau}
+            </p>
+          </div>
+          <p className="mt-2.5 text-xs text-amber-900/80">
+            Sesi mahasiswa menunggu validasi dosen
           </p>
         </div>
 
-        <div className="rounded-2xl border border-line bg-white px-5 py-4">
-          <p className="text-xs font-medium text-muted">Tugas selesai</p>
-          <p className="mt-1.5 text-2xl font-bold tabular-nums text-navy-900">{counts.selesai}</p>
+        <div className="flex flex-col justify-between rounded-2xl border border-line border-t-[3px] border-t-[#047857] bg-white p-5 shadow-sm">
+          <div>
+            <div className="flex items-start justify-between gap-2">
+              <p className="text-xs font-medium text-muted">Tugas selesai</p>
+              <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-[#ECFDF5] text-[#047857]">
+                <CheckCircle2 size={22} />
+              </span>
+            </div>
+            <p className="mt-1.5 text-3xl font-bold tabular-nums text-[#047857]">
+              {counts.selesai}
+            </p>
+          </div>
+          <p className="mt-2.5 text-xs text-muted">Penugasan praktikum telah berakhir</p>
         </div>
       </div>
 

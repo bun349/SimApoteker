@@ -24,6 +24,7 @@ import AccountSettingsPage from "@/pages/AccountSettingsPage";
 import ForceChangePasswordPage from "@/pages/ForceChangePasswordPage";
 import ResetPasswordPage from "@/pages/ResetPasswordPage";
 import TataTertibPage from "@/pages/TataTertibPage";
+import HelpCenterPage from "@/pages/HelpCenterPage";
 import NotFoundPage from "@/pages/NotFoundPage";
 import AdminDashboardPage from "@/pages/admin/AdminDashboardPage";
 import AdminUsersPage from "@/pages/admin/AdminUsersPage";
@@ -52,6 +53,7 @@ export const router = createBrowserRouter([
       {
         element: <AppShell />,
         children: [
+          { path: "bantuan", element: <HelpCenterPage /> },
           // ===== Mahasiswa =====
           {
             element: <RequireRole allow={["mahasiswa"]} />,

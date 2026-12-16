@@ -4,9 +4,11 @@ import { useQuery } from "@tanstack/react-query";
 import {
   AlertTriangle,
   ArrowRight,
+  Award,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
+  ClipboardCheck,
   Clock,
   Download,
   Flag,
@@ -502,13 +504,20 @@ export default function RekapKelasPage() {
       <section data-tour="rekap-summary" className="space-y-4">
         {/* 4 Kartu Ringkasan */}
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          <div className="rounded-2xl border border-line bg-white p-5">
-            <p className="text-xs font-medium text-muted">Rata-rata Nilai</p>
-            <div className="mt-1.5 flex items-baseline gap-1">
-              <span className="text-3xl font-bold tabular-nums text-navy-900">
-                {summary.rata_rata_nilai !== null ? summary.rata_rata_nilai.toFixed(1) : "—"}
-              </span>
-              <span className="text-xs text-muted">/ 100</span>
+          <div className="flex flex-col justify-between rounded-2xl border border-line border-t-[3px] border-t-[#1D5EA8] bg-white p-5 shadow-sm">
+            <div>
+              <div className="flex items-start justify-between gap-2">
+                <p className="text-xs font-medium text-muted">Rata-rata Nilai</p>
+                <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-[#EEF5FF] text-[#1D5EA8]">
+                  <Award size={22} />
+                </span>
+              </div>
+              <div className="mt-1.5 flex items-baseline gap-1">
+                <span className="text-3xl font-bold tabular-nums text-[#1D5EA8]">
+                  {summary.rata_rata_nilai !== null ? summary.rata_rata_nilai.toFixed(1) : "—"}
+                </span>
+                <span className="text-xs text-muted">/ 100</span>
+              </div>
             </div>
             <p className="mt-2 text-xs text-muted tabular-nums">
               {summary.nilai_terendah !== null && summary.nilai_tertinggi !== null
@@ -517,19 +526,26 @@ export default function RekapKelasPage() {
             </p>
           </div>
 
-          <div className="rounded-2xl border border-line bg-white p-5">
-            <p className="text-xs font-medium text-muted">Tingkat Penyelesaian</p>
-            <div className="mt-1.5 flex items-baseline gap-2">
-              <span className="text-3xl font-bold tabular-nums text-navy-900">
-                {summary.total_tuntas}/{summary.total_mahasiswa}
-              </span>
-              <span className="text-xs font-semibold tabular-nums text-olive-700">
-                {summary.tingkat_penyelesaian_persen.toFixed(0)}%
-              </span>
+          <div className="flex flex-col justify-between rounded-2xl border border-line border-t-[3px] border-t-[#047857] bg-white p-5 shadow-sm">
+            <div>
+              <div className="flex items-start justify-between gap-2">
+                <p className="text-xs font-medium text-muted">Tingkat Penyelesaian</p>
+                <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-[#ECFDF5] text-[#047857]">
+                  <CheckCircle2 size={22} />
+                </span>
+              </div>
+              <div className="mt-1.5 flex items-baseline gap-2">
+                <span className="text-3xl font-bold tabular-nums text-[#047857]">
+                  {summary.total_tuntas}/{summary.total_mahasiswa}
+                </span>
+                <span className="text-xs font-semibold tabular-nums text-[#047857]">
+                  {summary.tingkat_penyelesaian_persen.toFixed(0)}%
+                </span>
+              </div>
             </div>
             <div className="mt-2.5 h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
               <div
-                className="h-full rounded-full bg-olive-600 transition-all"
+                className="h-full rounded-full bg-[#047857] transition-all"
                 style={{ width: `${Math.min(100, summary.tingkat_penyelesaian_persen)}%` }}
               />
             </div>
@@ -540,17 +556,19 @@ export default function RekapKelasPage() {
             onClick={() =>
               setStatusFilter(statusFilter === "perlu_ditinjau" ? "semua" : "perlu_ditinjau")
             }
-            className={cn(
-              "rounded-2xl border p-5 text-left transition",
-              summary.perlu_ditinjau_count > 0
-                ? "border-gold-400/50 bg-gold-100/75 hover:bg-gold-100"
-                : "border-line bg-white hover:border-slate-300",
-            )}
+            className="flex flex-col justify-between rounded-2xl border border-[#FDE68A] bg-[#FEF5D4] p-5 text-left shadow-sm transition hover:bg-[#FDEFC0]"
           >
-            <p className="text-xs font-medium text-amber-900">Perlu Ditinjau</p>
-            <p className="mt-1.5 text-3xl font-bold tabular-nums text-amber-900">
-              {summary.perlu_ditinjau_count}
-            </p>
+            <div>
+              <div className="flex items-start justify-between gap-2">
+                <p className="text-xs font-semibold text-navy-900">Perlu Ditinjau</p>
+                <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-white text-[#B45309] shadow-xs">
+                  <ClipboardCheck size={22} />
+                </span>
+              </div>
+              <p className="mt-1.5 text-3xl font-bold tabular-nums text-[#B45309]">
+                {summary.perlu_ditinjau_count}
+              </p>
+            </div>
             <p className="mt-2 text-xs text-amber-900/80">
               {statusFilter === "perlu_ditinjau"
                 ? "Klik untuk tampilkan semua"
@@ -558,11 +576,18 @@ export default function RekapKelasPage() {
             </p>
           </button>
 
-          <div className="rounded-2xl border border-line bg-white p-5">
-            <p className="text-xs font-medium text-muted">Belum Tuntas / Data Kurang</p>
-            <p className="mt-1.5 text-3xl font-bold tabular-nums text-navy-900">
-              {summary.belum_mengerjakan_count + summary.tidak_cukup_data_count}
-            </p>
+          <div className="flex flex-col justify-between rounded-2xl border border-line border-t-[3px] border-t-[#3730A3] bg-white p-5 shadow-sm">
+            <div>
+              <div className="flex items-start justify-between gap-2">
+                <p className="text-xs font-medium text-muted">Belum Tuntas / Data Kurang</p>
+                <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-[#EEF2FF] text-[#3730A3]">
+                  <Clock size={22} />
+                </span>
+              </div>
+              <p className="mt-1.5 text-3xl font-bold tabular-nums text-[#3730A3]">
+                {summary.belum_mengerjakan_count + summary.tidak_cukup_data_count}
+              </p>
+            </div>
             <p className="mt-2 text-xs text-muted tabular-nums">
               {summary.belum_mengerjakan_count} belum · {summary.tidak_cukup_data_count} tidak cukup
               data

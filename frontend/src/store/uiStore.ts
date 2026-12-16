@@ -20,6 +20,15 @@ export function applyUiPreferences(theme: ThemeMode, uiScale: number) {
   root.classList.toggle("dark", theme === "dark");
   root.style.colorScheme = theme;
   root.style.fontSize = `${(clampScale(uiScale) / 100) * BASE_FONT_PX}px`;
+
+  const faviconHref = theme === "dark" ? "/images/logo4.png" : "/images/logo3.png";
+  document
+    .querySelectorAll<HTMLLinkElement>('link[rel="icon"], link[rel="apple-touch-icon"]')
+    .forEach((link) => {
+      if (link.getAttribute("href") !== faviconHref) {
+        link.setAttribute("href", faviconHref);
+      }
+    });
 }
 
 interface UiState {
