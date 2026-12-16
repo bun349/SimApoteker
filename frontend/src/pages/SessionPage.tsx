@@ -751,13 +751,13 @@ export default function SessionPage() {
 
       {/* Panggung Utama Simulasi */}
       <div
-        className="relative flex min-h-[540px] flex-1 flex-col overflow-hidden rounded-3xl border border-slate-200/80 bg-[#E6EBFA] bg-cover bg-center shadow-xs dark:border-slate-800 dark:bg-[#131e33] lg:min-h-0"
+        className="relative flex min-h-[540px] flex-1 flex-col overflow-hidden rounded-3xl border border-line bg-cream bg-cover bg-center shadow-xs dark:border-[#1e2d42] dark:bg-[#0b1220] lg:min-h-0"
         style={{ backgroundImage: "url('/images/pharmacy-bg.jpg')" }}
       >
         {/* Lapisan halus agar kontras UI & dark mode tetap nyaman */}
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-0 bg-gradient-to-b from-white/10 via-transparent to-slate-900/15 dark:from-slate-950/50 dark:via-slate-950/35 dark:to-slate-950/60"
+          className="pointer-events-none absolute inset-0 bg-gradient-to-b from-white/10 via-transparent to-navy-950/20 dark:from-[#0b1220]/55 dark:via-[#0b1220]/35 dark:to-[#0b1220]/70"
         />
 
         {/* Avatar 3D berpijak di bagian bawah panggung (bergeser keluar saat pasien pamit) */}
@@ -789,9 +789,9 @@ export default function SessionPage() {
             data-tour="session-transcript"
             onClick={() => setShowTranscript((prev) => !prev)}
             aria-expanded={showTranscript}
-            className="pointer-events-auto inline-flex items-center gap-2.5 rounded-full bg-white px-3.5 py-2 text-sm font-semibold text-slate-800 shadow-sm ring-1 ring-slate-200/70 transition hover:bg-slate-50 dark:bg-slate-900 dark:text-slate-100 dark:ring-slate-700"
+            className="pointer-events-auto inline-flex items-center gap-2.5 rounded-full border border-line bg-white/95 px-3.5 py-2 text-sm font-semibold text-navy-900 shadow-sm backdrop-blur-xs transition hover:border-navy-900/25 hover:bg-slate-50 dark:border-[#263852] dark:bg-[#111c2e]/95 dark:text-slate-100 dark:hover:bg-[#162338]"
           >
-            <span className="grid h-6 w-6 place-items-center rounded-full bg-[#E6EBFA] text-[#3B5BDB] dark:bg-indigo-500/20 dark:text-indigo-300">
+            <span className="grid h-6 w-6 place-items-center rounded-full bg-sky-50 text-navy-900 dark:bg-gold-400/15 dark:text-gold-400">
               <ChevronDown
                 size={14}
                 className={cn("transition-transform duration-200", showTranscript && "rotate-180")}
@@ -799,7 +799,7 @@ export default function SessionPage() {
             </span>
             <span>Transkrip</span>
             {messages.length > 0 && (
-              <span className="rounded-full bg-[#EEF2FF] px-2 py-0.5 text-[11px] font-semibold text-[#3B5BDB] dark:bg-indigo-500/20 dark:text-indigo-300">
+              <span className="rounded-full bg-gold-100 px-2 py-0.5 text-[11px] font-bold text-navy-900 dark:bg-gold-400/20 dark:text-gold-400">
                 {messages.length}
               </span>
             )}
@@ -809,9 +809,9 @@ export default function SessionPage() {
             <button
               type="button"
               onClick={() => setShowPrescriptionModal(true)}
-              className="animate-page-enter pointer-events-auto inline-flex items-center gap-2.5 rounded-full bg-white px-3.5 py-2 text-sm font-semibold text-slate-800 shadow-sm ring-1 ring-slate-200/70 transition hover:bg-slate-50 dark:bg-slate-900 dark:text-slate-100 dark:ring-slate-700"
+              className="animate-page-enter pointer-events-auto inline-flex items-center gap-2.5 rounded-full border border-line bg-white/95 px-3.5 py-2 text-sm font-semibold text-navy-900 shadow-sm backdrop-blur-xs transition hover:border-navy-900/25 hover:bg-slate-50 dark:border-[#263852] dark:bg-[#111c2e]/95 dark:text-slate-100 dark:hover:bg-[#162338]"
             >
-              <span className="grid h-6 w-6 place-items-center rounded-full bg-[#E6EBFA] text-[#3B5BDB] dark:bg-indigo-500/20 dark:text-indigo-300">
+              <span className="grid h-6 w-6 place-items-center rounded-full bg-sky-50 text-navy-900 dark:bg-gold-400/15 dark:text-gold-400">
                 <FileText size={13} />
               </span>
               <span>Salinan Resep</span>
@@ -819,7 +819,7 @@ export default function SessionPage() {
           )}
 
           {showTranscript && (
-            <div className="pointer-events-auto mt-0.5 h-[min(360px,48vh)] w-[min(370px,calc(100vw-3rem))] overflow-hidden rounded-2xl shadow-xl ring-1 ring-slate-200/80 dark:ring-slate-700">
+            <div className="pointer-events-auto mt-0.5 h-[min(360px,48vh)] w-[min(370px,calc(100vw-3rem))] overflow-hidden rounded-2xl shadow-xl ring-1 ring-line/90 dark:ring-[#263852]">
               <TranscriptPanel
                 messages={messages}
                 fontSize={size}
@@ -840,12 +840,12 @@ export default function SessionPage() {
           <div
             role="status"
             aria-live="polite"
-            className="pointer-events-auto relative rounded-2xl bg-white px-5 py-3.5 text-sm leading-relaxed text-slate-800 shadow-[0_8px_24px_-6px_rgba(30,41,59,0.12)] ring-1 ring-slate-200/60 dark:bg-slate-900 dark:text-slate-100 dark:ring-slate-700"
+            className="pointer-events-auto relative rounded-2xl border border-line bg-white/95 px-5 py-3.5 text-sm leading-relaxed text-ink shadow-[0_10px_28px_-6px_rgba(6,42,77,0.14)] backdrop-blur-xs dark:border-[#263852] dark:bg-[#111c2e]/95 dark:text-slate-100"
           >
             {/* Ekor balon ucapan mengarah ke avatar */}
             <span
               aria-hidden="true"
-              className="hidden h-3.5 w-3.5 -translate-y-1/2 rotate-45 rounded-[2px] bg-white sm:absolute sm:-left-1.5 sm:top-7 sm:block dark:bg-slate-900"
+              className="hidden h-3.5 w-3.5 -translate-y-1/2 rotate-45 rounded-[2px] border-b border-l border-line bg-white sm:absolute sm:-left-2 sm:top-7 sm:block dark:border-[#263852] dark:bg-[#111c2e]"
             />
             {isAvatarWaitingToSpeak ? (
               <span
@@ -863,12 +863,12 @@ export default function SessionPage() {
                   {latestPatientMessage?.text}
                 </p>
                 {hasAvatarDeparted && !isSessionFinished && (
-                  <div className="mt-3 border-t border-slate-100 pt-3 dark:border-slate-800">
+                  <div className="mt-3 border-t border-line pt-3 dark:border-[#263852]">
                     <button
                       type="button"
                       disabled={isFinishing}
                       onClick={() => void handleCompleteAfterDeparture()}
-                      className="inline-flex w-full items-center justify-center gap-2 rounded-full bg-[#2F54EB] px-4 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-[#2444CC] disabled:opacity-50 sm:text-sm"
+                      className="inline-flex w-full items-center justify-center gap-2 rounded-full bg-navy-900 px-4 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-navy-800 disabled:opacity-50 sm:text-sm dark:bg-gold-400 dark:text-[#062a4d] dark:hover:bg-gold-500"
                     >
                       {isFinishing ? (
                         <Loader2 size={15} className="animate-spin" />
@@ -884,7 +884,7 @@ export default function SessionPage() {
           </div>
         </div>
 
-        {/* Tombol Tekan untuk Bicara di tengah bawah avatar */}
+        {/* Tombol Tekan atau tahan Space untuk bicara di tengah bawah avatar */}
         <div
           data-tour="session-controls"
           className="pointer-events-none absolute inset-x-4 bottom-5 z-20 flex flex-col items-center gap-2 sm:inset-x-5"
@@ -896,10 +896,10 @@ export default function SessionPage() {
               disabled={isMicDisabled}
               aria-pressed={isRecording}
               className={cn(
-                "inline-flex items-center justify-center gap-2.5 rounded-full px-7 py-3 text-sm font-semibold text-white transition active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-55",
+                "inline-flex items-center justify-center gap-2.5 rounded-full px-6 py-3 text-sm font-semibold transition active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-55",
                 isRecording
-                  ? "bg-red-600 shadow-[0_10px_24px_-6px_rgba(220,38,38,0.45)] hover:bg-red-700"
-                  : "bg-[#2F54EB] shadow-[0_10px_24px_-6px_rgba(47,84,235,0.45)] hover:bg-[#2444CC]",
+                  ? "bg-red-600 text-white shadow-[0_10px_24px_-6px_rgba(220,38,38,0.45)] ring-1 ring-white/20 hover:bg-red-700"
+                  : "bg-navy-900 text-white shadow-[0_10px_24px_-6px_rgba(6,42,77,0.45)] ring-1 ring-white/20 hover:bg-navy-800 dark:bg-gold-400 dark:text-[#062a4d] dark:shadow-[0_10px_24px_-6px_rgba(245,184,32,0.35)] dark:ring-0 dark:hover:bg-gold-500",
               )}
             >
               {isVoiceBusy ? (
@@ -907,7 +907,7 @@ export default function SessionPage() {
               ) : isRecording ? (
                 <Square size={14} fill="currentColor" />
               ) : (
-                <Mic size={17} />
+                <Mic size={17} className="text-gold-400 dark:text-[#062a4d]" />
               )}
               <span>
                 {isTranscribing
@@ -916,7 +916,7 @@ export default function SessionPage() {
                     ? "Menunggu respons..."
                     : isRecording
                       ? `Selesai & Kirim (${recordTime})`
-                      : "Tekan untuk bicara"}
+                      : "Tekan atau tahan Space untuk bicara"}
               </span>
               {isRecording && (
                 <span aria-hidden="true" className="ml-0.5 inline-flex h-3.5 items-end gap-0.5">
@@ -939,14 +939,16 @@ export default function SessionPage() {
                 type="button"
                 onClick={handleCancelRecording}
                 disabled={isSessionFinished}
-                className="rounded-full bg-white/95 px-4 py-2.5 text-xs font-semibold text-slate-700 shadow-sm ring-1 ring-slate-200 transition hover:bg-white disabled:opacity-50"
+                className="rounded-full border border-line bg-white/95 px-4 py-2.5 text-xs font-semibold text-navy-900 shadow-sm transition hover:bg-slate-50 disabled:opacity-50 dark:border-[#263852] dark:bg-[#111c2e]/95 dark:text-slate-100 dark:hover:bg-[#162338]"
               >
                 Batalkan
               </button>
             )}
           </div>
 
-          <p className="text-xs font-medium text-slate-600 dark:text-slate-300">{turnCaption}</p>
+          <p className="rounded-full border border-line/80 bg-white/90 px-3 py-0.5 text-xs font-medium text-navy-900 shadow-xs backdrop-blur-xs dark:border-[#263852] dark:bg-[#111c2e]/90 dark:text-slate-200">
+            {turnCaption}
+          </p>
         </div>
 
         {/* Pojok Kanan Atas: Tombol Panduan Fitur melayang */}
@@ -957,9 +959,9 @@ export default function SessionPage() {
             onClick={requestTourStart}
             aria-label="Buka panduan fitur halaman ini"
             title="Panduan Fitur"
-            className="pointer-events-auto inline-flex items-center gap-2 rounded-full bg-white/95 px-3.5 py-2 text-xs font-semibold text-slate-800 shadow-sm ring-1 ring-slate-200/80 backdrop-blur-xs transition hover:bg-white sm:text-sm dark:bg-slate-900/90 dark:text-slate-100 dark:ring-slate-700"
+            className="pointer-events-auto inline-flex items-center gap-2 rounded-full border border-line bg-white/95 px-3.5 py-2 text-xs font-semibold text-navy-900 shadow-sm backdrop-blur-xs transition hover:border-navy-900/30 hover:bg-slate-50 sm:text-sm dark:border-white/15 dark:bg-[#0B172A]/95 dark:text-white dark:hover:border-gold-400/50 dark:hover:bg-[#0F203A]"
           >
-            <HelpCircle size={16} className="text-[#3B5BDB] dark:text-indigo-300" />
+            <HelpCircle size={16} className="text-navy-900 dark:text-gold-400" />
             <span className="hidden sm:inline">Panduan Fitur</span>
           </button>
         </div>
@@ -978,10 +980,10 @@ export default function SessionPage() {
                     : finishHint
                 }
                 className={cn(
-                  "inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-4 py-2 text-xs font-semibold shadow-xs transition sm:text-sm",
+                  "inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-4 py-2 text-xs font-semibold shadow-sm backdrop-blur-xs transition sm:text-sm",
                   !isEarlyFinishDisabled
-                    ? "border border-navy-900/20 bg-white/95 text-navy-900 hover:bg-white dark:bg-slate-900 dark:text-slate-100"
-                    : "cursor-not-allowed border border-slate-200/80 bg-white/70 text-slate-400 dark:border-slate-700 dark:bg-slate-900/60",
+                    ? "border border-line bg-white/95 text-navy-900 hover:border-navy-900/30 hover:bg-slate-50 dark:border-[#263852] dark:bg-[#111c2e]/95 dark:text-slate-100 dark:hover:bg-[#162338]"
+                    : "cursor-not-allowed border border-line/80 bg-white/80 text-slate-400 dark:border-[#1e2d42] dark:bg-[#111c2e]/70 dark:text-slate-500",
                 )}
               >
                 {showEarlyLockIcon && <Lock size={13} />}

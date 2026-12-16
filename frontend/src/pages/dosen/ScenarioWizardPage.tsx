@@ -432,7 +432,7 @@ function WizardBody({ draft }: { draft: (Draft & { profil: any; kalimat: string 
       <button
         type="button"
         onClick={() => goBack()}
-        className="inline-flex items-center gap-2 text-sm text-muted hover:text-ink"
+        className="inline-flex items-center gap-2 rounded-lg border border-line bg-white px-4 py-2 text-sm font-medium text-ink transition hover:bg-cream"
       >
         <ArrowLeft size={15} /> Kembali
       </button>

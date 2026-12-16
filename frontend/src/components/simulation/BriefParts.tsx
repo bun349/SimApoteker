@@ -1,5 +1,5 @@
 import { ArrowLeft, ArrowRight, Info, Keyboard } from "lucide-react";
-import { Link, useNavigate, useSearchParams } from "react-router";
+import { Link, useLocation, useNavigate, useSearchParams } from "react-router";
 import { useMicStore } from "@/store/micStore";
 import { useOnline } from "@/hooks/useOnline";
 import { useGoBack } from "@/hooks/useGoBack";
@@ -116,9 +116,10 @@ export function StartButton({
 }
 
 export function BriefFooter() {
+  const location = useLocation();
   return (
     <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-line pt-4 text-xs text-muted">
-      <Link to="/tata-tertib" className="inline-flex items-center gap-2 underline decoration-dotted underline-offset-4">
+      <Link to="/tata-tertib" state={{ from: `${location.pathname}${location.search}` }} className="inline-flex items-center gap-2 underline decoration-dotted underline-offset-4">
         <Info size={14} /> Lihat Tata Tertib & Panduan Simulasi
       </Link>
       <span>Fakultas Farmasi Universitas Padjadjaran</span>

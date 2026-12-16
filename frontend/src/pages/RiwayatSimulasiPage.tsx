@@ -1,3 +1,4 @@
+import { UiSelect } from "@/components/ui/UiSelect";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router";
 import {
@@ -449,7 +450,7 @@ export default function RiwayatSimulasiPage() {
 
           {/* Dropdown Jenis & Status */}
           <div className="flex flex-wrap items-center gap-2">
-            <select
+            <UiSelect
               value={jenisFilter}
               onChange={(e) => setJenisFilter(e.target.value)}
               className="rounded-xl border border-line bg-[#FAFAF8] px-3 py-1.5 text-xs font-medium text-ink outline-none focus:border-navy-900"
@@ -458,9 +459,9 @@ export default function RiwayatSimulasiPage() {
               <option value="swamedikasi">Swamedikasi</option>
               <option value="resep_akut">Resep Akut</option>
               <option value="resep_kronis">Resep Kronis</option>
-            </select>
+            </UiSelect>
 
-            <select
+            <UiSelect
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value)}
               className="rounded-xl border border-line bg-[#FAFAF8] px-3 py-1.5 text-xs font-medium text-ink outline-none focus:border-navy-900"
@@ -472,7 +473,7 @@ export default function RiwayatSimulasiPage() {
               <option value="tidak_cukup_data">Tidak Cukup Data</option>
               <option value="tidak_dapat_dinilai">Tidak Dapat Dinilai</option>
               <option value="berjalan">Sedang Berjalan</option>
-            </select>
+            </UiSelect>
           </div>
         </div>
       </section>

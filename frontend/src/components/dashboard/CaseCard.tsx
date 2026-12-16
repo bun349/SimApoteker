@@ -61,7 +61,12 @@ export function CaseCard({
           </div>
         </div>
 
-        <h4 className="mt-3.5 text-base font-bold leading-snug text-ink">{c.diagnosis}</h4>
+        <h4
+          title={c.diagnosis}
+          className="mt-3.5 line-clamp-2 min-h-[2.75em] text-base font-bold leading-snug text-ink"
+        >
+          {c.diagnosis}
+        </h4>
 
         <div className="mt-4 space-y-2 border-t border-line pt-3.5 text-xs">
           {!mandiri && c.deadline && deadlineInfo && (

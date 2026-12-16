@@ -124,7 +124,7 @@ export function VocalChart({ layakTampil, data, narasi }: VocalChartProps) {
 
       {/* 3 Kartu Rata-rata Sesi */}
       <div className="grid gap-3 md:grid-cols-3">
-        <div className="rounded-xl border border-line bg-white p-4">
+        <div className="rounded-xl border border-line border-t-[3px] border-t-navy-900 bg-white p-4">
           <p className="text-[11px] font-medium text-muted">Rata-rata Kecepatan Bicara</p>
           <p className="mt-1 font-serif text-xl font-bold tabular-nums text-navy-900">
             {typeof avgSps === "number"
@@ -138,7 +138,7 @@ export function VocalChart({ layakTampil, data, narasi }: VocalChartProps) {
           </p>
         </div>
 
-        <div className="rounded-xl border border-line bg-white p-4">
+        <div className="rounded-xl border border-line border-t-[3px] border-t-navy-900 bg-white p-4">
           <p className="text-[11px] font-medium text-muted">Rata-rata Tinggi Nada Suara</p>
           <p className="mt-1 font-serif text-xl font-bold tabular-nums text-navy-900">
             {typeof avgPitch === "number" ? `${avgPitch.toFixed(1).replace(".", ",")} Hz` : "—"}
@@ -148,7 +148,7 @@ export function VocalChart({ layakTampil, data, narasi }: VocalChartProps) {
           </p>
         </div>
 
-        <div className="rounded-xl border border-line bg-white p-4">
+        <div className="rounded-xl border border-line border-t-[3px] border-t-navy-900 bg-white p-4">
           <p className="text-[11px] font-medium text-muted">Rata-rata Kekuatan Suara</p>
           <p className="mt-1 font-serif text-xl font-bold tabular-nums text-navy-900">
             {typeof avgEnergy === "number"

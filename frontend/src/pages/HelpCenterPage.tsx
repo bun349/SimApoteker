@@ -109,9 +109,9 @@ const FAQ_CATEGORIES: FaqCategory[] = [
       },
       {
         id: "simulasi-2",
-        question: "Apakah transkrip percakapan, rapor, dan Formulir 5 & 7 bisa diunduh?",
+        question: "Apakah transkrip percakapan, rapor, dan dokumentasi konseling bisa diunduh?",
         answer:
-          "Bisa. Setelah menyelesaikan sesi simulasi dan mengisi dokumentasi konseling sesuai Formulir 5 & 7 Permenkes 73/2016, Anda dapat meninjau transkrip, skor evaluasi, dan mengunduh ringkasannya dalam format PDF.",
+          "Bisa. Setelah menyelesaikan sesi simulasi dan mengisi dokumentasi konseling sesuai Permenkes 73/2016, Anda dapat meninjau transkrip, skor evaluasi, dan mengunduh ringkasannya dalam format PDF.",
       },
       {
         id: "simulasi-3",

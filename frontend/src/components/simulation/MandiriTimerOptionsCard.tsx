@@ -62,11 +62,11 @@ export function MandiriTimerOptionsCard({ skenarioId, locked = false }: Props) {
   };
 
   return (
-    <section className="rounded-2xl border border-line bg-white p-5 shadow-sm">
+    <section className="rounded-2xl border border-line border-t-[3px] border-t-olive-600 bg-white p-5 shadow-sm">
       <div className="flex items-start justify-between gap-3">
-        <div className="flex items-center gap-2">
-          <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-sky-50 text-navy-900">
-            <SlidersHorizontal size={15} />
+        <div className="flex items-center gap-2.5">
+          <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-olive-600 text-white">
+            <SlidersHorizontal size={16} />
           </span>
           <div>
             <h3 className="text-sm font-bold text-navy-900">Pengaturan Waktu Latihan</h3>

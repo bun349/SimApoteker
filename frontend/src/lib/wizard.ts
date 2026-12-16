@@ -36,7 +36,92 @@ export const KODE_MAX = 30;
 export const JUDUL_MIN = 5;
 export const JUDUL_MAX = 160;
 export const FOKUS_KIE_MAX = 1200;
-export const INSTRUKSI_TUGAS_MAX = 800;
+export const INSTRUKSI_TUGAS_MAX = 1000;
+
+export interface InstruksiTugasTemplate {
+  peran: string;
+  poin: string[];
+}
+
+export const DEFAULT_INSTRUKSI_TUGAS: Record<string, InstruksiTugasTemplate> = {
+  Swamedikasi: {
+    peran:
+      "Anda apoteker di apotek yang melayani pasien swamedikasi dengan keluhan [sebutkan keluhan]. Gali informasi secara sistematis dan berikan rekomendasi terapi yang aman.",
+    poin: [
+      "Penggalian keluhan, durasi, dan obat yang sudah dicoba",
+      "Riwayat alergi, penyakit penyerta, dan obat rutin",
+      "Rekomendasi terapi yang tepat atau rujukan dokter",
+      "Aturan pakai, dosis, dan lama penggunaan obat",
+      "Efek samping dan tanda bahaya (red flags)",
+      "Edukasi non-farmakologis dan penyimpanan obat",
+    ],
+  },
+  "Resep Akut": {
+    peran:
+      "Anda apoteker di apotek yang menyerahkan obat resep akut kepada [Nama Pasien] untuk keluhan [sebutkan keluhan]. Lakukan pelayanan KIE secara sistematis.",
+    poin: [
+      "Pemahaman awal lewat Three Prime Questions",
+      "Riwayat alergi dan obat penyerta",
+      "Aturan pakai dan pentingnya kepatuhan",
+      "Efek samping dan tanda bahaya",
+      "Kapan kembali ke dokter",
+      "Cara penyimpanan obat",
+    ],
+  },
+  "Resep Kronis": {
+    peran:
+      "Anda apoteker di apotek yang melayani pasien tebus ulang terapi kronis [sebutkan kondisi]. Lakukan evaluasi terapi dan KIE secara sistematis.",
+    poin: [
+      "Evaluasi cara minum obat dan hasil kontrol terakhir",
+      "Kendala kepatuhan, efek samping, dan obat lain/herbal",
+      "Penegasan kepatuhan terapi jangka panjang",
+      "Penanganan interaksi obat atau penyesuaian jadwal",
+      "Edukasi gaya hidup dan pemantauan mandiri",
+      "Jadwal kontrol ulang dan tanda bahaya",
+    ],
+  },
+};
+
+export function getDefaultInstruksiTugas(jenis?: string | null): InstruksiTugasTemplate {
+  const low = (jenis || "").trim().toLowerCase();
+  if (low.includes("kronis")) return DEFAULT_INSTRUKSI_TUGAS["Resep Kronis"];
+  if (low.includes("akut") || low.includes("resep")) return DEFAULT_INSTRUKSI_TUGAS["Resep Akut"];
+  return DEFAULT_INSTRUKSI_TUGAS.Swamedikasi;
+}
+
+/**
+ * Memecah string `instruksi_tugas` menjadi `{ peran, poin }`.
+ * Baris pertama = peran apoteker, baris berikutnya = daftar poin "Pastikan Anda Mencakup".
+ * Jika kosong atau hanya 1 baris (data lama), melengkapi dengan template default sesuai kategori.
+ */
+export function parseInstruksiTugasStructured(
+  raw?: string | null,
+  jenis?: string | null,
+): InstruksiTugasTemplate {
+  const def = getDefaultInstruksiTugas(jenis);
+  const lines = parseFokusKiePoints(raw);
+  if (lines.length === 0) {
+    return { peran: def.peran, poin: [...def.poin] };
+  }
+  if (lines.length === 1) {
+    return { peran: lines[0], poin: [...def.poin] };
+  }
+  return {
+    peran: lines[0],
+    poin: lines.slice(1),
+  };
+}
+
+/** Menggabungkan peran apoteker + daftar poin cakupan menjadi string multi-baris untuk database. */
+export function serializeInstruksiTugasStructured(peran: string, poin: string[]): string {
+  const cleanPeran = peran.replace(/[\r\n]+/g, " ").trim();
+  const cleanPoin = poin
+    .map((p) => p.replace(/[\r\n]+/g, " ").replace(/^\s*(?:[-•*–—]+|\d+[.)])\s*/, "").trim())
+    .filter((p) => p.length > 0);
+  if (!cleanPeran && cleanPoin.length === 0) return "";
+  if (!cleanPeran) return cleanPoin.join("\n");
+  return [cleanPeran, ...cleanPoin].join("\n");
+}
 
 /** Memecah string `fokus_kie` (format per baris / bullet / legacy) menjadi daftar poin bersih. */
 export function parseFokusKiePoints(raw?: string | null): string[] {

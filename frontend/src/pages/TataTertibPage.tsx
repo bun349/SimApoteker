@@ -1,5 +1,6 @@
 import { ArrowLeft, BookOpen, CheckCircle2, Clock, ShieldCheck } from "lucide-react";
 import { useGoBack } from "@/hooks/useGoBack";
+import { useLocation } from "react-router";
 
 const RULES = [
   {
@@ -15,7 +16,7 @@ const RULES = [
     icon: Clock,
     title: "Ketentuan Waktu & Tenggat",
     points: [
-      "Pada mode praktikum terjadwal, batas durasi simulasi konseling (default 10 menit) dan pengisian dokumentasi Formulir 5 & 7 (default 3 menit) mengikuti ketentuan dosen pada masing-masing penugasan. Sesi yang melewati batas tetap dapat diselesaikan hingga tuntas dengan pengurangan nilai sesuai pengaturan dosen (default −3 poin).",
+      "Pada mode praktikum terjadwal, batas durasi simulasi konseling (default 10 menit) dan pengisian dokumentasi konseling (default 3 menit) mengikuti ketentuan dosen pada masing-masing penugasan. Sesi yang melewati batas tetap dapat diselesaikan hingga tuntas dengan pengurangan nilai sesuai pengaturan dosen (default −3 poin).",
       "Pada mode praktikum terjadwal, pengerjaan setelah tenggat mengikuti kebijakan dosen per tugas (ditutup otomatis, atau diizinkan terlambat dengan pengurangan nilai default −5 poin yang dapat disesuaikan dosen). Pengurangan waktu dan keterlambatan dapat diakumulasikan bila keduanya terjadi.",
       "Pada mode latihan mandiri, mahasiswa bebas mengatur sendiri target batas durasi simulasi dan dokumentasi, mengaktifkan/menonaktifkan pengurangan poin simulasi, atau berlatih tanpa batas waktu di halaman brief kasus.",
     ],
@@ -32,7 +33,10 @@ const RULES = [
 ];
 
 export default function TataTertibPage() {
-  const goBack = useGoBack("/");
+  const location = useLocation();
+  // Kembali ke halaman asal (mis. brief kasus) bila dikirim lewat state; default ke Panduan
+  const from = (location.state as { from?: string } | null)?.from;
+  const goBack = useGoBack(from && from.startsWith("/") ? from : "/panduan");
 
   return (
     <div className="mx-auto w-full max-w-4xl space-y-6 pb-12">

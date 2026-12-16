@@ -1,3 +1,4 @@
+import { UiSelect } from "@/components/ui/UiSelect";
 import { useMemo, useState } from "react";
 import { Link } from "react-router";
 import { useQuery } from "@tanstack/react-query";
@@ -374,7 +375,7 @@ export default function DosenDashboardPage() {
               />
             </div>
 
-            <select
+            <UiSelect
               value={statusFilter}
               onChange={(e) =>
                 setStatusFilter(e.target.value as "semua" | DashboardSessionStatus)
@@ -386,9 +387,9 @@ export default function DosenDashboardPage() {
               <option value="perlu_ditinjau">Perlu Ditinjau</option>
               <option value="selesai">Selesai</option>
               <option value="tidak_cukup_data">Data Kurang</option>
-            </select>
+            </UiSelect>
 
-            <select
+            <UiSelect
               value={kelasFilter}
               onChange={(e) => setKelasFilter(e.target.value)}
               aria-label="Filter kelas"
@@ -400,7 +401,7 @@ export default function DosenDashboardPage() {
                   {k.nama_kelas}
                 </option>
               ))}
-            </select>
+            </UiSelect>
           </div>
 
           {qDashboard.isLoading ? (

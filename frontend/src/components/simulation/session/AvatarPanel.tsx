@@ -130,10 +130,10 @@ export function AvatarPanel({
         <div
           className={cn(
             "pointer-events-none absolute inset-0 z-10 flex flex-col items-center justify-center gap-2 backdrop-blur-[1px]",
-            frameless ? "bg-[#E6EBFA]/70 dark:bg-[#131e33]/70" : "bg-slate-50/80",
+            frameless ? "bg-cream/80 dark:bg-[#0b1220]/80" : "bg-slate-50/80",
           )}
         >
-          <Loader2 size={24} className="animate-spin text-navy-900" />
+          <Loader2 size={24} className="animate-spin text-navy-900 dark:text-gold-400" />
           <span className="text-xs font-medium text-muted">Memuat avatar pasien 3D...</span>
         </div>
       )}

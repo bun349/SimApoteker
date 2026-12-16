@@ -1,4 +1,5 @@
 import { supabase } from "@/lib/supabase";
+import { fetchStudentHistoryApi } from "@/api/evaluation";
 import type {
   CaseCategory,
   CaseDetail,
@@ -13,6 +14,14 @@ import type {
 // MOCK DATA DINONAKTIFKAN (SUDAH LIVE)
 // =========================================
 const USE_MOCK = false;
+
+const PRACTICUM_COMPLETED_STATUSES = [
+  "selesai_otomatis",
+  "perlu_ditinjau_dosen",
+  "selesai_ditinjau",
+  "tidak_cukup_data",
+  "tidak_dapat_dinilai",
+] as const;
 
 const isObj = (v: unknown): v is Record<string, unknown> =>
   !!v && typeof v === "object" && !Array.isArray(v);
@@ -284,19 +293,39 @@ export async function fetchCaseCatalog(mode: CaseMode): Promise<PatientCase[]> {
           .select("id_skenario")
           .eq("id_mahasiswa", studentId)
           .eq("mode", "praktikum")
-          .in("status_evaluasi", [
-            "selesai_otomatis",
-            "perlu_ditinjau_dosen",
-            "selesai_ditinjau",
-            "tidak_cukup_data",
-            "tidak_dapat_dinilai",
-          ]);
+          .in("status_evaluasi", [...PRACTICUM_COMPLETED_STATUSES]);
 
         for (const row of (completedRows as Array<{ id_skenario?: string | null }> | null) || []) {
           if (typeof row.id_skenario === "string" && row.id_skenario) {
             completedPracticumSet.add(row.id_skenario);
           }
         }
+      }
+
+      // Gabungkan status sesi berjalan & selesai praktikum dari backend history agar kebal kendala RLS
+      try {
+        const histRes = await fetchStudentHistoryApi(studentId);
+        for (const it of histRes.items) {
+          if (!it.id_skenario) continue;
+          if (it.status_evaluasi === "berjalan" && it.mode === mode) {
+            const ts = it.waktu_mulai ? new Date(it.waktu_mulai).getTime() : 0;
+            const safeTs = Number.isFinite(ts) ? ts : 0;
+            if (
+              !activeSessionStartedAt.has(it.id_skenario) ||
+              safeTs > activeSessionStartedAt.get(it.id_skenario)!
+            ) {
+              activeSessionStartedAt.set(it.id_skenario, safeTs);
+            }
+          } else if (
+            mode === "praktikum" &&
+            it.mode === "praktikum" &&
+            (PRACTICUM_COMPLETED_STATUSES as readonly string[]).includes(it.status_evaluasi)
+          ) {
+            completedPracticumSet.add(it.id_skenario);
+          }
+        }
+      } catch (err) {
+        console.warn("Gagal menyinkronkan status sesi katalog dari backend:", err);
       }
     }
   }
@@ -537,7 +566,19 @@ async function checkHasActiveSession(skenarioId: string, mode: CaseMode): Promis
       .eq("status_evaluasi", "berjalan")
       .limit(1);
 
-    return Boolean(running && running.length > 0);
+    if (running && running.length > 0) return true;
+
+    try {
+      const histRes = await fetchStudentHistoryApi(profil.id);
+      return histRes.items.some(
+        (it) =>
+          it.id_skenario === skenarioId &&
+          it.mode === mode &&
+          it.status_evaluasi === "berjalan",
+      );
+    } catch {
+      return false;
+    }
   } catch {
     return false;
   }
@@ -597,16 +638,22 @@ async function checkHasCompletedPracticum(skenarioId: string): Promise<boolean> 
       .eq("id_mahasiswa", profil.id)
       .eq("id_skenario", skenarioId)
       .eq("mode", "praktikum")
-      .in("status_evaluasi", [
-        "selesai_otomatis",
-        "perlu_ditinjau_dosen",
-        "selesai_ditinjau",
-        "tidak_cukup_data",
-        "tidak_dapat_dinilai",
-      ])
+      .in("status_evaluasi", [...PRACTICUM_COMPLETED_STATUSES])
       .limit(1);
 
-    return Boolean(finished && finished.length > 0);
+    if (finished && finished.length > 0) return true;
+
+    try {
+      const histRes = await fetchStudentHistoryApi(profil.id);
+      return histRes.items.some(
+        (it) =>
+          it.id_skenario === skenarioId &&
+          it.mode === "praktikum" &&
+          (PRACTICUM_COMPLETED_STATUSES as readonly string[]).includes(it.status_evaluasi),
+      );
+    } catch {
+      return false;
+    }
   } catch {
     return false;
   }

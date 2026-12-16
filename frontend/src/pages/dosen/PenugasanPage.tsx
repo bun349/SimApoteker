@@ -1,3 +1,4 @@
+import { UiSelect } from "@/components/ui/UiSelect";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Link } from "react-router";
 import {
@@ -622,7 +623,7 @@ export default function PenugasanPage() {
             />
           </div>
 
-          <select
+          <UiSelect
             value={kelasFilter}
             onChange={(e) => setKelasFilter(e.target.value)}
             aria-label="Filter kelas"
@@ -634,7 +635,7 @@ export default function PenugasanPage() {
                 {k.nama_kelas}
               </option>
             ))}
-          </select>
+          </UiSelect>
         </div>
       </div>
 
@@ -1002,7 +1003,7 @@ export default function PenugasanPage() {
                 <label className="block text-xs font-semibold text-ink">
                   Skenario Praktikum
                 </label>
-                <select
+                <UiSelect
                   required
                   value={form.id_skenario}
                   onChange={(e) => setForm({ ...form, id_skenario: e.target.value })}
@@ -1018,13 +1019,13 @@ export default function PenugasanPage() {
                       {s.kode_skenario} · {s.judul} (v{s.versi})
                     </option>
                   ))}
-                </select>
+                </UiSelect>
               </div>
 
               <div className="grid gap-4 sm:grid-cols-2">
                 <div>
                   <label className="block text-xs font-semibold text-ink">Kelas Tujuan</label>
-                  <select
+                  <UiSelect
                     required
                     value={form.id_kelas}
                     onChange={(e) => setForm({ ...form, id_kelas: e.target.value })}
@@ -1038,12 +1039,12 @@ export default function PenugasanPage() {
                         {k.nama_kelas}
                       </option>
                     ))}
-                  </select>
+                  </UiSelect>
                 </div>
 
                 <div>
                   <label className="block text-xs font-semibold text-ink">Status Awal</label>
-                  <select
+                  <UiSelect
                     value={form.status}
                     onChange={(e) =>
                       setForm({ ...form, status: e.target.value as StatusTugas })
@@ -1052,7 +1053,7 @@ export default function PenugasanPage() {
                   >
                     <option value="Aktif">Aktif (Langsung Dibuka)</option>
                     <option value="Selesai">Selesai (Ditutup)</option>
-                  </select>
+                  </UiSelect>
                 </div>
               </div>
 

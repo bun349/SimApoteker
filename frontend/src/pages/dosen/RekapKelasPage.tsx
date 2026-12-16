@@ -1,3 +1,4 @@
+import { UiSelect } from "@/components/ui/UiSelect";
 import { useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { useQuery } from "@tanstack/react-query";
@@ -393,7 +394,7 @@ export default function RekapKelasPage() {
                 Tampilkan Kelas Arsip
               </label>
             </div>
-            <select
+            <UiSelect
               value={idKelas}
               onChange={(e) => handleKelasChange(e.target.value)}
               className="w-full rounded-xl border border-line bg-cream px-3.5 py-2.5 text-sm font-medium text-ink outline-none transition focus:border-navy-900 focus:bg-white"
@@ -412,7 +413,7 @@ export default function RekapKelasPage() {
                   </option>
                 );
               })}
-            </select>
+            </UiSelect>
           </div>
 
           {/* Filter Tugas / Skenario */}
@@ -420,7 +421,7 @@ export default function RekapKelasPage() {
             <label className="mb-1.5 block text-xs font-semibold text-muted">
               Tugas / Skenario
             </label>
-            <select
+            <UiSelect
               value={idTugas}
               onChange={(e) => setIdTugas(e.target.value)}
               className="w-full rounded-xl border border-line bg-cream px-3.5 py-2.5 text-sm font-medium text-ink outline-none transition focus:border-navy-900 focus:bg-white"
@@ -432,7 +433,7 @@ export default function RekapKelasPage() {
                   {t.status !== "Aktif" ? ` · ${t.status}` : ""})
                 </option>
               ))}
-            </select>
+            </UiSelect>
           </div>
 
           {/* Filter Status */}
@@ -440,7 +441,7 @@ export default function RekapKelasPage() {
             <label className="mb-1.5 block text-xs font-semibold text-muted">
               Status Evaluasi
             </label>
-            <select
+            <UiSelect
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value as RecapStatusFilter)}
               className="w-full rounded-xl border border-line bg-cream px-3.5 py-2.5 text-sm font-medium text-ink outline-none transition focus:border-navy-900 focus:bg-white"
@@ -450,7 +451,7 @@ export default function RekapKelasPage() {
               <option value="perlu_ditinjau">Perlu Ditinjau</option>
               <option value="belum_mengerjakan">Belum Mengerjakan</option>
               <option value="tidak_cukup_data">Tidak Cukup Data</option>
-            </select>
+            </UiSelect>
           </div>
 
           {/* Pencarian Praktikan */}
@@ -914,7 +915,7 @@ export default function RekapKelasPage() {
 
             <label className="inline-flex items-center gap-1.5">
               <span>Baris:</span>
-              <select
+              <UiSelect
                 value={pageSize}
                 onChange={(e) => setPageSize(Number(e.target.value))}
                 className="rounded-lg border border-line bg-white px-2 py-1 text-xs font-semibold text-ink outline-none focus:border-navy-900"
@@ -924,7 +925,7 @@ export default function RekapKelasPage() {
                     {sz}
                   </option>
                 ))}
-              </select>
+              </UiSelect>
             </label>
           </div>
 

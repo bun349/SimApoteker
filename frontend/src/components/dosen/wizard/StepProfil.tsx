@@ -1,3 +1,4 @@
+import { UiSelect } from "@/components/ui/UiSelect";
 import { useId } from "react";
 import { ChevronDown } from "lucide-react";
 import {
@@ -45,7 +46,7 @@ function Select({
   const list = options.some((o) => o.value === value) || !value ? options : [{ value, label: value }, ...options];
   return (
     <div className="relative">
-      <select
+      <UiSelect hideChevron
         id={id}
         value={value}
         onChange={(e) => onChange(e.target.value)}
@@ -61,7 +62,7 @@ function Select({
             {o.label}
           </option>
         ))}
-      </select>
+      </UiSelect>
       <ChevronDown size={16} className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-muted" />
     </div>
   );

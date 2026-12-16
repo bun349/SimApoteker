@@ -1,3 +1,4 @@
+import { UiSelect } from "@/components/ui/UiSelect";
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
@@ -405,7 +406,7 @@ export default function DocumentationPage() {
               Dokumentasi Konseling
             </h1>
             <p className="text-xs text-muted">
-              Catat hasil konseling sesuai Formulir 5 &amp; 7 Permenkes 73/2016.
+              Catat hasil konseling sesuai standar Permenkes 73/2016.
             </p>
           </div>
         </div>
@@ -495,7 +496,7 @@ export default function DocumentationPage() {
               <label className="mb-1 block text-xs font-semibold text-navy-900">
                 Jenis Kelamin
               </label>
-              <select
+              <UiSelect
                 value={form.jenis_kelamin}
                 onChange={(e) => updateField("jenis_kelamin", e.target.value)}
                 className="w-full rounded-xl border border-line bg-white px-3 py-2 text-sm outline-none focus:border-navy-900"
@@ -503,7 +504,7 @@ export default function DocumentationPage() {
                 <option value="">Pilih...</option>
                 <option value="Laki-laki">Laki-laki</option>
                 <option value="Perempuan">Perempuan</option>
-              </select>
+              </UiSelect>
             </div>
             <div>
               <label className="mb-1 block text-xs font-semibold text-navy-900">

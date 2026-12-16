@@ -1,5 +1,5 @@
-import { useEffect, useRef } from "react";
-import { AArrowDown, AArrowUp, MessagesSquare } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { MessagesSquare, Minus, Plus } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 export interface Msg {
@@ -20,9 +20,30 @@ interface Props {
 
 export function TranscriptPanel({ messages, fontSize, onFontSize, typing = false, emptyHint }: Props) {
   const endRef = useRef<HTMLDivElement>(null);
+  const fontMenuRef = useRef<HTMLDivElement>(null);
+  const [fontMenuOpen, setFontMenuOpen] = useState(false);
+
   useEffect(() => {
     endRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
   }, [messages.length, typing]);
+
+  useEffect(() => {
+    if (!fontMenuOpen) return;
+    const onPointerDown = (e: MouseEvent) => {
+      if (fontMenuRef.current && !fontMenuRef.current.contains(e.target as Node)) {
+        setFontMenuOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setFontMenuOpen(false);
+    };
+    document.addEventListener("mousedown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [fontMenuOpen]);
 
   return (
     <section className="flex h-full min-h-0 flex-col overflow-hidden rounded-2xl border border-line bg-white">
@@ -33,25 +54,62 @@ export function TranscriptPanel({ messages, fontSize, onFontSize, typing = false
             {messages.length}
           </span>
         </h2>
-        <div className="inline-flex overflow-hidden rounded-lg border border-line bg-white text-muted">
+        <div ref={fontMenuRef} className="relative">
           <button
             type="button"
-            onClick={() => onFontSize(-1)}
-            aria-label="Perkecil huruf"
-            title="Perkecil huruf"
-            className="inline-flex items-center justify-center px-2.5 py-1.5 transition hover:bg-slate-50 hover:text-ink"
+            onClick={() => setFontMenuOpen((v) => !v)}
+            title="Atur ukuran huruf"
+            aria-label="Atur ukuran huruf"
+            aria-expanded={fontMenuOpen}
+            className={cn(
+              "grid h-9 w-9 place-items-center rounded-xl text-sm font-bold tracking-tight transition",
+              fontMenuOpen
+                ? "bg-slate-100 text-navy-900"
+                : "text-muted hover:bg-slate-100 hover:text-ink",
+            )}
           >
-            <AArrowDown size={16} />
+            Aa
           </button>
-          <button
-            type="button"
-            onClick={() => onFontSize(1)}
-            aria-label="Perbesar huruf"
-            title="Perbesar huruf"
-            className="inline-flex items-center justify-center border-l border-line px-2.5 py-1.5 transition hover:bg-slate-50 hover:text-ink"
-          >
-            <AArrowUp size={16} />
-          </button>
+
+          {fontMenuOpen && (
+            <div
+              role="dialog"
+              aria-label="Pengaturan ukuran huruf"
+              className="absolute right-0 top-full z-50 mt-2 flex items-center gap-2 rounded-2xl border border-line bg-white p-2 shadow-xl"
+            >
+              <button
+                type="button"
+                onClick={() => onFontSize(-1)}
+                disabled={fontSize <= 12}
+                title="Perkecil ukuran huruf"
+                aria-label="Perkecil ukuran huruf"
+                className="grid h-9 w-9 place-items-center rounded-xl border border-line bg-white text-ink transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                <Minus size={15} />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => onFontSize(14 - fontSize)}
+                title="Reset ukuran huruf ke default (14)"
+                aria-label={`Ukuran huruf ${fontSize}, klik untuk reset ke 14`}
+                className="min-w-8 px-1 text-center text-sm font-semibold tabular-nums text-ink transition hover:text-navy-900"
+              >
+                {fontSize}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => onFontSize(1)}
+                disabled={fontSize >= 20}
+                title="Perbesar ukuran huruf"
+                aria-label="Perbesar ukuran huruf"
+                className="grid h-9 w-9 place-items-center rounded-xl bg-navy-900 text-white transition hover:bg-navy-800 disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                <Plus size={15} />
+              </button>
+            </div>
+          )}
         </div>
       </div>
 

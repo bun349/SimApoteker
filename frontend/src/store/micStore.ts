@@ -1,6 +1,6 @@
 import { create } from "zustand";
 
-type MicStatus = "idle" | "checking" | "ready" | "denied" | "not_found";
+type MicStatus = "idle" | "prompt" | "checking" | "ready" | "denied" | "not_found";
 interface Device { id: string; label: string }
 
 interface MicState {
@@ -10,6 +10,8 @@ interface MicState {
   selectedId: string | null;
   level: number;
   check: () => Promise<void>;
+  /** Cek status izin tanpa memunculkan prompt browser. */
+  probe: () => Promise<void>;
   select: (id: string) => void;
   test: () => Promise<void>;
 }
@@ -44,6 +46,18 @@ export const useMicStore = create<MicState>((set, get) => ({
     } catch (e) {
       const name = (e as DOMException).name;
       set({ status: name === "NotFoundError" ? "not_found" : "denied", deviceLabel: null });
+    }
+  },
+
+  probe: async () => {
+    if (get().status === "ready") return;
+    try {
+      const perm = await navigator.permissions?.query({ name: "microphone" as PermissionName });
+      if (perm?.state === "granted") return get().check();
+      set({ status: perm?.state === "denied" ? "denied" : "prompt" });
+    } catch {
+      // Permissions API tidak mendukung "microphone" (mis. browser lama)
+      set({ status: "prompt" });
     }
   },
 

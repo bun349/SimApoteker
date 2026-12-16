@@ -1,3 +1,4 @@
+import { UiSelect } from "@/components/ui/UiSelect";
 import { useState } from "react";
 import { ChevronDown, Info, PlusCircle, Trash2, TriangleAlert } from "lucide-react";
 import {
@@ -287,25 +288,25 @@ export function StepRubrik({ form, onChange, jenisSkenario, profil, klinisValues
                   </div>
                   <div>
                     <label className={lbl}>Kategori Kompetensi</label>
-                    <select
+                    <UiSelect
                       value={(KATEGORI as readonly string[]).includes(r.kategori) ? r.kategori : ""}
                       onChange={(e) => set(r.key, { kategori: e.target.value })}
                       className={cn(base, tone.default)}
                     >
                       <option value="" disabled>Pilih kategori...</option>
                       {KATEGORI.map((k) => <option key={k} value={k}>{k}</option>)}
-                    </select>
+                    </UiSelect>
                   </div>
                   <div>
                     <label className={lbl}>Tingkat Bobot</label>
-                    <select
+                    <UiSelect
                       value={r.bobot ? String(r.bobot) : ""}
                       onChange={(e) => set(r.key, { bobot: Number(e.target.value) })}
                       className={cn(base, tone.default)}
                     >
                       <option value="" disabled>Pilih bobot...</option>
                       {BOBOT.map((b) => <option key={b.value} value={b.value}>{b.label}</option>)}
-                    </select>
+                    </UiSelect>
                   </div>
                 </div>
                 {(isDup || badId) && (

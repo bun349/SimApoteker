@@ -1,3 +1,4 @@
+import { UiSelect } from "@/components/ui/UiSelect";
 import { useState } from "react";
 import { ChevronDown, Info, PlusCircle, ShieldAlert, Trash2, TriangleAlert } from "lucide-react";
 import {
@@ -167,7 +168,7 @@ export function StepPenalti({ form, onChange }: Props) {
                   </div>
                   <div>
                     <label className={lbl}>Kategori Penalti</label>
-                    <select
+                    <UiSelect
                       disabled={r.gagal}
                       value={r.gagal ? GLOBAL : (KATEGORI as readonly string[]).includes(r.kategori) ? r.kategori : ""}
                       onChange={(e) => set(r.key, { kategori: e.target.value })}
@@ -181,7 +182,7 @@ export function StepPenalti({ form, onChange }: Props) {
                           {KATEGORI.map((k) => <option key={k} value={k}>{k}</option>)}
                         </>
                       )}
-                    </select>
+                    </UiSelect>
                   </div>
                 </div>
                 {(isDup || badId) && (

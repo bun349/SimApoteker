@@ -11,7 +11,7 @@ export default function CaseBriefPage() {
   const [sp] = useSearchParams();
   const mode: SessionKind = sp.get("mode") === "mandiri" ? "mandiri" : "praktikum";
   const tugasId = sp.get("tugas");
-  const goBack = useGoBack(mode === "mandiri" ? "/?mode=mandiri" : "/");
+  const goBack = useGoBack(mode === "mandiri" ? "/simulasi" : "/");
   const { data, isLoading, isError } = useCaseDetail(id, mode, tugasId);
 
   if (isLoading) {

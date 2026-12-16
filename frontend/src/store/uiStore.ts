@@ -3,23 +3,55 @@ import { persist } from "zustand/middleware";
 
 export type ThemeMode = "light" | "dark";
 
-export const UI_SCALE_MIN = 80;
-export const UI_SCALE_MAX = 120;
-export const UI_SCALE_STEP = 5;
-export const UI_SCALE_DEFAULT = 100;
-const BASE_FONT_PX = 16;
+export const FONT_SIZE_MIN = 12;
+export const FONT_SIZE_MAX = 22;
+export const FONT_SIZE_STEP = 1;
+export const FONT_SIZE_DEFAULT = 16;
 
-function clampScale(value: number): number {
-  const rounded = Math.round(value / UI_SCALE_STEP) * UI_SCALE_STEP;
-  return Math.min(UI_SCALE_MAX, Math.max(UI_SCALE_MIN, rounded));
+const BASE_TEXT_REM: Record<string, number> = {
+  "--text-xs": 0.75,
+  "--text-sm": 0.875,
+  "--text-base": 1,
+  "--text-lg": 1.125,
+  "--text-xl": 1.25,
+  "--text-2xl": 1.5,
+  "--text-3xl": 1.875,
+  "--text-4xl": 2.25,
+};
+
+function clampFontSize(value: number): number {
+  if (!Number.isFinite(value)) return FONT_SIZE_DEFAULT;
+  const rounded = Math.round(value / FONT_SIZE_STEP) * FONT_SIZE_STEP;
+  return Math.min(FONT_SIZE_MAX, Math.max(FONT_SIZE_MIN, rounded));
 }
 
-export function applyUiPreferences(theme: ThemeMode, uiScale: number) {
+export function applyUiPreferences(theme: ThemeMode, fontSize: number) {
   if (typeof document === "undefined") return;
   const root = document.documentElement;
   root.classList.toggle("dark", theme === "dark");
   root.style.colorScheme = theme;
-  root.style.fontSize = `${(clampScale(uiScale) / 100) * BASE_FONT_PX}px`;
+
+  // Pastikan html font-size tetap default (16px) agar layout, padding, dan kartu tidak ikut membesar/mengecil
+  root.style.fontSize = "";
+
+  const clamped = clampFontSize(fontSize);
+  const ratio = clamped / FONT_SIZE_DEFAULT;
+
+  for (const [varName, baseRem] of Object.entries(BASE_TEXT_REM)) {
+    if (clamped === FONT_SIZE_DEFAULT) {
+      root.style.removeProperty(varName);
+    } else {
+      root.style.setProperty(varName, `${(baseRem * ratio).toFixed(4)}rem`);
+    }
+  }
+
+  if (document.body) {
+    if (clamped === FONT_SIZE_DEFAULT) {
+      document.body.style.fontSize = "";
+    } else {
+      document.body.style.fontSize = `${clamped}px`;
+    }
+  }
 
   const faviconHref = theme === "dark" ? "/images/logo4.png" : "/images/logo3.png";
   document
@@ -36,16 +68,18 @@ interface UiState {
   mobileOpen: boolean;  // mobile: true = drawer terbuka
   tourRequestId: number;
   theme: ThemeMode;
-  uiScale: number;      // persentase skala tampilan (80..120, default 100)
+  fontSize: number;     // ukuran huruf dasar dalam px (12..22, default 16)
+  lastSectionPaths: Record<string, string>;
   toggleSidebar: () => void;
   setMobileOpen: (v: boolean) => void;
   requestTourStart: () => void;
   setTheme: (theme: ThemeMode) => void;
   toggleTheme: () => void;
-  setUiScale: (scale: number) => void;
-  increaseScale: () => void;
-  decreaseScale: () => void;
-  resetScale: () => void;
+  setFontSize: (size: number) => void;
+  increaseFontSize: () => void;
+  decreaseFontSize: () => void;
+  resetFontSize: () => void;
+  setSectionPath: (section: string, fullPath: string) => void;
 }
 
 export const useUiStore = create<UiState>()(
@@ -55,7 +89,8 @@ export const useUiStore = create<UiState>()(
       mobileOpen: false,
       tourRequestId: 0,
       theme: "light",
-      uiScale: UI_SCALE_DEFAULT,
+      fontSize: FONT_SIZE_DEFAULT,
+      lastSectionPaths: {},
       toggleSidebar: () => {
         const isDesktop = window.matchMedia("(min-width: 1024px)").matches;
         if (isDesktop) set({ collapsed: !get().collapsed });
@@ -64,44 +99,57 @@ export const useUiStore = create<UiState>()(
       setMobileOpen: (v) => set({ mobileOpen: v }),
       requestTourStart: () => set((s) => ({ tourRequestId: s.tourRequestId + 1, mobileOpen: false })),
       setTheme: (theme) => {
-        applyUiPreferences(theme, get().uiScale);
+        applyUiPreferences(theme, get().fontSize);
         set({ theme });
       },
       toggleTheme: () => {
         const next: ThemeMode = get().theme === "dark" ? "light" : "dark";
-        applyUiPreferences(next, get().uiScale);
+        applyUiPreferences(next, get().fontSize);
         set({ theme: next });
       },
-      setUiScale: (scale) => {
-        const next = clampScale(scale);
+      setFontSize: (size) => {
+        const next = clampFontSize(size);
         applyUiPreferences(get().theme, next);
-        set({ uiScale: next });
+        set({ fontSize: next });
       },
-      increaseScale: () => {
-        const next = clampScale(get().uiScale + UI_SCALE_STEP);
+      increaseFontSize: () => {
+        const next = clampFontSize(get().fontSize + FONT_SIZE_STEP);
         applyUiPreferences(get().theme, next);
-        set({ uiScale: next });
+        set({ fontSize: next });
       },
-      decreaseScale: () => {
-        const next = clampScale(get().uiScale - UI_SCALE_STEP);
+      decreaseFontSize: () => {
+        const next = clampFontSize(get().fontSize - FONT_SIZE_STEP);
         applyUiPreferences(get().theme, next);
-        set({ uiScale: next });
+        set({ fontSize: next });
       },
-      resetScale: () => {
-        applyUiPreferences(get().theme, UI_SCALE_DEFAULT);
-        set({ uiScale: UI_SCALE_DEFAULT });
+      resetFontSize: () => {
+        applyUiPreferences(get().theme, FONT_SIZE_DEFAULT);
+        set({ fontSize: FONT_SIZE_DEFAULT });
       },
+      setSectionPath: (section, fullPath) =>
+        set((s) =>
+          s.lastSectionPaths[section] === fullPath
+            ? s
+            : { lastSectionPaths: { ...s.lastSectionPaths, [section]: fullPath } },
+        ),
     }),
     {
       name: "ui-store",
       partialize: (s) => ({
         collapsed: s.collapsed,
         theme: s.theme,
-        uiScale: s.uiScale,
+        fontSize: s.fontSize,
       }), // mobileOpen & tourRequestId tidak disimpan
       onRehydrateStorage: () => (state) => {
         if (state) {
-          applyUiPreferences(state.theme ?? "light", state.uiScale ?? UI_SCALE_DEFAULT);
+          const validSize =
+            typeof state.fontSize === "number" &&
+            state.fontSize >= FONT_SIZE_MIN &&
+            state.fontSize <= FONT_SIZE_MAX
+              ? state.fontSize
+              : FONT_SIZE_DEFAULT;
+          state.fontSize = validSize;
+          applyUiPreferences(state.theme ?? "light", validSize);
         }
       },
     },
@@ -110,5 +158,5 @@ export const useUiStore = create<UiState>()(
 
 if (typeof document !== "undefined") {
   const s = useUiStore.getState();
-  applyUiPreferences(s.theme, s.uiScale);
+  applyUiPreferences(s.theme, s.fontSize);
 }

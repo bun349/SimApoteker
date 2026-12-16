@@ -19,9 +19,9 @@ import {
 } from "lucide-react";
 import { useAuthStore } from "@/store/authStore";
 import {
-  UI_SCALE_DEFAULT,
-  UI_SCALE_MAX,
-  UI_SCALE_MIN,
+  FONT_SIZE_DEFAULT,
+  FONT_SIZE_MAX,
+  FONT_SIZE_MIN,
   useUiStore,
 } from "@/store/uiStore";
 import { changePassword, fetchAccountClasses } from "@/api/auth";
@@ -57,11 +57,11 @@ export default function AccountSettingsPage() {
   const {
     theme,
     setTheme,
-    uiScale,
-    setUiScale,
-    increaseScale,
-    decreaseScale,
-    resetScale,
+    fontSize,
+    setFontSize,
+    increaseFontSize,
+    decreaseFontSize,
+    resetFontSize,
   } = useUiStore();
 
   const [showPasswordForm, setShowPasswordForm] = useState(false);
@@ -261,60 +261,60 @@ export default function AccountSettingsPage() {
               </div>
             </div>
 
-            {/* Ukuran Web */}
+            {/* Ukuran Huruf */}
             <div className="flex flex-col gap-3 border-t border-line pt-5 sm:flex-row sm:items-center sm:justify-between">
               <div>
-                <p className="text-sm font-semibold text-ink">Ukuran Tampilan Web</p>
+                <p className="text-sm font-semibold text-ink">Ukuran Huruf</p>
                 <p className="text-xs text-muted">
-                  Perkecil atau perbesar skala seluruh teks, kartu, dan tata letak (80% – 120%).
+                  Perkecil atau perbesar ukuran huruf pada web tanpa mengubah tata letak (12 – 22).
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 <div className="inline-flex items-center rounded-xl border border-line bg-cream p-1">
                   <button
                     type="button"
-                    onClick={decreaseScale}
-                    disabled={uiScale <= UI_SCALE_MIN}
-                    aria-label="Perkecil ukuran web"
+                    onClick={decreaseFontSize}
+                    disabled={fontSize <= FONT_SIZE_MIN}
+                    aria-label="Perkecil ukuran huruf"
                     className="grid h-8 w-8 place-items-center rounded-lg text-ink transition hover:bg-white disabled:cursor-not-allowed disabled:opacity-40"
                   >
                     <Minus size={14} />
                   </button>
-                  <span className="min-w-12 text-center text-xs font-bold tabular-nums text-navy-900">
-                    {uiScale}%
+                  <span className="min-w-10 text-center text-xs font-bold tabular-nums text-navy-900">
+                    {fontSize}
                   </span>
                   <button
                     type="button"
-                    onClick={increaseScale}
-                    disabled={uiScale >= UI_SCALE_MAX}
-                    aria-label="Perbesar ukuran web"
+                    onClick={increaseFontSize}
+                    disabled={fontSize >= FONT_SIZE_MAX}
+                    aria-label="Perbesar ukuran huruf"
                     className="grid h-8 w-8 place-items-center rounded-lg text-ink transition hover:bg-white disabled:cursor-not-allowed disabled:opacity-40"
                   >
                     <Plus size={14} />
                   </button>
                 </div>
 
-                {[85, 90, 100, 110].map((preset) => (
+                {[14, 16, 18, 20].map((preset) => (
                   <button
                     key={preset}
                     type="button"
-                    onClick={() => setUiScale(preset)}
+                    onClick={() => setFontSize(preset)}
                     className={cn(
                       "rounded-lg border px-2.5 py-1.5 text-xs font-semibold tabular-nums transition",
-                      uiScale === preset
+                      fontSize === preset
                         ? "border-navy-900 bg-navy-900 text-white"
                         : "border-line bg-white text-muted hover:text-ink",
                     )}
                   >
-                    {preset}%
+                    {preset}
                   </button>
                 ))}
 
-                {uiScale !== UI_SCALE_DEFAULT && (
+                {fontSize !== FONT_SIZE_DEFAULT && (
                   <button
                     type="button"
-                    onClick={resetScale}
-                    title="Kembalikan ke 100%"
+                    onClick={resetFontSize}
+                    title={`Kembalikan ke ${FONT_SIZE_DEFAULT}`}
                     className="inline-flex items-center gap-1 rounded-lg border border-line bg-white px-2.5 py-1.5 text-xs font-semibold text-muted transition hover:text-ink"
                   >
                     <RotateCcw size={12} /> Reset

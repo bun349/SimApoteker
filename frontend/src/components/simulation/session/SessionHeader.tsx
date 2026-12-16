@@ -55,7 +55,7 @@ export function SessionHeader({
           className={
             isOvertime
               ? "inline-flex items-center gap-2 whitespace-nowrap rounded-full border border-amber-300 bg-amber-50 px-4 py-1.5 text-sm tabular-nums text-amber-900"
-              : "inline-flex items-center gap-2 whitespace-nowrap rounded-full bg-[#EEF2FF] px-4 py-1.5 text-sm tabular-nums dark:bg-indigo-500/15"
+              : "inline-flex items-center gap-2 whitespace-nowrap rounded-full border border-sky-200/80 bg-sky-50 px-4 py-1.5 text-sm tabular-nums dark:border-[#263852] dark:bg-[#162338]"
           }
           title={
             isOvertime
@@ -67,13 +67,13 @@ export function SessionHeader({
         >
           <Timer
             size={15}
-            className={isOvertime ? "text-amber-700" : "text-[#3B5BDB] dark:text-indigo-300"}
+            className={isOvertime ? "text-amber-700" : "text-navy-900 dark:text-gold-400"}
           />
           <span
             className={
               isOvertime
                 ? "font-bold text-amber-900"
-                : "font-bold text-slate-900 dark:text-slate-100"
+                : "font-bold text-navy-900 dark:text-slate-100"
             }
           >
             {elapsed}
@@ -83,7 +83,7 @@ export function SessionHeader({
               className={
                 isOvertime
                   ? "text-xs font-medium text-amber-700"
-                  : "text-xs font-medium text-slate-400 dark:text-slate-400"
+                  : "text-xs font-medium text-muted dark:text-slate-400"
               }
             >
               /{limit}

@@ -1,10 +1,13 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Check,
   Clock,
   Copy,
   Download,
+  Highlighter,
   MessageSquare,
+  Minus,
+  Plus,
   Search,
   ShieldAlert,
   X,
@@ -30,6 +33,7 @@ interface TranscriptDrawerProps {
   pactCriteria: PactCriterionItem[];
   criticalErrors: CriticalErrorItem[];
   studentSpeakerLabel?: string;
+  inline?: boolean;
 }
 
 function escapeRegExp(str: string): string {
@@ -62,11 +66,33 @@ export function TranscriptDrawer({
   pactCriteria,
   criticalErrors,
   studentSpeakerLabel = "Anda",
+  inline = false,
 }: TranscriptDrawerProps) {
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<DrawerFilter>("semua");
   const [fontSize, setFontSize] = useState(14);
+  const [fontMenuOpen, setFontMenuOpen] = useState(false);
+  const [showAnnotations, setShowAnnotations] = useState(true);
   const [copied, setCopied] = useState(false);
+  const fontMenuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!fontMenuOpen) return;
+    const onPointerDown = (e: MouseEvent) => {
+      if (fontMenuRef.current && !fontMenuRef.current.contains(e.target as Node)) {
+        setFontMenuOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setFontMenuOpen(false);
+    };
+    document.addEventListener("mousedown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [fontMenuOpen]);
 
   const enriched = useMemo(() => {
     return transcript.map((row, idx) => {
@@ -137,7 +163,7 @@ export function TranscriptDrawer({
   }, [enriched, filter, query]);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open || inline) return;
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     const onKey = (e: KeyboardEvent) => {
@@ -148,9 +174,9 @@ export function TranscriptDrawer({
       document.body.style.overflow = prevOverflow;
       window.removeEventListener("keydown", onKey);
     };
-  }, [open, onClose]);
+  }, [open, inline, onClose]);
 
-  if (!open) return null;
+  if (!open && !inline) return null;
 
   const plainText = enriched
     .map(
@@ -181,34 +207,31 @@ export function TranscriptDrawer({
     URL.revokeObjectURL(url);
   };
 
-  return (
-    <div
-      className="fixed inset-0 z-50 flex justify-end bg-slate-900/35 backdrop-blur-[1px] print:hidden"
-      role="dialog"
-      aria-modal="true"
-      aria-label="Transkrip Sesi"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
-    >
-      <div className="flex h-full w-full max-w-2xl flex-col bg-cream shadow-xl">
+  const panelContent = (
+      <div
+        className={cn(
+          "flex flex-col bg-cream",
+          inline
+            ? "max-h-[75vh] w-full overflow-hidden rounded-2xl border border-line shadow-sm"
+            : "h-full w-full max-w-2xl shadow-xl",
+        )}
+      >
         {/* Header Tenang & Ringkas */}
         <div className="border-b border-line bg-white px-6 py-4">
           <div className="flex items-start justify-between gap-3">
             <div>
-              <p className="font-mono text-[11px] font-medium text-muted">
-                Sesi {sessionCode}
-              </p>
-              <h2 className="mt-0.5 text-lg font-bold text-navy-900">Transkrip Percakapan</h2>
+              <h2 className="text-lg font-bold text-navy-900">Transkrip Percakapan</h2>
             </div>
-            <button
-              type="button"
-              onClick={onClose}
-              className="rounded-lg border border-line bg-white p-1.5 text-muted transition hover:bg-slate-50 hover:text-ink"
-              aria-label="Tutup Transkrip"
-            >
-              <X size={17} />
-            </button>
+            {!inline && (
+              <button
+                type="button"
+                onClick={onClose}
+                className="rounded-lg border border-line bg-white p-1.5 text-muted transition hover:bg-slate-50 hover:text-ink"
+                aria-label="Tutup Transkrip"
+              >
+                <X size={17} />
+              </button>
+            )}
           </div>
 
           {/* Search, Filter & Ukuran Teks */}
@@ -222,7 +245,7 @@ export function TranscriptDrawer({
                 type="text"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder="Cari kata atau kode giliran (mis. MHS-03)..."
+                placeholder="Cari kata atau kode..."
                 className="w-full rounded-xl border border-line bg-cream py-1.5 pl-8 pr-3 text-xs text-ink placeholder:text-muted/70 outline-none transition focus:border-navy-900 focus:bg-white"
               />
             </div>
@@ -251,24 +274,82 @@ export function TranscriptDrawer({
               ))}
             </div>
 
-            <div className="flex items-center rounded-xl border border-line bg-white text-[11px] font-semibold text-muted">
+            <button
+              type="button"
+              onClick={() => setShowAnnotations((v) => !v)}
+              aria-pressed={showAnnotations}
+              title={
+                showAnnotations
+                  ? "Sembunyikan sorotan kuning dan butir penilaian"
+                  : "Tampilkan sorotan kuning dan butir penilaian"
+              }
+              className={cn(
+                "inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-[11px] font-semibold transition",
+                showAnnotations
+                  ? "border-gold-400/70 bg-gold-100/80 text-navy-900 hover:bg-gold-100"
+                  : "border-line bg-white text-muted hover:bg-slate-50 hover:text-ink",
+              )}
+            >
+              <Highlighter size={13} />
+              Sorotan &amp; Butir
+            </button>
+
+            <div ref={fontMenuRef} className="relative">
               <button
                 type="button"
-                onClick={() => setFontSize((s) => Math.max(12, s - 1))}
-                className="px-2 py-1 transition hover:text-ink"
-                aria-label="Perkecil teks"
+                onClick={() => setFontMenuOpen((v) => !v)}
+                title="Atur ukuran huruf transkrip"
+                aria-label="Atur ukuran huruf transkrip"
+                aria-expanded={fontMenuOpen}
+                className={cn(
+                  "grid h-8 w-8 place-items-center rounded-xl border border-line text-xs font-bold tracking-tight transition",
+                  fontMenuOpen
+                    ? "bg-slate-100 text-navy-900"
+                    : "bg-white text-muted hover:bg-slate-100 hover:text-ink",
+                )}
               >
-                A-
+                Aa
               </button>
-              <span className="h-3 w-px bg-line" />
-              <button
-                type="button"
-                onClick={() => setFontSize((s) => Math.min(18, s + 1))}
-                className="px-2 py-1 transition hover:text-ink"
-                aria-label="Perbesar teks"
-              >
-                A+
-              </button>
+
+              {fontMenuOpen && (
+                <div
+                  role="dialog"
+                  aria-label="Pengaturan ukuran huruf transkrip"
+                  className="absolute right-0 top-full z-50 mt-2 flex items-center gap-2 rounded-2xl border border-line bg-white p-2 shadow-xl"
+                >
+                  <button
+                    type="button"
+                    onClick={() => setFontSize((s) => Math.max(12, s - 1))}
+                    disabled={fontSize <= 12}
+                    title="Perkecil ukuran huruf"
+                    aria-label="Perkecil ukuran huruf"
+                    className="grid h-9 w-9 place-items-center rounded-xl border border-line bg-white text-ink transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
+                  >
+                    <Minus size={15} />
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setFontSize(14)}
+                    title="Reset ukuran huruf ke default (14)"
+                    aria-label={`Ukuran huruf ${fontSize}, klik untuk reset ke 14`}
+                    className="min-w-8 px-1 text-center text-sm font-semibold tabular-nums text-ink transition hover:text-navy-900"
+                  >
+                    {fontSize}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setFontSize((s) => Math.min(18, s + 1))}
+                    disabled={fontSize >= 18}
+                    title="Perbesar ukuran huruf"
+                    aria-label="Perbesar ukuran huruf"
+                    className="grid h-9 w-9 place-items-center rounded-xl bg-navy-900 text-white transition hover:bg-navy-800 disabled:cursor-not-allowed disabled:opacity-40"
+                  >
+                    <Plus size={15} />
+                  </button>
+                </div>
+              )}
             </div>
           </div>
         </div>
@@ -307,8 +388,8 @@ export function TranscriptDrawer({
               const hasError = item.matchedErrors.length > 0;
               const highlights = [
                 ...(query.trim() ? [query.trim()] : []),
-                ...item.matchedErrors.map((e) => e.kutipan || ""),
-                ...item.matchedEvidence.map((e) => e.quote),
+                ...(showAnnotations ? item.matchedErrors.map((e) => e.kutipan || "") : []),
+                ...(showAnnotations ? item.matchedEvidence.map((e) => e.quote) : []),
               ];
 
               return (
@@ -363,7 +444,8 @@ export function TranscriptDrawer({
                       {renderHighlightedText(item.row.teks, highlights)}
                     </p>
 
-                    {(item.matchedEvidence.length > 0 || item.matchedErrors.length > 0) && (
+                    {showAnnotations &&
+                      (item.matchedEvidence.length > 0 || item.matchedErrors.length > 0) && (
                       <div
                         className={cn(
                           "mt-2.5 flex flex-wrap gap-1.5 border-t pt-2.5",
@@ -416,15 +498,32 @@ export function TranscriptDrawer({
               {copied ? "Tersalin" : "Salin Teks"}
             </button>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded-xl bg-navy-900 px-4 py-2 text-xs font-semibold text-white transition hover:bg-navy-800"
-          >
-            Tutup
-          </button>
+          {!inline && (
+            <button
+              type="button"
+              onClick={onClose}
+              className="rounded-xl bg-navy-900 px-4 py-2 text-xs font-semibold text-white transition hover:bg-navy-800"
+            >
+              Tutup
+            </button>
+          )}
         </div>
       </div>
+  );
+
+  if (inline) return panelContent;
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex justify-end bg-slate-900/35 backdrop-blur-[1px] print:hidden"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Transkrip Sesi"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      {panelContent}
     </div>
   );
 }

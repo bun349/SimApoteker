@@ -36,7 +36,7 @@ const HIGHLIGHTS = [
   {
     icon: FileText,
     title: "Dokumentasi Konseling",
-    desc: "Latihan pencatatan konseling sesuai Formulir 5 & 7 Permenkes 73/2016.",
+    desc: "Latihan pencatatan konseling sesuai standar Permenkes 73/2016.",
   },
 ];
 

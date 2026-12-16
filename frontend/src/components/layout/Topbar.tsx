@@ -5,7 +5,12 @@ import { useQueryClient } from "@tanstack/react-query";
 import { signOut } from "@/api/auth";
 import { homeFor } from "@/lib/roles";
 import type { Role } from "@/types/auth";
-import { UI_SCALE_MAX, UI_SCALE_MIN, useUiStore } from "@/store/uiStore";
+import {
+  FONT_SIZE_DEFAULT,
+  FONT_SIZE_MAX,
+  FONT_SIZE_MIN,
+  useUiStore,
+} from "@/store/uiStore";
 import { cn } from "@/lib/utils";
 import { DeadlineBell } from "./DeadlineBell";
 
@@ -31,14 +36,34 @@ export function Topbar({ user }: { user?: TopbarUser }) {
     toggleSidebar,
     theme,
     toggleTheme,
-    uiScale,
-    increaseScale,
-    decreaseScale,
-    resetScale,
+    fontSize,
+    increaseFontSize,
+    decreaseFontSize,
+    resetFontSize,
   } = useUiStore();
   const qc = useQueryClient();
   const [menuOpen, setMenuOpen] = useState(false);
+  const [fontMenuOpen, setFontMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
+  const fontMenuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!fontMenuOpen) return;
+    const onPointerDown = (e: MouseEvent) => {
+      if (fontMenuRef.current && !fontMenuRef.current.contains(e.target as Node)) {
+        setFontMenuOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setFontMenuOpen(false);
+    };
+    document.addEventListener("mousedown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [fontMenuOpen]);
 
   useEffect(() => {
     if (!menuOpen) return;
@@ -75,14 +100,14 @@ export function Topbar({ user }: { user?: TopbarUser }) {
   };
 
   return (
-    <header className="sticky top-0 z-50 flex h-16 shrink-0 items-center justify-between gap-4 border-b border-line bg-white/95 px-4 backdrop-blur-sm lg:px-6 print:hidden">
+    <header className="sticky top-0 z-50 flex h-16 shrink-0 items-center justify-between gap-4 border-b border-line bg-white/95 pl-3 pr-4 backdrop-blur-sm lg:pl-3 lg:pr-6 print:hidden">
       <div className="flex items-center gap-3">
         <button
           type="button"
           data-tour="topbar-sidebar-toggle"
           aria-label="Toggle Sidebar"
           onClick={toggleSidebar}
-          className="grid h-9 w-9 place-items-center rounded-xl text-muted transition hover:bg-slate-100 hover:text-ink"
+          className="grid h-10 w-10 place-items-center rounded-xl text-muted transition hover:bg-slate-100 hover:text-ink"
         >
           <Menu size={18} />
         </button>
@@ -109,43 +134,6 @@ export function Topbar({ user }: { user?: TopbarUser }) {
       </div>
 
       <div className="flex items-center gap-2">
-        {/* Kontrol Perbesar / Perkecil Tampilan Web */}
-        <div
-          className="hidden items-center rounded-xl border border-line bg-cream/70 p-0.5 sm:inline-flex"
-          role="group"
-          aria-label="Ukuran tampilan web"
-        >
-          <button
-            type="button"
-            onClick={decreaseScale}
-            disabled={uiScale <= UI_SCALE_MIN}
-            title="Perkecil tampilan web"
-            aria-label="Perkecil tampilan web"
-            className="grid h-8 w-8 place-items-center rounded-lg text-muted transition hover:bg-white hover:text-ink disabled:cursor-not-allowed disabled:opacity-40"
-          >
-            <Minus size={14} />
-          </button>
-          <button
-            type="button"
-            onClick={resetScale}
-            title="Reset ukuran tampilan ke 100%"
-            aria-label={`Ukuran tampilan ${uiScale}%, klik untuk reset ke 100%`}
-            className="min-w-11 px-1.5 text-center text-[11px] font-semibold tabular-nums text-ink transition hover:text-navy-900"
-          >
-            {uiScale}%
-          </button>
-          <button
-            type="button"
-            onClick={increaseScale}
-            disabled={uiScale >= UI_SCALE_MAX}
-            title="Perbesar tampilan web"
-            aria-label="Perbesar tampilan web"
-            className="grid h-8 w-8 place-items-center rounded-lg text-muted transition hover:bg-white hover:text-ink disabled:cursor-not-allowed disabled:opacity-40"
-          >
-            <Plus size={14} />
-          </button>
-        </div>
-
         {/* Toggle Mode Terang / Gelap */}
         <button
           type="button"
@@ -156,6 +144,65 @@ export function Topbar({ user }: { user?: TopbarUser }) {
         >
           {theme === "dark" ? <Sun size={19} className="text-gold-400" /> : <Moon size={19} />}
         </button>
+
+        {/* Kontrol Ukuran Huruf (Popover Aa) */}
+        <div ref={fontMenuRef} className="relative">
+          <button
+            type="button"
+            onClick={() => setFontMenuOpen((v) => !v)}
+            title="Atur ukuran huruf"
+            aria-label="Atur ukuran huruf"
+            aria-expanded={fontMenuOpen}
+            className={cn(
+              "grid h-10 w-10 place-items-center rounded-xl text-sm font-bold tracking-tight transition",
+              fontMenuOpen
+                ? "bg-slate-100 text-navy-900"
+                : "text-muted hover:bg-slate-100 hover:text-ink",
+            )}
+          >
+            Aa
+          </button>
+
+          {fontMenuOpen && (
+            <div
+              role="dialog"
+              aria-label="Pengaturan ukuran huruf"
+              className="absolute right-0 top-full z-50 mt-2 flex items-center gap-2 rounded-2xl border border-line bg-white p-2 shadow-xl"
+            >
+              <button
+                type="button"
+                onClick={decreaseFontSize}
+                disabled={fontSize <= FONT_SIZE_MIN}
+                title="Perkecil ukuran huruf"
+                aria-label="Perkecil ukuran huruf"
+                className="grid h-9 w-9 place-items-center rounded-xl border border-line bg-white text-ink transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                <Minus size={15} />
+              </button>
+
+              <button
+                type="button"
+                onClick={resetFontSize}
+                title={`Reset ukuran huruf ke default (${FONT_SIZE_DEFAULT})`}
+                aria-label={`Ukuran huruf ${fontSize}, klik untuk reset ke ${FONT_SIZE_DEFAULT}`}
+                className="min-w-8 px-1 text-center text-sm font-semibold tabular-nums text-ink transition hover:text-navy-900"
+              >
+                {fontSize}
+              </button>
+
+              <button
+                type="button"
+                onClick={increaseFontSize}
+                disabled={fontSize >= FONT_SIZE_MAX}
+                title="Perbesar ukuran huruf"
+                aria-label="Perbesar ukuran huruf"
+                className="grid h-9 w-9 place-items-center rounded-xl bg-navy-900 text-white transition hover:bg-navy-800 disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                <Plus size={15} />
+              </button>
+            </div>
+          )}
+        </div>
 
         {user?.role === "mahasiswa" && (
           <div data-tour="topbar-deadline">

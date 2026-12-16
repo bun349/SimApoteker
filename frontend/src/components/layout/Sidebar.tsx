@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import {
   Activity,
   BarChart3,
+  BookOpen,
   BookOpenCheck,
   Building2,
   CalendarClock,
@@ -43,6 +44,7 @@ const navByRole: Record<Role, NavGroup[]> = {
         { to: "/", label: "Dashboard", icon: LayoutDashboard, end: true, tourId: "nav-mhs-dashboard" },
         { to: "/simulasi", label: "Katalog Kasus", icon: FolderOpen, tourId: "nav-mhs-simulasi" },
         { to: "/riwayat", label: "Riwayat Simulasi", icon: History, tourId: "nav-mhs-riwayat" },
+        { to: "/panduan", label: "Panduan Evaluasi", icon: BookOpen, tourId: "nav-mhs-panduan" },
       ],
     },
     {
@@ -89,6 +91,71 @@ const navByRole: Record<Role, NavGroup[]> = {
   ],
 };
 
+/** Petakan pathname aktif ke rute root menu Sidebar pemiliknya agar sub-halaman tersimpan per menu. */
+function resolveNavSection(pathname: string, role: Role): string | null {
+  if (pathname === "/bantuan" || pathname.startsWith("/bantuan/")) return "/bantuan";
+
+  if (role === "mahasiswa") {
+    if (pathname === "/") return "/";
+    if (
+      pathname === "/simulasi" ||
+      pathname.startsWith("/simulasi/")
+    ) {
+      return "/simulasi";
+    }
+    if (
+      pathname === "/riwayat" ||
+      pathname.startsWith("/riwayat/") ||
+      pathname === "/rapor" ||
+      pathname.startsWith("/rapor/") ||
+      pathname.startsWith("/dokumentasi/penilaian")
+    ) {
+      return "/riwayat";
+    }
+    if (
+      pathname === "/panduan" ||
+      pathname.startsWith("/panduan/") ||
+      pathname === "/tata-tertib"
+    ) {
+      return "/panduan";
+    }
+    if (pathname === "/pengaturan" || pathname.startsWith("/pengaturan/")) {
+      return "/pengaturan";
+    }
+    return null;
+  }
+
+  if (role === "dosen") {
+    if (pathname === "/dosen") return "/dosen";
+    if (
+      pathname.startsWith("/dosen/antrean") ||
+      pathname.startsWith("/dosen/tinjauan") ||
+      pathname.startsWith("/dosen/rapor") ||
+      pathname.startsWith("/dosen/dokumentasi/penilaian")
+    ) {
+      return "/dosen/antrean";
+    }
+    if (pathname.startsWith("/dosen/rekap") || pathname.startsWith("/dosen/kelas")) {
+      return "/dosen/rekap";
+    }
+    if (pathname.startsWith("/dosen/kasus")) return "/dosen/kasus";
+    if (pathname.startsWith("/dosen/penugasan")) return "/dosen/penugasan";
+    if (pathname.startsWith("/dosen/pengaturan")) return "/dosen/pengaturan";
+    return null;
+  }
+
+  if (role === "admin") {
+    if (pathname === "/admin") return "/admin";
+    if (pathname.startsWith("/admin/pengguna")) return "/admin/pengguna";
+    if (pathname.startsWith("/admin/kelas")) return "/admin/kelas";
+    if (pathname.startsWith("/admin/audit")) return "/admin/audit";
+    if (pathname.startsWith("/admin/pengaturan")) return "/admin/pengaturan";
+    return null;
+  }
+
+  return null;
+}
+
 function Item({
   to,
   label,
@@ -97,57 +164,87 @@ function Item({
   tourId,
   collapsed,
   badgeCount,
-}: NavItem & { collapsed: boolean; badgeCount?: number }) {
+  isSectionActive,
+  savedPath,
+}: NavItem & {
+  collapsed: boolean;
+  badgeCount?: number;
+  isSectionActive: boolean;
+  savedPath?: string;
+}) {
+  // Jika menu tidak sedang aktif dan ada sub-halaman terakhir, arahkan ke sana.
+  // Jika menu sedang aktif, klik kembali mengarah ke halaman utama menu tersebut.
+  const targetTo = !isSectionActive && savedPath ? savedPath : to;
+
   return (
     <NavLink
-      to={to}
+      to={targetTo}
       end={end}
       data-tour={tourId}
       title={collapsed ? label : undefined}
-      className={({ isActive }) =>
-        cn(
+      className={({ isActive }) => {
+        const active = isSectionActive || isActive;
+        return cn(
           "group flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm transition-all duration-200",
           collapsed && "lg:justify-center lg:px-0",
-          isActive
+          active
             ? "bg-navy-900 font-semibold text-white shadow-sm"
             : "font-medium text-muted hover:translate-x-0.5 hover:bg-slate-100 hover:text-ink",
-        )
-      }
+        );
+      }}
     >
-      {({ isActive }) => (
-        <>
-          <Icon
-            size={17}
-            className={cn(
-              "shrink-0 transition-transform duration-200 group-hover:scale-110",
-              isActive ? "text-gold-400" : "text-muted group-hover:text-navy-900",
-            )}
-          />
-          <span className={cn("flex-1 truncate", collapsed && "lg:hidden")}>{label}</span>
-          {typeof badgeCount === "number" && badgeCount > 0 && (
-            <span
+      {({ isActive }) => {
+        const active = isSectionActive || isActive;
+        return (
+          <>
+            <Icon
+              size={17}
               className={cn(
-                "grid h-5 min-w-5 place-items-center rounded-full px-1.5 text-[11px] font-bold tabular-nums",
-                isActive ? "bg-gold-400 text-navy-900" : "bg-gold-100 text-amber-900",
-                collapsed && "lg:hidden",
+                "shrink-0 transition-transform duration-200 group-hover:scale-110",
+                active ? "text-gold-400" : "text-muted group-hover:text-navy-900",
               )}
-            >
-              {badgeCount}
-            </span>
-          )}
-        </>
-      )}
+            />
+            <span className={cn("flex-1 truncate", collapsed && "lg:hidden")}>{label}</span>
+            {typeof badgeCount === "number" && badgeCount > 0 && (
+              <span
+                className={cn(
+                  "grid h-5 min-w-5 place-items-center rounded-full px-1.5 text-[11px] font-bold tabular-nums",
+                  active ? "bg-gold-400 text-navy-900" : "bg-gold-100 text-amber-900",
+                  collapsed && "lg:hidden",
+                )}
+              >
+                {badgeCount}
+              </span>
+            )}
+          </>
+        );
+      }}
     </NavLink>
   );
 }
 
 export function Sidebar() {
-  const { collapsed, mobileOpen, setMobileOpen } = useUiStore();
-  const { pathname } = useLocation();
+  const { collapsed, mobileOpen, setMobileOpen, lastSectionPaths, setSectionPath } = useUiStore();
+  const { pathname, search, hash, state } = useLocation();
   const profile = useAuthStore((s) => s.profile);
 
   const role = profile?.peran || "mahasiswa";
   const navGroups = navByRole[role];
+  // Tata Tertib yang dibuka dari luar Panduan (mis. brief kasus) dianggap milik bagian asalnya,
+  // agar menu Panduan di sidebar tidak "mengingat" halaman ini.
+  const tataTertibFrom =
+    pathname === "/tata-tertib" ? (state as { from?: string } | null)?.from : undefined;
+  const foreignTataTertib = Boolean(tataTertibFrom && !tataTertibFrom.startsWith("/panduan"));
+  const activeSection = resolveNavSection(
+    foreignTataTertib ? tataTertibFrom!.split("?")[0] : pathname,
+    role,
+  );
+
+  useEffect(() => {
+    if (activeSection && !foreignTataTertib) {
+      setSectionPath(activeSection, `${pathname}${search}${hash}`);
+    }
+  }, [activeSection, foreignTataTertib, pathname, search, hash, setSectionPath]);
 
   const qAntreanCount = useQuery({
     queryKey: ["dosen", "antrean", "badge", profile?.id ?? "", profile?.auth_user_id ?? ""],
@@ -204,6 +301,8 @@ export function Sidebar() {
                     {...item}
                     collapsed={collapsed}
                     badgeCount={item.to === "/dosen/antrean" ? pendingReviewCount : undefined}
+                    isSectionActive={activeSection === item.to}
+                    savedPath={lastSectionPaths[item.to]}
                   />
                 ))}
               </nav>
@@ -213,7 +312,7 @@ export function Sidebar() {
 
         <div className="border-t border-line px-3 py-3">
           <NavLink
-            to="/bantuan"
+            to={activeSection !== "/bantuan" && lastSectionPaths["/bantuan"] ? lastSectionPaths["/bantuan"] : "/bantuan"}
             title={collapsed ? "Pusat Bantuan" : undefined}
             aria-label="Buka Pusat Bantuan dan FAQ"
             className={({ isActive }) =>

@@ -1,3 +1,4 @@
+import { UiSelect } from "@/components/ui/UiSelect";
 import { useEffect, useMemo, useState, type DragEvent, type FormEvent } from "react";
 import { useSearchParams } from "react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -529,7 +530,7 @@ export default function AdminUsersPage() {
           {activeTab === "mahasiswa" && (
             <div>
               <label className="mb-1.5 block text-xs font-semibold text-muted">Kelas</label>
-              <select
+              <UiSelect
                 value={kelasFilter}
                 onChange={(e) => setKelasFilter(e.target.value)}
                 className="w-full rounded-xl border border-line bg-cream px-3.5 py-2.5 text-sm font-medium text-ink outline-none focus:border-navy-900 focus:bg-white"
@@ -545,13 +546,13 @@ export default function AdminUsersPage() {
                     </option>
                   );
                 })}
-              </select>
+              </UiSelect>
             </div>
           )}
 
           <div>
             <label className="mb-1.5 block text-xs font-semibold text-muted">Status Akun</label>
-            <select
+            <UiSelect
               value={activeFilter}
               onChange={(e) => setActiveFilter(e.target.value)}
               className="w-full rounded-xl border border-line bg-cream px-3.5 py-2.5 text-sm font-medium text-ink outline-none focus:border-navy-900 focus:bg-white"
@@ -559,12 +560,12 @@ export default function AdminUsersPage() {
               <option value="semua">Semua Status</option>
               <option value="aktif">Aktif</option>
               <option value="nonaktif">Nonaktif</option>
-            </select>
+            </UiSelect>
           </div>
 
           <div>
             <label className="mb-1.5 block text-xs font-semibold text-muted">Status Password</label>
-            <select
+            <UiSelect
               value={pwFilter}
               onChange={(e) => setPwFilter(e.target.value)}
               className="w-full rounded-xl border border-line bg-cream px-3.5 py-2.5 text-sm font-medium text-ink outline-none focus:border-navy-900 focus:bg-white"
@@ -572,7 +573,7 @@ export default function AdminUsersPage() {
               <option value="semua">Semua</option>
               <option value="default">Default (Belum Diubah)</option>
               <option value="diubah">Sudah Diubah</option>
-            </select>
+            </UiSelect>
           </div>
         </div>
 
@@ -856,7 +857,7 @@ export default function AdminUsersPage() {
                   <label className="block text-xs font-semibold text-ink">
                     Kelas Praktikum (Opsional)
                   </label>
-                  <select
+                  <UiSelect
                     value={cKelas}
                     onChange={(e) => setCKelas(e.target.value)}
                     className="mt-1 w-full rounded-xl border border-line bg-cream px-3.5 py-2.5 text-sm text-ink outline-none focus:border-navy-900 focus:bg-white"
@@ -871,7 +872,7 @@ export default function AdminUsersPage() {
                           {k.nama_kelas} ({k.kode_kelas})
                         </option>
                       ))}
-                  </select>
+                  </UiSelect>
                 </div>
               )}
 
@@ -984,7 +985,7 @@ export default function AdminUsersPage() {
               {editTarget.peran === "mahasiswa" && (
                 <div>
                   <label className="block text-xs font-semibold text-ink">Pindahkan Kelas</label>
-                  <select
+                  <UiSelect
                     value={eKelas}
                     onChange={(e) => setEKelas(e.target.value)}
                     className="mt-1 w-full rounded-xl border border-line bg-cream px-3.5 py-2.5 text-sm text-ink outline-none focus:border-navy-900 focus:bg-white"
@@ -1004,7 +1005,7 @@ export default function AdminUsersPage() {
                           </option>
                         );
                       })}
-                  </select>
+                  </UiSelect>
                 </div>
               )}
 

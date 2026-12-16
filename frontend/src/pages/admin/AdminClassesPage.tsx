@@ -1,3 +1,4 @@
+import { UiSelect } from "@/components/ui/UiSelect";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { useSearchParams } from "react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -433,7 +434,7 @@ export default function AdminClassesPage() {
 
           <div>
             <label className="mb-1.5 block text-xs font-semibold text-muted">Tahun Ajaran</label>
-            <select
+            <UiSelect
               value={yearFilter}
               onChange={(e) => setYearFilter(e.target.value)}
               className="w-full rounded-xl border border-line bg-cream px-3.5 py-2.5 text-sm font-medium text-ink outline-none focus:border-navy-900 focus:bg-white"
@@ -444,12 +445,12 @@ export default function AdminClassesPage() {
                   T.A. {y}
                 </option>
               ))}
-            </select>
+            </UiSelect>
           </div>
 
           <div>
             <label className="mb-1.5 block text-xs font-semibold text-muted">Status Kelas</label>
-            <select
+            <UiSelect
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value)}
               className="w-full rounded-xl border border-line bg-cream px-3.5 py-2.5 text-sm font-medium text-ink outline-none focus:border-navy-900 focus:bg-white"
@@ -457,7 +458,7 @@ export default function AdminClassesPage() {
               <option value="aktif">Aktif ({statusCounts.aktif})</option>
               <option value="arsip">Arsip ({statusCounts.arsip})</option>
               <option value="semua">Semua Status ({statusCounts.semua})</option>
-            </select>
+            </UiSelect>
           </div>
         </div>
       </section>
@@ -704,7 +705,7 @@ export default function AdminClassesPage() {
                   <label className="block text-xs font-semibold text-ink">
                     Dosen Awal (Opsional)
                   </label>
-                  <select
+                  <UiSelect
                     value={fInitialDosen}
                     onChange={(e) => setFInitialDosen(e.target.value)}
                     className="mt-1 w-full rounded-xl border border-line bg-cream px-3.5 py-2.5 text-sm text-ink outline-none focus:border-navy-900 focus:bg-white"
@@ -716,7 +717,7 @@ export default function AdminClassesPage() {
                         {d.is_active === false ? " · Nonaktif" : ""}
                       </option>
                     ))}
-                  </select>
+                  </UiSelect>
                 </div>
               )}
 

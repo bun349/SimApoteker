@@ -1,3 +1,4 @@
+import { UiSelect } from "@/components/ui/UiSelect";
 import { CheckCircle2, Plus, Sparkles, Trash2 } from "lucide-react";
 import {
   ATURAN_PENYELESAIAN_SESI, JENIS_CUE, MAX_ROWS, MODE_IK, SIFAT_PROBE, SYARAT_PAMIT, newCue, newIk, newProbe,
@@ -50,9 +51,9 @@ function Card({ label, onRemove, children }: { label: string; onRemove: () => vo
 }
 
 const Select = ({ value, onChange, options }: { value: string; onChange: (v: string) => void; options: string[] }) => (
-  <select value={value} onChange={(e) => onChange(e.target.value)} className={field}>
+  <UiSelect value={value} onChange={(e) => onChange(e.target.value)} className={field}>
     {(options.includes(value) ? options : [value, ...options]).map((o) => <option key={o}>{o}</option>)}
-  </select>
+  </UiSelect>
 );
 
 const num = (p: string, i: number) => `${p}-${String(i + 1).padStart(2, "0")}`;

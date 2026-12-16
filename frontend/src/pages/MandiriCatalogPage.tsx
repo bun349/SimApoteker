@@ -1,3 +1,4 @@
+import { UiSelect } from "@/components/ui/UiSelect";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { Loader2, Search } from "lucide-react";
@@ -150,7 +151,7 @@ export default function MandiriCatalogPage() {
 
           {/* Dropdown Kategori */}
           <div className="flex flex-wrap items-center gap-2">
-            <select
+            <UiSelect
               aria-label="Filter kategori kasus"
               value={filter}
               onChange={(e) => setFilter(e.target.value)}
@@ -161,7 +162,7 @@ export default function MandiriCatalogPage() {
                   {f === "SEMUA" ? "Semua Jenis Skenario" : formatCategoryLabel(f)}
                 </option>
               ))}
-            </select>
+            </UiSelect>
           </div>
         </div>
       </section>

@@ -1,3 +1,4 @@
+import { UiSelect } from "@/components/ui/UiSelect";
 import { useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { useQuery } from "@tanstack/react-query";
@@ -187,7 +188,7 @@ export default function AntreanTinjauanPage() {
           </div>
 
           {/* Filter Kelas */}
-          <select
+          <UiSelect
             value={idKelas}
             onChange={(e) => handleKelasChange(e.target.value)}
             aria-label="Filter kelas"
@@ -199,10 +200,10 @@ export default function AntreanTinjauanPage() {
                 {k.nama_kelas}
               </option>
             ))}
-          </select>
+          </UiSelect>
 
           {/* Filter Tugas (menggantikan Semua skenario) */}
-          <select
+          <UiSelect
             value={idTugas}
             onChange={(e) => setIdTugas(e.target.value)}
             aria-label="Filter tugas"
@@ -214,7 +215,7 @@ export default function AntreanTinjauanPage() {
                 {t.kode_skenario} v{t.versi} · {t.judul} ({t.nama_kelas})
               </option>
             ))}
-          </select>
+          </UiSelect>
         </div>
 
         <div className="flex items-center gap-2 text-xs text-muted">

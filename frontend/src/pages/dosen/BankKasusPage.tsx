@@ -1,3 +1,4 @@
+import { UiSelect } from "@/components/ui/UiSelect";
 import { useState } from "react";
 import { Link } from "react-router";
 import { ArrowUpDown, FolderSearch, Plus, RefreshCw, Search, ShieldCheck } from "lucide-react";
@@ -99,7 +100,7 @@ export default function BankKasusPage() {
             />
           </label>
 
-          <select
+          <UiSelect
             value={jenis}
             onChange={(e) => { setJenis(e.target.value); setPage(1); }}
             aria-label="Filter kategori"
@@ -109,11 +110,11 @@ export default function BankKasusPage() {
             {Object.keys(JENIS_META).map((k) => (
               <option key={k} value={k}>{jenisMeta(k).label}</option>
             ))}
-          </select>
+          </UiSelect>
 
           <label className="relative">
             <ArrowUpDown size={13} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted" />
-            <select
+            <UiSelect
               value={sort}
               onChange={(e) => { setSort(e.target.value as SortKey); setPage(1); }}
               aria-label="Urutkan"
@@ -122,7 +123,7 @@ export default function BankKasusPage() {
               {(Object.keys(SORTS) as SortKey[]).map((k) => (
                 <option key={k} value={k}>{SORTS[k].label}</option>
               ))}
-            </select>
+            </UiSelect>
           </label>
         </div>
 

@@ -1,13 +1,17 @@
+import { UiSelect } from "@/components/ui/UiSelect";
 import { useEffect, useState } from "react";
-import { CalendarDays, CheckCircle2, ChevronDown, CircleAlert, Loader2, Plus, Trash2, UserRound } from "lucide-react";
+import { CalendarDays, CheckCircle2, ChevronDown, CircleAlert, Loader2, Plus, RotateCcw, Trash2, UserRound } from "lucide-react";
 import { JENIS_META, jenisMeta } from "@/lib/skenario";
 import {
   FOKUS_KIE_MAX,
+  getDefaultInstruksiTugas,
   INSTRUKSI_TUGAS_MAX,
   JUDUL_MAX,
   KODE_MAX,
   parseFokusKiePoints,
+  parseInstruksiTugasStructured,
   serializeFokusKiePoints,
+  serializeInstruksiTugasStructured,
   type Step1Form,
 } from "@/lib/wizard";
 import type { KodeStatus } from "@/hooks/useKodeAvailability";
@@ -45,10 +49,12 @@ export function StepIdentitas({ form, onChange, kodeStatus, versi, beku, author,
     return parsed.length > 0 ? parsed : [""];
   });
 
-  const [instruksiItems, setInstruksiItems] = useState<string[]>(() => {
-    const parsed = parseFokusKiePoints(form.instruksiTugas);
-    return parsed.length > 0 ? parsed : [""];
-  });
+  const [peranApoteker, setPeranApoteker] = useState<string>(
+    () => parseInstruksiTugasStructured(form.instruksiTugas, form.jenis).peran,
+  );
+  const [instruksiItems, setInstruksiItems] = useState<string[]>(
+    () => parseInstruksiTugasStructured(form.instruksiTugas, form.jenis).poin,
+  );
 
   // Sinkronkan bila form.fokusKie berubah dari luar (mis. memuat draf baru)
   useEffect(() => {
@@ -61,21 +67,40 @@ export function StepIdentitas({ form, onChange, kodeStatus, versi, beku, author,
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [form.fokusKie]);
 
-  // Sinkronkan bila form.instruksiTugas berubah dari luar (mis. memuat draf baru)
+  // Sinkronkan bila form.instruksiTugas atau kategori berubah dari luar
   useEffect(() => {
-    const currentSerialized = serializeFokusKiePoints(instruksiItems);
-    const incomingSerialized = serializeFokusKiePoints(parseFokusKiePoints(form.instruksiTugas));
+    const currentSerialized = serializeInstruksiTugasStructured(peranApoteker, instruksiItems);
+    const parsedIncoming = parseInstruksiTugasStructured(form.instruksiTugas, form.jenis);
+    const incomingSerialized = serializeInstruksiTugasStructured(
+      parsedIncoming.peran,
+      parsedIncoming.poin,
+    );
     if (currentSerialized !== incomingSerialized) {
-      const parsed = parseFokusKiePoints(form.instruksiTugas);
-      setInstruksiItems(parsed.length > 0 ? parsed : [""]);
+      setPeranApoteker(parsedIncoming.peran);
+      setInstruksiItems(parsedIncoming.poin.length > 0 ? parsedIncoming.poin : [""]);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [form.instruksiTugas]);
+  }, [form.instruksiTugas, form.jenis]);
 
-  const commitInstruksiItems = (next: string[]) => {
-    const normalized = next.length > 0 ? next : [""];
+  const commitInstruksiStructured = (nextPeran: string, nextItems: string[]) => {
+    const normalized = nextItems.length > 0 ? nextItems : [""];
+    setPeranApoteker(nextPeran);
     setInstruksiItems(normalized);
-    onChange({ instruksiTugas: serializeFokusKiePoints(normalized).slice(0, INSTRUKSI_TUGAS_MAX) });
+    onChange({
+      instruksiTugas: serializeInstruksiTugasStructured(nextPeran, normalized).slice(
+        0,
+        INSTRUKSI_TUGAS_MAX,
+      ),
+    });
+  };
+
+  const handlePeranChange = (rawVal: string) => {
+    commitInstruksiStructured(rawVal.replace(/\r?\n/g, " "), instruksiItems);
+  };
+
+  const handleResetInstruksiDefault = () => {
+    const def = getDefaultInstruksiTugas(form.jenis);
+    commitInstruksiStructured(def.peran, [...def.poin]);
   };
 
   const handleInstruksiItemChange = (idx: number, rawVal: string) => {
@@ -84,12 +109,12 @@ export function StepIdentitas({ form, onChange, kodeStatus, versi, beku, author,
       if (pasted.length > 1) {
         const next = [...instruksiItems];
         next.splice(idx, 1, ...pasted);
-        commitInstruksiItems(next);
+        commitInstruksiStructured(peranApoteker, next);
         return;
       }
     }
     const next = instruksiItems.map((item, i) => (i === idx ? rawVal.replace(/\r?\n/g, " ") : item));
-    commitInstruksiItems(next);
+    commitInstruksiStructured(peranApoteker, next);
   };
 
   const addInstruksiItem = () => {
@@ -98,10 +123,10 @@ export function StepIdentitas({ form, onChange, kodeStatus, versi, beku, author,
 
   const removeInstruksiItem = (idx: number) => {
     const next = instruksiItems.filter((_, i) => i !== idx);
-    commitInstruksiItems(next);
+    commitInstruksiStructured(peranApoteker, next);
   };
 
-  const instruksiCharCount = form.instruksiTugas.length;
+  const instruksiCharCount = serializeInstruksiTugasStructured(peranApoteker, instruksiItems).length;
 
   const commitFokusItems = (next: string[]) => {
     const normalized = next.length > 0 ? next : [""];
@@ -174,7 +199,7 @@ export function StepIdentitas({ form, onChange, kodeStatus, versi, beku, author,
         <div>
           <label htmlFor="jenis" className={label}>Jenis Skenario <span className="text-red-600">*</span></label>
           <div className="relative">
-            <select
+            <UiSelect hideChevron
               id="jenis"
               value={form.jenis}
               onChange={(e) => onChange({ jenis: e.target.value })}
@@ -189,7 +214,7 @@ export function StepIdentitas({ form, onChange, kodeStatus, versi, beku, author,
               {Object.keys(JENIS_META).map((k) => (
                 <option key={k} value={k}>{jenisMeta(k).label}</option>
               ))}
-            </select>
+            </UiSelect>
             <ChevronDown size={16} className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-muted" />
           </div>
           {isLocked && <p className="mt-1 text-[11px] text-muted">Jenis kasus tidak dapat diubah setelah draf dibuat.</p>}
@@ -268,71 +293,94 @@ export function StepIdentitas({ form, onChange, kodeStatus, versi, beku, author,
         </CollapsibleGuide>
       </div>
 
-      {/* Instruksi Tugas (Per Poin · Tampil ke Mahasiswa Sebelum Simulasi) */}
-      <div>
-        <div className="mb-2 flex items-baseline justify-between gap-2">
-          <label className="text-sm font-semibold">
-            Instruksi Tugas (Per Poin){" "}
-            <span className="text-xs font-normal text-navy-800">(Wajib tampil ke mahasiswa sebelum simulasi)</span>
-          </label>
-          <span className="shrink-0 text-xs text-muted">{instruksiCharCount} / {INSTRUKSI_TUGAS_MAX} Karakter</span>
-        </div>
-
-        <div className="space-y-2">
-          {instruksiItems.map((poin, idx) => (
-            <div key={idx} className="flex items-start gap-2">
-              <span className="mt-2.5 grid h-6 w-6 shrink-0 place-items-center rounded-full bg-navy-900/10 text-[11px] font-bold text-navy-900">
-                {idx + 1}
+      {/* Instruksi Tugas (Peran Apoteker + Poin Pastikan Anda Mencakup) */}
+      <div className="space-y-4 rounded-xl border border-line bg-white p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <label className="text-sm font-semibold text-navy-900">
+              Instruksi Tugas{" "}
+              <span className="text-xs font-normal text-navy-800">
+                (Tampil di kartu &ldquo;Tugas Anda&rdquo; sebelum simulasi)
               </span>
-              <input
-                type="text"
-                value={poin}
-                onChange={(e) => handleInstruksiItemChange(idx, e.target.value)}
-                placeholder={
-                  idx === 0
-                    ? "Poin 1 — Misal: Gali informasi pasien secara sistematis (WWHAM, riwayat alergi, dan obat rutin)."
-                    : `Poin ${idx + 1} — Tulis arahan tugas operasional berikutnya...`
-                }
-                className={cn(field, "py-2.5")}
-              />
-              {instruksiItems.length > 1 && (
-                <button
-                  type="button"
-                  onClick={() => removeInstruksiItem(idx)}
-                  aria-label={`Hapus poin Instruksi Tugas ${idx + 1}`}
-                  className="mt-1.5 grid h-8 w-8 shrink-0 place-items-center rounded-lg border border-line bg-white text-muted transition hover:border-red-200 hover:bg-red-50 hover:text-red-600"
-                >
-                  <Trash2 size={14} />
-                </button>
-              )}
-            </div>
-          ))}
+            </label>
+          </div>
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={handleResetInstruksiDefault}
+              className="inline-flex items-center gap-1 rounded-lg border border-line bg-white px-2.5 py-1 text-[11px] font-semibold text-muted transition hover:bg-slate-50 hover:text-navy-900"
+            >
+              <RotateCcw size={12} /> Muat Default {form.jenis || "Kategori"}
+            </button>
+            <span className="shrink-0 text-xs text-muted">
+              {instruksiCharCount} / {INSTRUKSI_TUGAS_MAX} Karakter
+            </span>
+          </div>
         </div>
 
-        <button
-          type="button"
-          onClick={addInstruksiItem}
-          disabled={instruksiCharCount >= INSTRUKSI_TUGAS_MAX}
-          className="mt-2.5 inline-flex items-center gap-1.5 rounded-lg border border-dashed border-navy-900/30 bg-white px-3.5 py-2 text-xs font-semibold text-navy-900 transition hover:bg-sky-50 disabled:cursor-not-allowed disabled:opacity-50"
-        >
-          <Plus size={14} /> Tambah Poin Instruksi Tugas
-        </button>
+        {/* Peran Apoteker (Default terisi penuh agar dosen tinggal ubah bagian tertentu) */}
+        <div>
+          <label className="mb-1.5 block text-xs font-semibold text-ink">
+            Peran Apoteker <span className="font-normal text-muted">(sesuaikan nama pasien &amp; keluhan)</span>
+          </label>
+          <textarea
+            rows={2}
+            value={peranApoteker}
+            onChange={(e) => handlePeranChange(e.target.value)}
+            placeholder="Anda apoteker di apotek yang melayani pasien..."
+            className={cn(field, "resize-none py-2.5 leading-relaxed")}
+          />
+        </div>
 
-        <CollapsibleGuide title="Panduan Penulisan Instruksi Tugas (Lembar Brief Mahasiswa · Per Poin)">
-          <p className="text-muted">
-            Tulis seperti lembar instruksi stasiun OSCE dalam bentuk <b className="text-ink">poin-poin netral dan operasional</b> agar aman ditampilkan di mode Latihan Mandiri maupun Praktikum Terjadwal tanpa membocorkan kunci jawaban atau interaksi obat tersembunyi.
+        {/* Poin "Pastikan Anda Mencakup" */}
+        <div>
+          <p className="mb-2 text-xs font-semibold text-ink">
+            Pastikan Anda Mencakup{" "}
+            <span className="font-normal text-muted">(poin default dapat dihapus, diubah, atau ditambah)</span>
           </p>
-          <div className="mt-2 rounded-lg border border-sky-200/70 bg-white/80 p-2.5 text-muted">
-            <p className="font-semibold text-ink">Contoh pengisian per poin:</p>
-            <ul className="mt-1.5 list-disc space-y-1 pl-4 text-ink/85">
-              <li>Lakukan penggalian informasi pasien secara sistematis (WWHAM, riwayat alergi, dan obat lain yang dikonsumsi).</li>
-              <li>Tentukan rekomendasi terapi atau tindak lanjut yang aman bagi pasien.</li>
-              <li>Sampaikan edukasi penggunaan obat dan tanda bahaya dengan bahasa yang mudah dipahami.</li>
-              <li>Lengkapi formulir dokumentasi konseling setelah sesi berakhir.</li>
-            </ul>
+          <div className="space-y-2">
+            {instruksiItems.map((poin, idx) => (
+              <div key={idx} className="flex items-start gap-2">
+                <span className="mt-2.5 grid h-6 w-6 shrink-0 place-items-center rounded-full bg-navy-900/10 text-[11px] font-bold text-navy-900">
+                  {idx + 1}
+                </span>
+                <input
+                  type="text"
+                  value={poin}
+                  onChange={(e) => handleInstruksiItemChange(idx, e.target.value)}
+                  placeholder={`Poin ${idx + 1} — Tulis cakupan KIE yang perlu diperhatikan...`}
+                  className={cn(field, "py-2.5")}
+                />
+                {instruksiItems.length > 1 && (
+                  <button
+                    type="button"
+                    onClick={() => removeInstruksiItem(idx)}
+                    aria-label={`Hapus poin cakupan ${idx + 1}`}
+                    className="mt-1.5 grid h-8 w-8 shrink-0 place-items-center rounded-lg border border-line bg-white text-muted transition hover:border-red-200 hover:bg-red-50 hover:text-red-600"
+                  >
+                    <Trash2 size={14} />
+                  </button>
+                )}
+              </div>
+            ))}
           </div>
-          <p className="mt-1.5 text-[11px] text-muted">
-            Jika dikosongkan, sistem akan memakai instruksi standar yang netral sesuai jenis skenario.
+
+          <button
+            type="button"
+            onClick={addInstruksiItem}
+            disabled={instruksiCharCount >= INSTRUKSI_TUGAS_MAX}
+            className="mt-2.5 inline-flex items-center gap-1.5 rounded-lg border border-dashed border-navy-900/30 bg-white px-3.5 py-2 text-xs font-semibold text-navy-900 transition hover:bg-sky-50 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            <Plus size={14} /> Tambah Poin Cakupan
+          </button>
+        </div>
+
+        <CollapsibleGuide title="Panduan Penulisan Instruksi Tugas (Lembar Brief Mahasiswa)">
+          <p className="text-muted">
+            Isian <b className="text-ink">Peran Apoteker</b> dan daftar{" "}
+            <b className="text-ink">Pastikan Anda Mencakup</b> otomatis terisi sesuai kategori kasus
+            yang dipilih. Dosen cukup menyesuaikan bagian spesifik kasus (seperti nama pasien atau
+            keluhan) serta menghapus/menambah poin sesuai kebutuhan tanpa membocorkan kunci jawaban.
           </p>
         </CollapsibleGuide>
       </div>

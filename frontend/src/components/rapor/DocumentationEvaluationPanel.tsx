@@ -4,12 +4,14 @@ import { useQueryClient } from "@tanstack/react-query";
 import {
   AlertCircle,
   AlertTriangle,
+  Award,
   CheckCircle2,
   ClipboardCheck,
   Clock,
   FileEdit,
   FileText,
   Flag,
+  Info,
   Loader2,
   RefreshCw,
   Save,
@@ -83,7 +85,7 @@ function fmtNum(val: number | null | undefined): string {
   return String(Math.round(Number(val)));
 }
 
-type DocEvalTab = "audit" | "akurasi" | "umpanBalik" | "tinjauan";
+type DocEvalTab = "audit" | "akurasi" | "umpanBalik" | "jawaban" | "tinjauan";
 
 interface Props {
   sessionId: string;
@@ -111,6 +113,9 @@ export function DocumentationEvaluationPanel({
   const [error, setError] = useState<string | null>(null);
   const [internalAnswersOpen, setInternalAnswersOpen] = useState(false);
   const [activeTab, setActiveTab] = useState<DocEvalTab>("audit");
+  const [scoreModal, setScoreModal] = useState<
+    "sistem" | "resmi" | "kelengkapan" | "akurasi" | "konsistensi" | null
+  >(null);
 
   const isControlledModal = typeof answersModalOpen === "boolean";
   const isAnswersOpen = isControlledModal ? answersModalOpen : internalAnswersOpen;
@@ -392,154 +397,170 @@ export function DocumentationEvaluationPanel({
         </div>
       )}
 
-      {/* Header Ringkas + Status + Tombol Evaluasi Ulang */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-line bg-white p-5">
-        <div className="flex items-center gap-3">
-          <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-navy-900 text-gold-400">
-            <ClipboardCheck size={19} />
-          </span>
-          <div>
-            <div className="flex flex-wrap items-center gap-2">
-              <h2 className="text-sm font-bold text-navy-900">
-                Penilaian Dokumentasi (Formulir 5 &amp; 7)
-              </h2>
-              <span
-                className={cn(
-                  "inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold",
-                  stMeta.cls,
-                )}
+      {/* Header Ringkas tanpa kotak, seragam dengan Rapor Evaluasi KIE */}
+      <header className="space-y-2">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-3">
+            <h1 className="text-2xl font-bold tracking-tight text-navy-900 sm:text-3xl">
+              Rapor Dokumentasi Konseling
+            </h1>
+            <span
+              className={cn(
+                "inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold",
+                stMeta.cls,
+              )}
+            >
+              <StIcon size={13} /> {stMeta.label}
+            </span>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 print:hidden">
+            {!isDosenView &&
+              String(bundle?.session?.mode || "").toLowerCase() === "mandiri" &&
+              !isReviewed && (
+                <Link
+                  to={`/dokumentasi?sesi=${encodeURIComponent(sessionId)}&edit=1`}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-navy-900/25 bg-sky-50 px-3.5 py-2 text-xs font-semibold text-navy-900 transition hover:bg-sky-100"
+                >
+                  <FileText size={13} /> Ubah Dokumentasi
+                </Link>
+              )}
+            {(isDosenView ||
+              (String(bundle?.session?.mode || "").toLowerCase() !== "praktikum" && !isReviewed)) && (
+              <button
+                type="button"
+                disabled={recalculating}
+                onClick={() => void handleRecalculate()}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-line bg-white px-3.5 py-2 text-xs font-semibold text-navy-900 transition hover:bg-slate-50 disabled:opacity-50"
               >
-                <StIcon size={11} /> {stMeta.label}
-              </span>
-            </div>
-            <p className="mt-0.5 flex flex-wrap items-center gap-x-3 text-xs text-muted">
-              <span className="inline-flex items-center gap-1 tabular-nums">
-                <Clock size={12} /> Durasi pengisian {formatMmSs(doc.durasi_pengisian_detik || 0)}
-              </span>
-              <span>·</span>
-              <span>
-                {(() => {
-                  const meta = (ev?.metadata_evaluasi || {}) as Record<string, unknown>;
-                  const limitActive =
-                    meta.batas_waktu_dokumentasi_aktif !== undefined
-                      ? meta.batas_waktu_dokumentasi_aktif !== false
-                      : meta.batas_waktu_aktif !== false;
-                  const limitSec = Number(meta.batas_waktu_dokumentasi_detik ?? 180) || 180;
-                  const limitLbl = formatMmSs(limitSec);
-                  if (!limitActive) return "Tanpa batas waktu (latihan mandiri)";
-                  const isOver =
-                    Boolean(doc.waktu_habis) || Number(doc.durasi_pengisian_detik || 0) > limitSec;
-                  if (!isOver) return "Selesai dalam batas waktu";
-                  const docPen = Number(meta.penalti_waktu_dokumentasi ?? 0);
-                  return docPen > 0
-                    ? `Melebihi batas ${limitLbl} (−${Math.round(docPen)} poin)`
-                    : `Melebihi batas ${limitLbl} (tanpa pengurangan)`;
-                })()}
-              </span>
-            </p>
+                {recalculating ? (
+                  <Loader2 size={13} className="animate-spin" />
+                ) : (
+                  <RefreshCw size={13} />
+                )}
+                {recalculating ? "Mengevaluasi..." : "Evaluasi Ulang"}
+              </button>
+            )}
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 print:hidden">
-          {!isControlledModal && (
-            <button
-              type="button"
-              onClick={() => setInternalAnswersOpen(true)}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-line bg-white px-3.5 py-2 text-xs font-semibold text-navy-900 transition hover:bg-slate-50"
-            >
-              <FileText size={13} /> Lihat Jawaban Dokumentasi
-            </button>
-          )}
-          {!isDosenView &&
-            String(bundle?.session?.mode || "").toLowerCase() === "mandiri" &&
-            !isReviewed && (
-              <Link
-                to={`/dokumentasi?sesi=${encodeURIComponent(sessionId)}&edit=1`}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-navy-900/25 bg-sky-50 px-3.5 py-2 text-xs font-semibold text-navy-900 transition hover:bg-sky-100"
-              >
-                <FileText size={13} /> Ubah Dokumentasi
-              </Link>
-            )}
-          {(isDosenView ||
-            (String(bundle?.session?.mode || "").toLowerCase() !== "praktikum" && !isReviewed)) && (
-            <button
-              type="button"
-              disabled={recalculating}
-              onClick={() => void handleRecalculate()}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-line bg-white px-3.5 py-2 text-xs font-semibold text-navy-900 transition hover:bg-slate-50 disabled:opacity-50"
-            >
-              {recalculating ? (
-                <Loader2 size={13} className="animate-spin" />
-              ) : (
-                <RefreshCw size={13} />
-              )}
-              {recalculating ? "Mengevaluasi..." : "Evaluasi Ulang"}
-            </button>
-          )}
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5 pt-0.5 text-sm text-muted">
+          <span className="inline-flex items-center gap-1.5 tabular-nums">
+            <Clock size={14} /> Durasi pengisian {formatMmSs(doc.durasi_pengisian_detik || 0)}
+          </span>
+          <span>
+            {(() => {
+              const meta = (ev?.metadata_evaluasi || {}) as Record<string, unknown>;
+              const limitActive =
+                meta.batas_waktu_dokumentasi_aktif !== undefined
+                  ? meta.batas_waktu_dokumentasi_aktif !== false
+                  : meta.batas_waktu_aktif !== false;
+              const limitSec = Number(meta.batas_waktu_dokumentasi_detik ?? 180) || 180;
+              const limitLbl = formatMmSs(limitSec);
+              if (!limitActive) return "Tanpa batas waktu (latihan mandiri)";
+              const isOver =
+                Boolean(doc.waktu_habis) || Number(doc.durasi_pengisian_detik || 0) > limitSec;
+              if (!isOver) return "Selesai dalam batas waktu";
+              const docPen = Number(meta.penalti_waktu_dokumentasi ?? 0);
+              return docPen > 0
+                ? `Melebihi batas ${limitLbl} (−${Math.round(docPen)} poin)`
+                : `Melebihi batas ${limitLbl} (tanpa pengurangan)`;
+            })()}
+          </span>
         </div>
-      </div>
+      </header>
 
       {/* Kartu Perbandingan Nilai Sistem vs Nilai Resmi + 3 Pilar */}
       <div className="grid gap-4 md:grid-cols-2">
-        <div className="rounded-2xl border border-line bg-white p-5">
-          <div className="flex items-start justify-between gap-2">
-            <div>
-              <p className="text-xs font-semibold text-muted">Nilai Dokumentasi Sistem</p>
-              <div className="mt-1.5 flex items-baseline gap-2">
-                <span className="text-3xl font-bold tabular-nums text-navy-900">
-                  {sysScore ?? "—"}
-                </span>
-                <span className="text-xs text-muted">/ 100</span>
-                {sysRaw != null && (
-                  <span className="text-xs tabular-nums text-muted">
-                    ({Number(sysRaw).toFixed(2)})
+        <div
+          role="button"
+          tabIndex={0}
+          onClick={() => setScoreModal("sistem")}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" || e.key === " ") {
+              e.preventDefault();
+              setScoreModal("sistem");
+            }
+          }}
+          className="flex h-full cursor-pointer flex-col justify-between rounded-2xl border border-line border-t-[3px] border-t-navy-900 bg-white p-5 transition hover:border-navy-900/35 hover:shadow-sm focus:outline-none focus:ring-2 focus:ring-navy-900/20"
+        >
+          <div>
+            <div className="flex items-start justify-between gap-2">
+              <div className="min-w-0 flex-1">
+                <p className="flex min-h-5 items-center text-xs font-semibold text-muted">
+                  Nilai Dokumentasi Sistem
+                </p>
+                <div className="mt-1.5 flex min-h-9 items-baseline gap-2">
+                  <span className="text-3xl font-bold tabular-nums text-navy-900">
+                    {sysScore ?? "—"}
                   </span>
-                )}
+                  <span className="text-xs text-muted">/ 100</span>
+                  {sysRaw != null && (
+                    <span className="text-xs tabular-nums text-muted">
+                      ({Number(sysRaw).toFixed(2)})
+                    </span>
+                  )}
+                </div>
               </div>
+              <span className="inline-flex min-h-5 shrink-0 items-center gap-1 text-[11px] font-medium text-muted print:hidden">
+                <Info size={13} /> Rincian
+              </span>
             </div>
-            {totalPenalti > 0 ? (
-              <span className="rounded-lg bg-red-50 px-2.5 py-1 text-[11px] font-semibold text-red-700 tabular-nums">
-                Penalti -{Math.round(totalPenalti)} poin
-              </span>
-            ) : (
-              <span className="rounded-lg bg-olive-100 px-2.5 py-1 text-[11px] font-semibold text-olive-700">
-                0 Penalti
-              </span>
-            )}
           </div>
-          <p className="mt-3 border-t border-line pt-2.5 text-[11px] text-muted">
-            Rumus: 35% Kelengkapan + 35% Akurasi Klinis + 30% Konsistensi Transkrip − Penalti
-            {totalPenalti > 0 && (
-              <span className="mt-1 block tabular-nums text-red-700">
-                Rincian pengurangan: Minor -{Math.round(penaltiMinor)} · Klinis -{Math.round(penaltiKlinis)} · Ketidaksesuaian -{Math.round(penaltiFabrikasi)}
+          <div className="mt-auto pt-3">
+            <div className="flex min-h-8 flex-wrap items-center gap-x-3 gap-y-1 border-t border-line pt-3 text-xs text-muted tabular-nums">
+              <span>
+                Kelengkapan (35%): <b className="text-ink">{fmtNum(ev?.skor_kelengkapan)}</b>
               </span>
-            )}
-          </p>
+              <span>
+                Akurasi (35%): <b className="text-ink">{fmtNum(ev?.skor_akurasi_klinis)}</b>
+              </span>
+              <span>
+                Konsistensi (30%):{" "}
+                <b className="text-ink">{fmtNum(ev?.skor_konsistensi_transkrip)}</b>
+              </span>
+            </div>
+          </div>
         </div>
 
-        <div className="rounded-2xl border border-navy-900/20 bg-navy-900 p-5 text-white">
-          <div className="flex items-start justify-between gap-2">
-            <div>
-              <p className="text-xs font-medium text-sky-200">Nilai Resmi Dokumentasi</p>
-              <div className="mt-1.5 flex items-baseline gap-2">
-                <span className="text-3xl font-bold tabular-nums">{officialScore ?? "—"}</span>
-                <span className="text-xs text-sky-200">/ 100</span>
+        <div
+          role="button"
+          tabIndex={0}
+          onClick={() => setScoreModal("resmi")}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" || e.key === " ") {
+              e.preventDefault();
+              setScoreModal("resmi");
+            }
+          }}
+          className="flex h-full cursor-pointer flex-col justify-between rounded-2xl border border-line border-t-[3px] border-t-navy-900 bg-sky-50 p-5 text-ink transition hover:border-navy-900/35 hover:shadow-sm focus:outline-none focus:ring-2 focus:ring-navy-900/20"
+        >
+          <div>
+            <div className="flex items-start justify-between gap-2">
+              <div className="min-w-0 flex-1">
+                <p className="flex min-h-5 items-center gap-1.5 text-xs font-semibold text-muted">
+                  <Award size={14} className="shrink-0 text-navy-900" />
+                  Nilai Resmi Dokumentasi
+                </p>
+                <div className="mt-1.5 flex min-h-9 items-baseline gap-2">
+                  <span className="text-3xl font-bold tabular-nums text-navy-900">
+                    {officialScore ?? "—"}
+                  </span>
+                  <span className="text-xs text-muted">/ 100</span>
+                </div>
               </div>
+              <span className="inline-flex min-h-5 shrink-0 items-center gap-1 text-[11px] font-medium text-muted print:hidden">
+                <Info size={13} /> Rincian
+              </span>
             </div>
-            <span
-              className={cn(
-                "rounded-lg px-2.5 py-1 text-[11px] font-semibold",
-                isReviewed ? "bg-gold-400 text-navy-900" : "bg-white/15 text-white",
-              )}
-            >
-              {isReviewed ? "Diverifikasi Dosen" : "Basis: Sistem"}
-            </span>
           </div>
-          <p className="mt-3 border-t border-white/15 pt-2.5 text-xs text-sky-100">
-            {isReviewed && ev?.waktu_ditinjau
-              ? `Ditinjau oleh ${reviewer?.nama_lengkap || "Dosen Penguji"} · ${formatDate(ev.waktu_ditinjau)}`
-              : "Dinilai terpisah dari nilai konseling lisan."}
-          </p>
+          <div className="mt-auto pt-3">
+            <div className="flex min-h-8 items-center border-t border-line pt-3 text-xs text-muted">
+              {isReviewed && ev?.waktu_ditinjau
+                ? `Ditinjau oleh ${reviewer?.nama_lengkap || "Dosen Penguji"} · ${formatDate(ev.waktu_ditinjau)}`
+                : "Dinilai terpisah dari nilai konseling lisan."}
+            </div>
+          </div>
         </div>
       </div>
 
@@ -547,39 +568,58 @@ export function DocumentationEvaluationPanel({
       <div className="grid gap-3 sm:grid-cols-3">
         {[
           {
+            key: "kelengkapan" as const,
             label: "Kelengkapan (35%)",
-            desc: "Keterisian kolom wajib Formulir 5 & 7",
+            desc: "Keterisian kolom wajib dokumentasi konseling",
             score: ev?.skor_kelengkapan,
             dosenScore: ev?.skor_kelengkapan_dosen,
+            topBorder: "border-t-navy-900",
           },
           {
+            key: "akurasi" as const,
             label: "Akurasi Klinis (35%)",
             desc: "Ketepatan terapi sesuai kunci skenario",
             score: ev?.skor_akurasi_klinis,
             dosenScore: ev?.skor_akurasi_dosen,
+            topBorder: "border-t-olive-600",
           },
           {
+            key: "konsistensi" as const,
             label: "Konsistensi Transkrip (30%)",
             desc: "Kesesuaian catatan formulir dengan percakapan",
             score: ev?.skor_konsistensi_transkrip,
             dosenScore: ev?.skor_konsistensi_dosen,
+            topBorder: "border-t-gold-400",
           },
         ].map((p) => (
-          <div key={p.label} className="rounded-2xl border border-line bg-white p-4">
-            <div className="flex items-center justify-between gap-2">
-              <p className="text-xs font-semibold text-navy-900">{p.label}</p>
-              {isReviewed && p.dosenScore != null && (
-                <span className="rounded bg-gold-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-900 tabular-nums">
-                  Dosen: {fmtNum(p.dosenScore)}
-                </span>
-              )}
+          <button
+            key={p.key}
+            type="button"
+            onClick={() => setScoreModal(p.key)}
+            className={cn(
+              "flex flex-col justify-between rounded-2xl border border-line border-t-[3px] bg-white p-4 text-left transition hover:border-navy-900/35 hover:shadow-sm focus:outline-none focus:ring-2 focus:ring-navy-900/20",
+              p.topBorder,
+            )}
+          >
+            <div>
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-xs font-semibold text-navy-900">{p.label}</p>
+                <div className="flex items-center gap-1.5">
+                  {isReviewed && p.dosenScore != null && (
+                    <span className="rounded bg-gold-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-900 tabular-nums">
+                      Dosen: {fmtNum(p.dosenScore)}
+                    </span>
+                  )}
+                  <Info size={13} className="shrink-0 text-muted/80 print:hidden" />
+                </div>
+              </div>
+              <p className="mt-1.5 text-2xl font-bold tabular-nums text-navy-900">
+                {fmtNum(p.score)}
+                <span className="ml-1 text-xs font-normal text-muted">/ 100</span>
+              </p>
+              <p className="mt-1 text-[11px] text-muted">{p.desc}</p>
             </div>
-            <p className="mt-1.5 text-2xl font-bold tabular-nums text-navy-900">
-              {fmtNum(p.score)}
-              <span className="ml-1 text-xs font-normal text-muted">/ 100</span>
-            </p>
-            <p className="mt-1 text-[11px] text-muted">{p.desc}</p>
-          </div>
+          </button>
         ))}
       </div>
 
@@ -598,12 +638,12 @@ export function DocumentationEvaluationPanel({
       )}
 
       {/* Navigasi Tab Sub-Bagian Penilaian Dokumentasi */}
-      <div className="flex flex-wrap gap-1.5 rounded-2xl border border-line bg-white p-1.5 print:hidden">
+      <div className="grid grid-cols-2 gap-1.5 rounded-2xl border border-line bg-white p-1.5 sm:flex sm:items-center print:hidden">
         {(
           [
             {
               key: "audit" as const,
-              label: "Kesesuaian Catatan dengan Percakapan",
+              label: "Kesesuaian Catatan",
               icon: ShieldAlert,
               badge: detailFabrikasi.length,
               badgeTone:
@@ -627,6 +667,13 @@ export function DocumentationEvaluationPanel({
               badge: null,
               badgeTone: "neutral",
             },
+            {
+              key: "jawaban" as const,
+              label: "Jawaban Dokumentasi",
+              icon: FileText,
+              badge: detailKelengkapan.length,
+              badgeTone: "neutral",
+            },
             ...(isDosenView && String(bundle?.session?.mode || "praktikum").toLowerCase() === "praktikum"
               ? [
                   {
@@ -641,20 +688,18 @@ export function DocumentationEvaluationPanel({
           ] as const
         ).map((tab) => {
           const active = activeTab === tab.key;
-          const TabIcon = tab.icon;
           return (
             <button
               key={tab.key}
               type="button"
               onClick={() => setActiveTab(tab.key)}
               className={cn(
-                "inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold transition",
+                "inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs font-semibold transition",
                 active
                   ? "bg-navy-900 text-white"
                   : "text-muted hover:bg-slate-100 hover:text-ink",
               )}
             >
-              <TabIcon size={13} />
               <span>{tab.label}</span>
               {tab.badge !== null && (
                 <span
@@ -845,7 +890,302 @@ export function DocumentationEvaluationPanel({
         )}
       </div>
 
-      {/* Modal Read-Only Jawaban Dokumentasi Mahasiswa (diakses dari tombol di atas) */}
+      {/* TAB 4: Jawaban Dokumentasi Mahasiswa (Formulir 5 & 7) */}
+      <div className={cn(activeTab !== "jawaban" && "hidden print:block")}>
+        <section className="overflow-hidden rounded-2xl border border-line bg-white">
+          <div className="flex items-center gap-3 border-b border-line px-5 py-4">
+            <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-sky-50 text-navy-900">
+              <FileText size={18} />
+            </span>
+            <div>
+              <h3 className="text-sm font-bold text-navy-900">
+                Jawaban Dokumentasi Mahasiswa
+              </h3>
+              <p className="mt-0.5 text-[11px] text-muted">
+                Tersimpan · Durasi pengisian {formatMmSs(doc.durasi_pengisian_detik || 0)} ·{" "}
+                {(ev?.metadata_evaluasi as Record<string, unknown> | undefined)
+                  ?.batas_waktu_dokumentasi_aktif === false
+                  ? "Tanpa batas waktu"
+                  : doc.waktu_habis
+                    ? "Disimpan melewati batas waktu"
+                    : "Disimpan dalam batas waktu"}{" "}
+                · Hanya baca
+              </p>
+            </div>
+          </div>
+
+          <div className="divide-y divide-line">
+            {detailKelengkapan.map((item) => {
+              const val = String(doc[item.field as keyof DocumentationRecord] ?? "").trim();
+              return (
+                <div
+                  key={item.field}
+                  className="flex flex-col gap-2 px-5 py-3.5 text-xs sm:flex-row sm:items-start sm:justify-between sm:gap-4"
+                >
+                  <div className="min-w-0 flex-1">
+                    <p className="font-semibold text-navy-900">{item.label}</p>
+                    <p
+                      className={cn(
+                        "mt-1 whitespace-pre-wrap text-sm",
+                        val ? "text-ink" : "italic text-muted",
+                      )}
+                    >
+                      {val || "Belum diisi"}
+                    </p>
+                    <p className="mt-1 text-[11px] text-muted">{item.catatan}</p>
+                  </div>
+                  <span
+                    className={cn(
+                      "shrink-0 self-start rounded-full px-2.5 py-0.5 text-[11px] font-semibold",
+                      item.status === "lengkap"
+                        ? "bg-olive-100 text-olive-700"
+                        : item.status === "kurang_jelas"
+                          ? "bg-gold-100 text-amber-900"
+                          : item.status === "opsional"
+                            ? "bg-slate-100 text-slate-600"
+                            : "bg-red-50 text-red-700",
+                    )}
+                  >
+                    {item.status === "lengkap"
+                      ? "Lengkap"
+                      : item.status === "kurang_jelas"
+                        ? "Kurang Jelas"
+                        : item.status === "opsional"
+                          ? "Opsional"
+                          : "Kosong"}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      </div>
+
+      {/* Modal Asal Perhitungan Nilai Dokumentasi */}
+      {scoreModal && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-navy-900/45 p-4 backdrop-blur-[2px] print:hidden"
+          onClick={() => setScoreModal(null)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="modal-skor-doc-title"
+            className="w-full max-w-lg overflow-hidden rounded-2xl border border-line bg-white shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between gap-3 border-b border-line px-5 py-4">
+              <div className="flex items-center gap-2.5">
+                <span className="grid h-8 w-8 shrink-0 place-items-center rounded-xl bg-sky-50 text-navy-900">
+                  <Info size={16} />
+                </span>
+                <h3 id="modal-skor-doc-title" className="text-sm font-bold text-navy-900">
+                  {scoreModal === "sistem"
+                    ? "Asal Perhitungan Nilai Dokumentasi Sistem"
+                    : scoreModal === "resmi"
+                      ? "Asal Perhitungan Nilai Resmi Dokumentasi"
+                      : scoreModal === "kelengkapan"
+                        ? "Asal Nilai Kelengkapan (35%)"
+                        : scoreModal === "akurasi"
+                          ? "Asal Nilai Akurasi Klinis (35%)"
+                          : "Asal Nilai Konsistensi Transkrip (30%)"}
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setScoreModal(null)}
+                aria-label="Tutup rincian nilai"
+                className="rounded-lg p-1.5 text-muted transition hover:bg-slate-100 hover:text-navy-900"
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            <div className="space-y-4 p-5 text-xs">
+              {scoreModal === "sistem" ? (
+                <>
+                  <div className="space-y-2 rounded-xl border border-line bg-slate-50/70 p-4 tabular-nums">
+                    <div className="flex items-center justify-between">
+                      <span className="text-muted">Kelengkapan (35%)</span>
+                      <span className="font-semibold text-ink">{fmtNum(ev?.skor_kelengkapan)}</span>
+                    </div>
+                    <div className="flex items-center justify-between">
+                      <span className="text-muted">Akurasi Klinis (35%)</span>
+                      <span className="font-semibold text-ink">{fmtNum(ev?.skor_akurasi_klinis)}</span>
+                    </div>
+                    <div className="flex items-center justify-between">
+                      <span className="text-muted">Konsistensi Transkrip (30%)</span>
+                      <span className="font-semibold text-ink">
+                        {fmtNum(ev?.skor_konsistensi_transkrip)}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between border-t border-line pt-2">
+                      <span className="text-muted">Total Pengurangan (Penalti)</span>
+                      <span
+                        className={cn(
+                          "font-semibold",
+                          totalPenalti > 0 ? "text-red-700" : "text-olive-700",
+                        )}
+                      >
+                        {totalPenalti > 0 ? `−${Math.round(totalPenalti)} poin` : "0 poin"}
+                      </span>
+                    </div>
+                    {totalPenalti > 0 && (
+                      <p className="text-[11px] text-red-700">
+                        Rincian: Kelalaian minor −{Math.round(penaltiMinor)} · Kesalahan klinis −
+                        {Math.round(penaltiKlinis)} · Ketidaksesuaian transkrip −
+                        {Math.round(penaltiFabrikasi)}
+                      </p>
+                    )}
+                    <div className="flex items-center justify-between border-t border-line pt-2 font-bold text-navy-900">
+                      <span>Nilai Dokumentasi Sistem</span>
+                      <span>
+                        {sysScore ?? "—"} / 100
+                        {sysRaw != null ? ` (${Number(sysRaw).toFixed(2)})` : ""}
+                      </span>
+                    </div>
+                  </div>
+                  <p className="leading-relaxed text-muted">
+                    Rumus: <b>35% Kelengkapan + 35% Akurasi Klinis + 30% Konsistensi Transkrip − Penalti</b>, dibatasi pada rentang 0–100.
+                  </p>
+                </>
+              ) : scoreModal === "resmi" ? (
+                <>
+                  <div className="space-y-2 rounded-xl border border-line bg-slate-50/70 p-4 tabular-nums">
+                    <div className="flex items-center justify-between">
+                      <span className="text-muted">Basis Penetapan</span>
+                      <span className="font-semibold text-ink">
+                        {isReviewed ? "Diverifikasi Dosen Penguji" : "Mengikuti Nilai Sistem"}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between border-t border-line pt-2 font-bold text-navy-900">
+                      <span>Nilai Resmi Dokumentasi</span>
+                      <span>{officialScore ?? "—"} / 100</span>
+                    </div>
+                  </div>
+                  <p className="leading-relaxed text-muted">
+                    {isReviewed && ev?.waktu_ditinjau
+                      ? `Nilai ini telah diverifikasi oleh ${reviewer?.nama_lengkap || "Dosen Penguji"} pada ${formatDate(ev.waktu_ditinjau)}.`
+                      : "Belum ada penyesuaian dari dosen penguji, sehingga nilai resmi saat ini mengikuti Nilai Dokumentasi Sistem. Nilai dokumentasi dinilai terpisah dari nilai konseling lisan."}
+                  </p>
+                </>
+              ) : scoreModal === "kelengkapan" ? (
+                (() => {
+                  const requiredItems = detailKelengkapan.filter((d) => d.status !== "opsional");
+                  const lengkap = requiredItems.filter((d) => d.status === "lengkap").length;
+                  const kurang = requiredItems.filter((d) => d.status === "kurang_jelas").length;
+                  const kosong = requiredItems.filter((d) => d.status === "kosong").length;
+                  return (
+                    <>
+                      <div className="space-y-2 rounded-xl border border-line bg-slate-50/70 p-4 tabular-nums">
+                        <div className="flex items-center justify-between">
+                          <span className="text-muted">Kolom wajib lengkap (bobot 1,0)</span>
+                          <span className="font-semibold text-olive-700">{lengkap} kolom</span>
+                        </div>
+                        <div className="flex items-center justify-between">
+                          <span className="text-muted">Kolom terlalu singkat (bobot 0,5)</span>
+                          <span className="font-semibold text-amber-800">{kurang} kolom</span>
+                        </div>
+                        <div className="flex items-center justify-between">
+                          <span className="text-muted">Kolom kosong / placeholder (bobot 0)</span>
+                          <span className="font-semibold text-red-700">{kosong} kolom</span>
+                        </div>
+                        <div className="flex items-center justify-between border-t border-line pt-2 font-bold text-navy-900">
+                          <span>Skor Kelengkapan</span>
+                          <span>{fmtNum(ev?.skor_kelengkapan)} / 100</span>
+                        </div>
+                      </div>
+                      <p className="leading-relaxed text-muted">
+                        Dihitung secara deterministik dari rasio keterisian seluruh kolom wajib:{" "}
+                        <b>((Lengkap + 0,5 × Kurang Jelas) / {requiredItems.length || 9}) × 100</b>.
+                        Kontribusi terhadap nilai dokumentasi sebesar <b>35%</b>.
+                      </p>
+                    </>
+                  );
+                })()
+              ) : scoreModal === "akurasi" ? (
+                (() => {
+                  const sesuai = detailAkurasi.filter((d) => d.status === "akurat").length;
+                  const sebagian = detailAkurasi.filter((d) => d.status === "parsial").length;
+                  const keliru = detailAkurasi.filter(
+                    (d) => d.status === "keliru" || d.status === "tidak_ditulis",
+                  ).length;
+                  return (
+                    <>
+                      <div className="space-y-2 rounded-xl border border-line bg-slate-50/70 p-4 tabular-nums">
+                        <div className="flex items-center justify-between">
+                          <span className="text-muted">Poin klinis sesuai</span>
+                          <span className="font-semibold text-olive-700">{sesuai} poin</span>
+                        </div>
+                        <div className="flex items-center justify-between">
+                          <span className="text-muted">Poin klinis sebagian</span>
+                          <span className="font-semibold text-amber-800">{sebagian} poin</span>
+                        </div>
+                        <div className="flex items-center justify-between">
+                          <span className="text-muted">Poin klinis tidak sesuai</span>
+                          <span className="font-semibold text-red-700">{keliru} poin</span>
+                        </div>
+                        <div className="flex items-center justify-between border-t border-line pt-2 font-bold text-navy-900">
+                          <span>Skor Akurasi Klinis</span>
+                          <span>{fmtNum(ev?.skor_akurasi_klinis)} / 100</span>
+                        </div>
+                      </div>
+                      <p className="leading-relaxed text-muted">
+                        Menilai ketepatan terapi, dosis, aturan pakai, dan edukasi yang ditulis pada
+                        formulir dibandingkan dengan kunci klinis skenario. Kontribusi terhadap nilai
+                        dokumentasi sebesar <b>35%</b>.
+                      </p>
+                    </>
+                  );
+                })()
+              ) : (
+                <>
+                  <div className="space-y-2 rounded-xl border border-line bg-slate-50/70 p-4 tabular-nums">
+                    <div className="flex items-center justify-between">
+                      <span className="text-muted">Total temuan ketidaksesuaian</span>
+                      <span
+                        className={cn(
+                          "font-semibold",
+                          detailFabrikasi.length > 0 ? "text-red-700" : "text-olive-700",
+                        )}
+                      >
+                        {detailFabrikasi.length} temuan
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between">
+                      <span className="text-muted">Penalti ketidaksesuaian transkrip</span>
+                      <span className="font-semibold text-ink">
+                        {penaltiFabrikasi > 0 ? `−${Math.round(penaltiFabrikasi)} poin` : "0 poin"}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between border-t border-line pt-2 font-bold text-navy-900">
+                      <span>Skor Konsistensi Transkrip</span>
+                      <span>{fmtNum(ev?.skor_konsistensi_transkrip)} / 100</span>
+                    </div>
+                  </div>
+                  <p className="leading-relaxed text-muted">
+                    Audit Anti-Fabrikasi membandingkan catatan di formulir dengan transkrip
+                    percakapan yang benar-benar terjadi. Informasi yang ditulis tanpa pernah
+                    ditanyakan/disampaikan akan menurunkan skor ini. Kontribusi sebesar <b>30%</b>.
+                  </p>
+                </>
+              )}
+            </div>
+
+            <div className="flex justify-end border-t border-line bg-cream/60 px-5 py-3">
+              <button
+                type="button"
+                onClick={() => setScoreModal(null)}
+                className="rounded-xl bg-navy-900 px-4 py-2 text-xs font-semibold text-white transition hover:bg-navy-800"
+              >
+                Tutup
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Read-Only Jawaban Dokumentasi Mahasiswa (opsional bila dibuka dari kontrol luar) */}
       {isAnswersOpen && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-navy-900/45 p-4 backdrop-blur-[2px] print:hidden"
@@ -868,7 +1208,7 @@ export function DocumentationEvaluationPanel({
                     id="modal-jawaban-dokumentasi-title"
                     className="text-sm font-bold text-navy-900"
                   >
-                    Jawaban Dokumentasi Mahasiswa (Formulir 5 &amp; 7)
+                    Jawaban Dokumentasi Mahasiswa
                   </h3>
                   <p className="mt-0.5 text-[11px] text-muted">
                     Tersimpan · Durasi pengisian {formatMmSs(doc.durasi_pengisian_detik || 0)} ·{" "}
