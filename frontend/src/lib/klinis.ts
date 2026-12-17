@@ -195,10 +195,27 @@ const resepAkut: KConfig = {
       id: "resep", title: "Salinan Resep Dokter", cols: 2, check: "Rincian Resep Dokter Lengkap & Valid",
       fields: [
         input("diagnosis", "Diagnosis Klinis Dokter (Indikasi)", "Faringitis Bakterialis Akut", { full: true }),
-        input("obat", "Nama Obat, Kekuatan & Bentuk Sediaan", "Amoxicillin Trihydrate 500 mg Kapsul"),
-        input("signa", "Signa (Dosis & Frekuensi Pemakaian)", "3 x sehari 1 kapsul (3 dd cap I)"),
-        input("jumlah", "Jumlah Obat (Numerik / Rangkaian)", "15 Kapsul (No. XV)"),
+        input("obat", "Nama Obat, Kekuatan & Bentuk Sediaan", "Amoxicillin 500 mg kap", {
+          help: "Gunakan nama generik (atau nama Formularium untuk kombinasi) + kekuatan + bentuk sediaan (tab, kap, syr, salep, inj).",
+        }),
+        input("signa", "Signa / Aturan Pakai (Kode Resep)", "S 3 dd 1 pc (atau S prn maks 6 tab/hari Bila Nyeri)", {
+          help: "Tulis dosis, frekuensi, dan rute (bila perlu). Untuk aturan prn (bila perlu), wajib cantumkan dosis maksimal per hari.",
+        }),
+        input("jumlah", "Jumlah Sediaan (Angka Romawi)", "No. XV", {
+          help: "Gunakan format standar resep, contoh: No. X, No. XV, No. II.",
+        }),
         input("durasi_terapi", "Durasi Terapi", "5 hari (harus dihabiskan)"),
+        area(
+          "arti_kode_resep",
+          "Arti Kode & Singkatan Resep (Khusus Informasi untuk AI Gemini)",
+          "Contoh: R/ Amoxicillin 500 mg kap No. XV; S 3 dd 1 pc = 15 kapsul Amoxicillin 500 mg, diminum 3 kali sehari 1 kapsul sesudah makan (tiap 8 jam) selama 5 hari sampai habis.",
+          {
+            full: true,
+            rows: 3,
+            optional: true,
+            help: "Field ini TIDAK tampil di lembar resep mahasiswa—khusus dikirim ke AI (Gemini) agar memahami arti singkatan/kode resep (S 1 dd 1, prn, pc, ac, No. XV, IM/IV, dll.) secara akurat dan tidak menebak-nebak.",
+          },
+        ),
       ],
     },
     tigaPertanyaan(
@@ -250,9 +267,26 @@ const resepKronis: KConfig = {
         input("diagnosis", "Diagnosis Pasien", "Hipertensi Primer Stage II & DM Tipe 2", { full: true }),
         input("lama_sakit", "Lama Sakit", "Hipertensi ± 5 tahun, DM ± 3 tahun"),
         input("lama_terapi", "Lama Terapi Obat Kini", "Regimen sama sejak 8 bulan terakhir"),
-        input("obat_utama", "Nama Obat & Dosis Utama", "Amlodipine 10 mg, Metformin 500 mg, Glimepirid 2 mg", { full: true }),
-        input("dosis_sediaan", "Dosis & Bentuk Sediaan", "Amlodipine 10 mg (pagi), Metformin 500 mg (3x1), Glimepirid 2 mg (1x1)", { full: true }),
-        input("aturan_pakai", "Aturan Pakai Dokter", "Metformin sesudah makan, Glimepirid sebelum makan pagi", { full: true }),
+        input("obat_utama", "Nama Obat, Kekuatan & Bentuk Sediaan", "Clopidogrel 75 mg tab, Amlodipine 10 mg tab, Metformin 500 mg tab", {
+          full: true,
+          help: "Tulis nama generik (atau nama Formularium untuk kombinasi) lengkap dengan kekuatan & bentuk sediaan (tab, kap, pen, inhaler, dll.).",
+        }),
+        input("dosis_sediaan", "Dosis, Jumlah & Waktu Pemberian", "Clopidogrel 75 mg tab No. XXX (1x1); Amlodipine 10 mg tab No. XXX (1x1 pagi); Metformin 500 mg tab No. XC (3x1)", { full: true }),
+        input("aturan_pakai", "Signa / Aturan Pakai Dokter (Kode Resep)", "S 1 dd 1; S 1 dd 1 (pagi); S 3 dd 1 pc", {
+          full: true,
+          help: "Pisahkan per obat dengan titik koma (;) sesuai urutan obat di atas. Untuk aturan prn, wajib cantumkan dosis maksimal per hari.",
+        }),
+        area(
+          "arti_kode_resep",
+          "Arti Kode & Singkatan Resep (Khusus Informasi untuk AI Gemini)",
+          "Contoh: Clopidogrel 75 mg tab No. XXX (S 1 dd 1) = 30 tablet, diminum 1 kali sehari 1 tablet; Metformin 500 mg tab No. XC (S 3 dd 1 pc) = 90 tablet, diminum 3 kali sehari 1 tablet sesudah makan.",
+          {
+            full: true,
+            rows: 3,
+            optional: true,
+            help: "Field ini TIDAK tampil di lembar resep mahasiswa—khusus dikirim ke AI (Gemini) agar memahami arti singkatan/kode resep (S 1 dd 1, prn, pc, ac, No. XXX, dll.) secara akurat dan tidak menebak-nebak.",
+          },
+        ),
       ],
     },
     tigaPertanyaan(

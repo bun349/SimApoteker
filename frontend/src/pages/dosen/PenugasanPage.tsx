@@ -761,11 +761,6 @@ export default function PenugasanPage() {
                                 : "Boleh terlambat (tanpa penalti)"
                               : "Ditutup saat tenggat"}
                           </p>
-                          <p className="mt-0.5 text-[10px] text-muted/85">
-                            Durasi maks: Simulasi {t.maks_durasi_simulasi_menit} mnt (−
-                            {t.penalti_overtime_simulasi}) · Dok {t.maks_durasi_dokumentasi_menit}{" "}
-                            mnt (−{t.penalti_overtime_dokumentasi})
-                          </p>
                           {isPastDeadline && (
                             <p className="mt-0.5 font-medium text-amber-700">
                               {t.izinkan_terlambat

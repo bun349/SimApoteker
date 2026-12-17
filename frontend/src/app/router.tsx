@@ -22,7 +22,6 @@ import DosenRaporReviewPage from "@/pages/dosen/DosenRaporReviewPage";
 import DosenDashboardPage from "@/pages/dosen/DosenDashboardPage";
 import AccountSettingsPage from "@/pages/AccountSettingsPage";
 import ForceChangePasswordPage from "@/pages/ForceChangePasswordPage";
-import ResetPasswordPage from "@/pages/ResetPasswordPage";
 import TataTertibPage from "@/pages/TataTertibPage";
 import PanduanEvaluasiPage from "@/pages/PanduanEvaluasiPage";
 import HelpCenterPage from "@/pages/HelpCenterPage";
@@ -46,7 +45,6 @@ export const router = createBrowserRouter([
     element: <RootTourLayout />,
     children: [
       { path: "/login", element: <LoginPage /> },
-      { path: "/reset-password", element: <ResetPasswordPage /> },
       {
         element: <RequireAuth />,
     children: [

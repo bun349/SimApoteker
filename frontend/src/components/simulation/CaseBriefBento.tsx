@@ -305,14 +305,32 @@ export function CaseBriefBento({
                   </div>
                 </div>
 
-                {(c.refillStatus || c.visitStatus || c.prescription?.doctor) && (
-                  <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3 text-xs text-muted">
-                    <span className="inline-flex items-center gap-1.5">
-                      <Calendar size={13} />
-                      {c.refillStatus || c.visitStatus || "Resep Baru"}
-                    </span>
-                    {c.prescription?.doctor && (
-                      <span className="font-medium text-ink">{c.prescription.doctor}</span>
+                {(c.refillStatus || c.visitStatus || c.iterProvision || c.clinicUnit || c.prescription?.doctor) && (
+                  <div className="mt-4 space-y-2 border-t border-line pt-3 text-xs text-muted">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1.5 font-medium text-ink">
+                        <Calendar size={13} className="text-navy-800" />
+                        {c.refillStatus || c.visitStatus || "Resep Baru"}
+                      </span>
+                      {(c.prescription?.doctor || c.clinicUnit) && (
+                        <span className="font-medium text-ink">
+                          {c.prescription?.doctor || c.clinicUnit}
+                        </span>
+                      )}
+                    </div>
+                    {variant === "kronis" && (c.iterProvision || c.iterPosition) && (
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {c.iterProvision && (
+                          <span className="rounded-md bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-900 ring-1 ring-inset ring-amber-200">
+                            {c.iterProvision}
+                          </span>
+                        )}
+                        {c.iterPosition && (
+                          <span className="rounded-md bg-sky-50 px-2 py-0.5 text-[11px] font-semibold text-navy-900 ring-1 ring-inset ring-sky-200">
+                            {c.iterPosition}
+                          </span>
+                        )}
+                      </div>
                     )}
                   </div>
                 )}

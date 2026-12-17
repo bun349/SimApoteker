@@ -89,6 +89,34 @@ export function getDefaultInstruksiTugas(jenis?: string | null): InstruksiTugasT
   return DEFAULT_INSTRUKSI_TUGAS.Swamedikasi;
 }
 
+export const DEFAULT_FOKUS_KIE: Record<string, string[]> = {
+  Swamedikasi: [
+    "Menggali keluhan utama, durasi, riwayat alergi, penyakit penyerta, serta obat/suplemen rutin sebelum merekomendasikan terapi.",
+    "Mengidentifikasi masalah terkait obat atau tanda bahaya (red flags) yang memerlukan penolakan obat atau rujukan ke dokter [sebutkan kondisi/interaksi kunci].",
+    "Memberikan keputusan terapi yang aman dan tepat (rekomendasi obat/dosis/lama pakai atau terapi non-farmakologis) [sebutkan terapi utama].",
+    "Mengedukasi efek samping, tanda bahaya yang mengharuskan pasien segera ke dokter, serta cara penyimpanan obat.",
+  ],
+  "Resep Akut": [
+    "Menggali pemahaman awal pasien melalui Three Prime Questions, riwayat alergi, dan obat penyerta.",
+    "Menjelaskan aturan pakai, dosis, cara penggunaan sediaan khusus (bila ada), serta pentingnya kepatuhan hingga terapi selesai [sebutkan obat utama].",
+    "Mendeteksi dan mengantisipasi potensi interaksi obat, kontraindikasi, atau kesalahan penggunaan [sebutkan risiko kunci].",
+    "Mengedukasi efek samping yang mungkin timbul, tanda bahaya, kapan harus kembali ke dokter, dan cara penyimpanan obat.",
+  ],
+  "Resep Kronis": [
+    "Mengevaluasi kepatuhan minum obat, hasil pemantauan/kontrol terakhir, keluhan efek samping, serta penggunaan obat lain/herbal.",
+    "Mendeteksi dan menangani masalah terapi jangka panjang atau interaksi obat [sebutkan obat/interaksi kunci].",
+    "Menegaskan kepatuhan terapi jangka panjang tanpa menghentikan obat sendiri serta edukasi gaya hidup dan pemantauan mandiri.",
+    "Mengedukasi tanda bahaya, penanganan bila lupa minum obat, dan jadwal kontrol ulang ke dokter.",
+  ],
+};
+
+export function getDefaultFokusKie(jenis?: string | null): string[] {
+  const low = (jenis || "").trim().toLowerCase();
+  if (low.includes("kronis")) return DEFAULT_FOKUS_KIE["Resep Kronis"];
+  if (low.includes("akut") || low.includes("resep")) return DEFAULT_FOKUS_KIE["Resep Akut"];
+  return DEFAULT_FOKUS_KIE.Swamedikasi;
+}
+
 /**
  * Memecah string `instruksi_tugas` menjadi `{ peran, poin }`.
  * Baris pertama = peran apoteker, baris berikutnya = daftar poin "Pastikan Anda Mencakup".
@@ -156,6 +184,92 @@ export interface Step2Form {
   // Field tambahan khusus untuk Resep Kronis
   unitLayanan: string;
   statusKunjungan: string;
+  ketentuanIter: string;
+  pengambilanSaatIni: string;
+}
+
+export const STATUS_KUNJUNGAN_OPSI = [
+  "Pasien Baru (Resep Baru)",
+  "Rawat Jalan Rutin",
+  "Pasien Rujuk Balik (PRB)",
+] as const;
+
+export const KETENTUAN_ITER_OPSI = [
+  "Tanpa Iter (1x tebus)",
+  "Iter 1x (total 2x tebus)",
+  "Iter 2x (total 3x tebus)",
+  "Iter 3x (total 4x tebus)",
+] as const;
+
+export const PENGAMBILAN_ITER_OPSI = [
+  "Pengambilan Awal (Resep Asli / det orig)",
+  "Pengulangan ke-1 (det iter 1x)",
+  "Pengulangan ke-2 (det iter 2x)",
+  "Pengulangan ke-3 (det iter 3x)",
+] as const;
+
+export function getMaxIterCount(ketentuanIter?: string | null): number {
+  const s = (ketentuanIter || "").trim().toLowerCase();
+  if (!s || s.includes("tanpa iter")) return 0;
+  const m = s.match(/iter\s*(\d+)/i);
+  if (!m) return 0;
+  const n = Number(m[1]);
+  return Number.isFinite(n) ? Math.max(0, Math.min(3, n)) : 0;
+}
+
+export function getPengambilanIterOptions(ketentuanIter?: string | null): string[] {
+  const max = getMaxIterCount(ketentuanIter);
+  if (max <= 0) return [];
+  return PENGAMBILAN_ITER_OPSI.slice(0, max + 1);
+}
+
+export function formatStatusResepSummary(
+  statusKunjungan?: string | null,
+  ketentuanIter?: string | null,
+  pengambilanSaatIni?: string | null,
+): string {
+  const parts: string[] = [];
+  const sk = (statusKunjungan || "").trim();
+  const ki = (ketentuanIter || "").trim();
+  const ps = (pengambilanSaatIni || "").trim();
+  if (sk) parts.push(sk);
+  if (ki) {
+    if (getMaxIterCount(ki) > 0 && ps) {
+      parts.push(`${ki} — ${ps}`);
+    } else {
+      parts.push(ki);
+    }
+  }
+  return parts.join(" • ");
+}
+
+function parseLegacyStatusResep(raw: string): {
+  statusKunjungan: string;
+  ketentuanIter: string;
+  pengambilanSaatIni: string;
+} {
+  const s = raw.trim();
+  if (!s) return { statusKunjungan: "", ketentuanIter: "", pengambilanSaatIni: "" };
+  const low = s.toLowerCase();
+
+  let statusKunjungan = "Rawat Jalan Rutin";
+  if (low.includes("baru")) statusKunjungan = "Pasien Baru (Resep Baru)";
+  else if (low.includes("rujuk balik") || low.includes("prb")) statusKunjungan = "Pasien Rujuk Balik (PRB)";
+
+  let ketentuanIter = "Tanpa Iter (1x tebus)";
+  let pengambilanSaatIni = "";
+  if (low.includes("iter 3")) {
+    ketentuanIter = "Iter 3x (total 4x tebus)";
+    pengambilanSaatIni = PENGAMBILAN_ITER_OPSI[0];
+  } else if (low.includes("iter 2")) {
+    ketentuanIter = "Iter 2x (total 3x tebus)";
+    pengambilanSaatIni = low.includes("ke-2") ? PENGAMBILAN_ITER_OPSI[2] : PENGAMBILAN_ITER_OPSI[0];
+  } else if (low.includes("iter 1")) {
+    ketentuanIter = "Iter 1x (total 2x tebus)";
+    pengambilanSaatIni = low.includes("ke-1") ? PENGAMBILAN_ITER_OPSI[1] : PENGAMBILAN_ITER_OPSI[0];
+  }
+
+  return { statusKunjungan, ketentuanIter, pengambilanSaatIni };
 }
 
 export const KALIMAT_MAX = 180;
@@ -220,6 +334,23 @@ export function parseStep2(
       ? (klinisObj.resep_kronis as Record<string, unknown>)
       : {};
 
+  const legacyStatus = typeof rkData.status_resep === "string" ? rkData.status_resep : "";
+  const parsedLegacy = parseLegacyStatusResep(legacyStatus);
+  const statusKunjungan =
+    typeof rkData.status_kunjungan === "string" && rkData.status_kunjungan.trim()
+      ? rkData.status_kunjungan
+      : parsedLegacy.statusKunjungan;
+  const ketentuanIter =
+    typeof rkData.ketentuan_iter === "string" && rkData.ketentuan_iter.trim()
+      ? rkData.ketentuan_iter
+      : parsedLegacy.ketentuanIter;
+  const pengambilanSaatIni =
+    typeof rkData.pengambilan_saat_ini === "string" && rkData.pengambilan_saat_ini.trim()
+      ? rkData.pengambilan_saat_ini
+      : getMaxIterCount(ketentuanIter) > 0
+        ? parsedLegacy.pengambilanSaatIni
+        : "";
+
   return {
     nama: str("nama_pasien"),
     kategoriUsia: str("kategori_usia"),
@@ -235,7 +366,9 @@ export function parseStep2(
     kalimat,
     memuatIk: profil.kalimat_memuat_ik === true,
     unitLayanan: typeof rkData.unit_layanan === "string" ? rkData.unit_layanan : "",
-    statusKunjungan: typeof rkData.status_resep === "string" ? rkData.status_resep : "",
+    statusKunjungan,
+    ketentuanIter,
+    pengambilanSaatIni,
   };
 }
 
@@ -284,9 +417,14 @@ export const step2Checks = (f: Step2Form, jenisSkenario: string) => {
   }
 
   if (isResepKronis) {
+    const needsIterPos = getMaxIterCount(f.ketentuanIter) > 0;
     checks.push({
       label: "Konteks Pelayanan Resep Dilengkapi",
-      ok: !!f.unitLayanan && !!f.statusKunjungan,
+      ok:
+        !!f.unitLayanan &&
+        !!f.statusKunjungan &&
+        !!f.ketentuanIter &&
+        (!needsIterPos || !!f.pengambilanSaatIni),
     });
   }
 

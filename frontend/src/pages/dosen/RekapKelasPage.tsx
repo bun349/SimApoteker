@@ -150,9 +150,6 @@ export default function RekapKelasPage() {
   const [statusFilter, setStatusFilter] = useState<RecapStatusFilter>(
     (sp.get("status") as RecapStatusFilter) || "semua",
   );
-  const [showArchivedClasses, setShowArchivedClasses] = useState<boolean>(
-    sp.get("arsip") === "1",
-  );
   const [searchInput, setSearchInput] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
 
@@ -168,7 +165,7 @@ export default function RekapKelasPage() {
   // Reset halaman ke 1 saat filter atau pageSize berubah
   useEffect(() => {
     setPage(1);
-  }, [idKelas, idTugas, statusFilter, debouncedSearch, pageSize, showArchivedClasses]);
+  }, [idKelas, idTugas, statusFilter, debouncedSearch, pageSize]);
 
   // Sinkronkan URL query agar mudah dibagikan / di-refresh
   useEffect(() => {
@@ -176,9 +173,8 @@ export default function RekapKelasPage() {
     if (idKelas !== "semua") next.set("kelas", idKelas);
     if (idTugas !== "semua") next.set("tugas", idTugas);
     if (statusFilter !== "semua") next.set("status", statusFilter);
-    if (showArchivedClasses) next.set("arsip", "1");
     setSp(next, { replace: true });
-  }, [idKelas, idTugas, statusFilter, showArchivedClasses, setSp]);
+  }, [idKelas, idTugas, statusFilter, setSp]);
 
   const qRecap = useQuery({
     queryKey: [
@@ -190,7 +186,6 @@ export default function RekapKelasPage() {
       idTugas,
       statusFilter,
       debouncedSearch,
-      showArchivedClasses,
     ],
     queryFn: () =>
       fetchDosenRecapApi({
@@ -200,7 +195,7 @@ export default function RekapKelasPage() {
         idTugas,
         status: statusFilter,
         search: debouncedSearch,
-        onlyActiveClasses: !showArchivedClasses,
+        onlyActiveClasses: false,
       }),
     enabled: !!dosenId,
     placeholderData: (prev) => prev,
@@ -375,33 +370,13 @@ export default function RekapKelasPage() {
         <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-[1fr_1.35fr_1fr_1.35fr]">
           {/* Filter Kelas */}
           <div>
-            <div className="mb-1.5 flex items-center justify-between gap-2">
-              <label className="text-xs font-semibold text-muted">Kelas</label>
-              <label className="inline-flex cursor-pointer items-center gap-1.5 text-[11px] font-medium text-muted">
-                <input
-                  type="checkbox"
-                  checked={showArchivedClasses}
-                  onChange={(e) => {
-                    const checked = e.target.checked;
-                    setShowArchivedClasses(checked);
-                    if (!checked) {
-                      setIdKelas("semua");
-                      setIdTugas("semua");
-                    }
-                  }}
-                  className="h-3.5 w-3.5 rounded accent-navy-900"
-                />
-                Tampilkan Kelas Arsip
-              </label>
-            </div>
+            <label className="mb-1.5 block text-xs font-semibold text-muted">Kelas</label>
             <UiSelect
               value={idKelas}
               onChange={(e) => handleKelasChange(e.target.value)}
               className="w-full rounded-xl border border-line bg-cream px-3.5 py-2.5 text-sm font-medium text-ink outline-none transition focus:border-navy-900 focus:bg-white"
             >
-              <option value="semua">
-                {showArchivedClasses ? "Semua Kelas (Aktif & Arsip)" : "Semua Kelas Aktif"}
-              </option>
+              <option value="semua">Semua Kelas</option>
               {kelasList.map((k) => {
                 const isArchived =
                   String(k.status || "").toLowerCase() === "arsip" || k.is_active === false;
@@ -775,7 +750,8 @@ export default function RekapKelasPage() {
                     <>
                       <th className="px-4 py-3.5 text-center">Nilai Sistem</th>
                       <th className="px-4 py-3.5 text-center">Nilai Resmi</th>
-                      <th className="px-4 py-3.5 text-center">PaCT / Konten</th>
+                      <th className="px-4 py-3.5 text-center">Komunikasi</th>
+                      <th className="px-4 py-3.5 text-center">Konten Klinis</th>
                     </>
                   ) : (
                     <>
@@ -794,8 +770,8 @@ export default function RekapKelasPage() {
                       <th className="px-4 py-3.5 text-center">Rata-rata</th>
                     </>
                   )}
-                  <th className="px-4 py-3.5">Status</th>
-                  <th className="px-5 py-3.5 text-right">Aksi</th>
+                  <th className="px-4 py-3.5 text-center">Status</th>
+                  <th className="px-5 py-3.5 text-center">Aksi</th>
                 </tr>
               </thead>
 
@@ -842,9 +818,10 @@ export default function RekapKelasPage() {
                             )}
                           </td>
                           <td className="whitespace-nowrap px-4 py-3.5 text-center text-xs tabular-nums text-muted">
-                            {singleCell?.skor_komunikasi != null || singleCell?.skor_konten != null
-                              ? `${singleCell?.skor_komunikasi ?? "—"} / ${singleCell?.skor_konten ?? "—"}`
-                              : "—"}
+                            {singleCell?.skor_komunikasi ?? "—"}
+                          </td>
+                          <td className="whitespace-nowrap px-4 py-3.5 text-center text-xs tabular-nums text-muted">
+                            {singleCell?.skor_konten ?? "—"}
                           </td>
                         </>
                       ) : (
@@ -868,7 +845,7 @@ export default function RekapKelasPage() {
                         </>
                       )}
 
-                      <td className="whitespace-nowrap px-4 py-3.5">
+                      <td className="whitespace-nowrap px-4 py-3.5 text-center">
                         <span
                           className={cn(
                             "inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold",
@@ -879,7 +856,7 @@ export default function RekapKelasPage() {
                         </span>
                       </td>
 
-                      <td className="whitespace-nowrap px-5 py-3.5 text-right">
+                      <td className="whitespace-nowrap px-5 py-3.5 text-center">
                         {targetSessionId ? (
                           <Link
                             to={`/dosen/rapor?sesi=${encodeURIComponent(targetSessionId)}`}

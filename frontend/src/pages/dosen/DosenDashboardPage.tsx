@@ -223,20 +223,6 @@ export default function DosenDashboardPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={handleDownloadRecapCsv}
-            disabled={!recap || recap.students.length === 0}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-line bg-white px-3.5 py-2.5 text-xs font-semibold text-navy-900 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-45"
-          >
-            <Download size={14} /> Unduh Rekap
-          </button>
-          <Link
-            to="/dosen/penugasan"
-            className="inline-flex items-center gap-1.5 rounded-xl border border-line bg-white px-3.5 py-2.5 text-xs font-semibold text-navy-900 transition hover:bg-slate-50"
-          >
-            <CalendarClock size={14} /> Tugaskan ke Kelas
-          </Link>
           <Link
             to="/dosen/kasus/baru"
             className="inline-flex items-center gap-1.5 rounded-xl bg-navy-900 px-4 py-2.5 text-xs font-semibold text-white transition hover:bg-navy-800"
@@ -339,9 +325,9 @@ export default function DosenDashboardPage() {
       </section>
 
       {/* ================================================================
-          3. TABEL CUPLIKAN SESI MAHASISWA  +  4. RINGKASAN 5 PILAR PaCT
+          3. TABEL CUPLIKAN SESI MAHASISWA
          ================================================================ */}
-      <section className="grid items-start gap-6 lg:grid-cols-[minmax(0,1.5fr)_330px]">
+      <section>
         {/* BAGIAN 3: TABEL CUPLIKAN SESI MAHASISWA */}
         <div data-tour="dosen-recent" className="overflow-hidden rounded-2xl border border-line bg-white">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-5 py-4">
@@ -507,62 +493,6 @@ export default function DosenDashboardPage() {
             </div>
           )}
         </div>
-
-        {/* BAGIAN 4: RINGKASAN 5 PILAR KOMPETENSI PaCT */}
-        <aside data-tour="dosen-pact-chart" className="rounded-2xl border border-line bg-white p-5">
-          <div className="flex items-start justify-between gap-2">
-            <div>
-              <h2 className="text-sm font-bold text-navy-900">5 Pilar Kompetensi PaCT</h2>
-              <p className="mt-0.5 text-xs text-muted">
-                Rata-rata capaian komunikasi kelas aktif.
-              </p>
-            </div>
-            {weakestPillar && (
-              <span className="shrink-0 rounded-full bg-gold-100 px-2.5 py-0.5 text-[10px] font-semibold text-amber-900">
-                Fokus: Pilar {weakestPillar}
-              </span>
-            )}
-          </div>
-
-          <div className="mt-5 space-y-3.5">
-            {pactAggregate.map((p) => {
-              const isWeakest = weakestPillar === p.kode;
-              return (
-                <div key={p.kode} className="space-y-1.5">
-                  <div className="flex items-center justify-between gap-2 text-xs">
-                    <span className="truncate font-medium text-ink">
-                      <span className="mr-1.5 font-mono font-bold text-navy-900">{p.kode}</span>
-                      {p.label}
-                    </span>
-                    <span
-                      className={cn(
-                        "shrink-0 font-bold tabular-nums",
-                        isWeakest ? "text-amber-800" : "text-navy-900",
-                      )}
-                    >
-                      {p.rata_rata !== null ? p.rata_rata.toFixed(1) : "—"}
-                    </span>
-                  </div>
-                  <div className="h-2 w-full overflow-hidden rounded-full bg-slate-100">
-                    <div
-                      className={cn("h-full rounded-full transition-all", pillarBarTone(p.rata_rata))}
-                      style={{ width: `${Math.max(0, Math.min(100, p.rata_rata ?? 0))}%` }}
-                    />
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-
-          <div className="mt-5 border-t border-line pt-4">
-            <Link
-              to="/dosen/rekap"
-              className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-line bg-cream/70 px-3.5 py-2 text-xs font-semibold text-navy-900 transition hover:bg-slate-100"
-            >
-              Lihat Analitik &amp; Radar Klinis <ArrowRight size={13} />
-            </Link>
-          </div>
-        </aside>
       </section>
 
       {/* ================================================================

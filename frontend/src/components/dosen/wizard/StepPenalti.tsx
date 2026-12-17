@@ -6,6 +6,7 @@ import {
   normalizeId, rowComplete, type PenaltiRow, type Step7Form,
 } from "@/lib/penalti";
 import { CollapsibleGuide, GuideExample } from "@/components/dosen/wizard/CollapsibleGuide";
+import { AutoResizeTextarea } from "@/components/ui/AutoResizeTextarea";
 import { cn } from "@/lib/utils";
 
 const base =
@@ -250,7 +251,7 @@ export function StepPenalti({ form, onChange }: Props) {
 
                 <div>
                   <label className={lbl}>Deskripsi Perilaku</label>
-                  <textarea
+                  <AutoResizeTextarea
                     rows={3} maxLength={500} value={r.deskripsi}
                     onChange={(e) => set(r.key, { deskripsi: e.target.value })}
                     placeholder="Jelaskan perilaku mahasiswa yang dianggap kesalahan kritis."
@@ -260,7 +261,7 @@ export function StepPenalti({ form, onChange }: Props) {
 
                 <div>
                   <label className={cn(lbl, "text-red-700")}>Kriteria Eksekusi Penalti (Kapan penalti ini dijatuhkan?)</label>
-                  <textarea
+                  <AutoResizeTextarea
                     rows={3} maxLength={500} value={r.kriteria}
                     onChange={(e) => set(r.key, { kriteria: e.target.value })}
                     placeholder="Contoh: NSAID disebutkan sebagai solusi terapi sebelum riwayat obat rutin digali, atau mahasiswa menyatakan NSAID aman diminum bersama warfarin."

@@ -5,6 +5,7 @@ import {
   type CueRow, type IkRow, type ProbeRow, type Step4Form,
 } from "@/lib/pemicu";
 import { CollapsibleGuide, GuideExample } from "@/components/dosen/wizard/CollapsibleGuide";
+import { AutoResizeTextarea } from "@/components/ui/AutoResizeTextarea";
 import { cn } from "@/lib/utils";
 
 const field =
@@ -79,13 +80,13 @@ export function StepPemicu({ form, onChange }: Props) {
         {form.cues.map((c, i) => (
           <Card key={c.key} label={num("CUE", i)} onRemove={() => onChange((f) => ({ ...f, cues: f.cues.filter((r) => r.key !== c.key) }))}>
             <label className={sub}>Kalimat Cue</label>
-            <textarea rows={2} maxLength={200} value={c.kalimat} onChange={(e) => setCue(c.key, { kalimat: e.target.value })}
+            <AutoResizeTextarea rows={2} maxLength={200} value={c.kalimat} onChange={(e) => setCue(c.key, { kalimat: e.target.value })}
               placeholder="Contoh: Saya takut lambung saya makin perih kalau minum obat nyeri terus, Mbak."
               className={cn(field, "resize-none")} />
             <div className="mt-3 grid gap-3 sm:grid-cols-2">
               <div><label className={sub}>Jenis</label><Select value={c.jenis} onChange={(v) => setCue(c.key, { jenis: v })} options={JENIS_CUE} /></div>
               <div><label className={sub}>Kapan Muncul</label>
-                <input value={c.kapan} maxLength={80} onChange={(e) => setCue(c.key, { kapan: e.target.value })} placeholder="Setelah giliran ke-3" className={field} /></div>
+                <AutoResizeTextarea rows={1} preventNewline value={c.kapan} maxLength={80} onChange={(e) => setCue(c.key, { kapan: e.target.value.replace(/\r?\n/g, " ") })} placeholder="Setelah giliran ke-3" className={field} /></div>
             </div>
           </Card>
         ))}
@@ -118,13 +119,13 @@ export function StepPemicu({ form, onChange }: Props) {
         {form.probes.map((p, i) => (
           <Card key={p.key} label={num("PRB", i)} onRemove={() => onChange((f) => ({ ...f, probes: f.probes.filter((r) => r.key !== p.key) }))}>
             <label className={sub}>Kalimat Probe</label>
-            <textarea rows={2} maxLength={200} value={p.kalimat} onChange={(e) => setProbe(p.key, { kalimat: e.target.value })}
+            <AutoResizeTextarea rows={2} maxLength={200} value={p.kalimat} onChange={(e) => setProbe(p.key, { kalimat: e.target.value })}
               placeholder="Contoh: Maaf Mbak apoteker, tadi penjelasannya agak cepat, boleh tolong diulang aturan minumnya?"
               className={cn(field, "resize-none")} />
             <div className="mt-3 grid gap-3 sm:grid-cols-2">
               <div><label className={sub}>Sifat</label><Select value={p.sifat} onChange={(v) => setProbe(p.key, { sifat: v })} options={SIFAT_PROBE} /></div>
               <div><label className={sub}>Kapan Muncul</label>
-                <input value={p.kapan} maxLength={80} onChange={(e) => setProbe(p.key, { kapan: e.target.value })} placeholder="Setelah penjelasan aturan pakai" className={field} /></div>
+                <AutoResizeTextarea rows={1} preventNewline value={p.kapan} maxLength={80} onChange={(e) => setProbe(p.key, { kapan: e.target.value.replace(/\r?\n/g, " ") })} placeholder="Setelah penjelasan aturan pakai" className={field} /></div>
             </div>
           </Card>
         ))}
@@ -157,7 +158,7 @@ export function StepPemicu({ form, onChange }: Props) {
         {form.iks.map((k, i) => (
           <Card key={k.key} label={num("IK", i)} onRemove={() => onChange((f) => ({ ...f, iks: f.iks.filter((r) => r.key !== k.key) }))}>
             <label className={sub}>Hal yang Harus Ditangkap</label>
-            <textarea rows={2} maxLength={200} value={k.hal} onChange={(e) => setIk(k.key, { hal: e.target.value })}
+            <AutoResizeTextarea rows={2} maxLength={200} value={k.hal} onChange={(e) => setIk(k.key, { hal: e.target.value })}
               placeholder="Contoh: Riwayat rutin mengonsumsi warfarin 2 mg setiap malam untuk jantung."
               className={cn(field, "resize-none")} />
             <div className="mt-3">

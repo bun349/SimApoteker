@@ -2,7 +2,6 @@ import { useState, type FormEvent } from "react";
 import { Navigate, useLocation } from "react-router";
 import {
   ArrowRight,
-  CheckCircle2,
   ClipboardCheck,
   Eye,
   EyeOff,
@@ -13,7 +12,7 @@ import {
   MessageSquareText,
   TriangleAlert,
 } from "lucide-react";
-import { isUnpadEmail, isValidEmail, sendPasswordReset, signIn } from "@/api/auth";
+import { isUnpadEmail, isValidEmail, signIn } from "@/api/auth";
 import { useAuthStore } from "@/store/authStore";
 import { cn } from "@/lib/utils";
 import { homeFor } from "@/lib/roles";
@@ -48,9 +47,7 @@ export default function LoginPage() {
   const [show, setShow] = useState(false);
   const [touched, setTouched] = useState(false);
   const [loading, setLoading] = useState(false);
-  const [sendingReset, setSendingReset] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
 
   const fromLoc = (
     location.state as { from?: { pathname: string; search?: string; hash?: string } } | null
@@ -78,7 +75,6 @@ export default function LoginPage() {
     e.preventDefault();
     setTouched(true);
     setError(null);
-    setNotice(null);
 
     if (!isValidEmail(email)) {
       return setError("Masukkan alamat email yang valid (mahasiswa & dosen wajib @mail.unpad.ac.id).");
@@ -92,29 +88,6 @@ export default function LoginPage() {
       setError((err as Error).message);
     } finally {
       setLoading(false);
-    }
-  }
-
-  async function onForgot() {
-    if (sendingReset) return;
-    setError(null);
-    setNotice(null);
-    setTouched(true);
-    if (!isValidEmail(email)) {
-      return setError(
-        "Isi email akun Anda dengan benar dulu (mahasiswa & dosen wajib @mail.unpad.ac.id), lalu klik “Lupa password?”.",
-      );
-    }
-    setSendingReset(true);
-    try {
-      await sendPasswordReset(email);
-      setNotice(
-        "Tautan reset kata sandi sudah dikirim ke email Anda. Cek kotak masuk atau spam.",
-      );
-    } catch (err) {
-      setError((err as Error).message);
-    } finally {
-      setSendingReset(false);
     }
   }
 
@@ -244,19 +217,9 @@ export default function LoginPage() {
               </div>
 
               <div>
-                <div className="flex items-center justify-between">
-                  <label htmlFor="password" className="block text-sm font-medium text-ink">
-                    Password
-                  </label>
-                  <button
-                    type="button"
-                    onClick={onForgot}
-                    disabled={sendingReset}
-                    className="text-xs font-medium text-navy-900 hover:underline disabled:cursor-not-allowed disabled:opacity-60"
-                  >
-                    {sendingReset ? "Mengirim tautan..." : "Lupa password?"}
-                  </button>
-                </div>
+                <label htmlFor="password" className="block text-sm font-medium text-ink">
+                  Password
+                </label>
                 <div className="relative mt-1.5">
                   <Lock
                     size={16}
@@ -291,15 +254,6 @@ export default function LoginPage() {
                 </div>
               )}
 
-              {notice && (
-                <div
-                  role="status"
-                  className="flex items-start gap-2 rounded-xl border border-olive-600/30 bg-olive-50 px-3.5 py-2.5 text-xs text-olive-700"
-                >
-                  <CheckCircle2 size={15} className="mt-0.5 shrink-0" /> {notice}
-                </div>
-              )}
-
               <button
                 type="submit"
                 disabled={loading}
@@ -318,7 +272,14 @@ export default function LoginPage() {
             </form>
 
             <p className="mt-6 text-center text-xs leading-relaxed text-muted lg:text-left">
-              Belum punya akun atau kesulitan masuk? Hubungi Admin Fakultas Farmasi Unpad.
+              Belum punya akun, lupa password, atau kesulitan masuk?{" "}
+              <a
+                href="mailto:vikie.unpad@gmail.com?subject=%5BVIKIE%5D%20Bantuan%20Akun%20%2F%20Lupa%20Password"
+                className="font-semibold text-navy-900 underline decoration-navy-900/30 underline-offset-2 transition hover:text-navy-800 hover:decoration-navy-800"
+              >
+                Hubungi Admin Fakultas Farmasi Unpad (vikie.unpad@gmail.com)
+              </a>
+              .
             </p>
           </div>
         </main>

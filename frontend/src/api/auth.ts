@@ -57,13 +57,6 @@ export async function signIn(email: string, password: string) {
   }
 }
 
-export async function sendPasswordReset(email: string) {
-  const { error } = await supabase.auth.resetPasswordForEmail(email.trim().toLowerCase(), {
-    redirectTo: `${window.location.origin}/reset-password`,
-  });
-  if (error) throw new Error("Gagal mengirim tautan reset. Coba lagi nanti.");
-}
-
 export const signOut = () => supabase.auth.signOut();
 
 export async function fetchProfile(authUserId: string): Promise<Profile> {

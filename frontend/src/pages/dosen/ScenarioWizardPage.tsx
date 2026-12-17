@@ -22,7 +22,7 @@ import { StepRubrik } from "@/components/dosen/wizard/StepRubrik";
 import { klinisOf, normalizeModes, parseStep8, step8Checks, targetVersi, type Step8Form } from "@/lib/finalisasi";
 import { StepFinal } from "@/components/dosen/wizard/StepFinal";
 import {
-  JUDUL_MAX, JUDUL_MIN, STEPS, TOTAL_STEPS, buildProfil, completedCount, parseStep2, step2Checks,
+  JUDUL_MAX, JUDUL_MIN, STEPS, TOTAL_STEPS, buildProfil, completedCount, formatStatusResepSummary, parseStep2, step2Checks,
   type Step1Form, type Step2Form,
 } from "@/lib/wizard";
 import { WizardStepper } from "@/components/dosen/wizard/WizardStepper";
@@ -217,7 +217,14 @@ function WizardBody({ draft }: { draft: (Draft & { profil: any; kalimat: string 
               resep_kronis: {
                 ...currentResepKronis,
                 unit_layanan: p2.unitLayanan,
-                status_resep: p2.statusKunjungan,
+                status_kunjungan: p2.statusKunjungan,
+                ketentuan_iter: p2.ketentuanIter,
+                pengambilan_saat_ini: p2.pengambilanSaatIni,
+                status_resep: formatStatusResepSummary(
+                  p2.statusKunjungan,
+                  p2.ketentuanIter,
+                  p2.pengambilanSaatIni,
+                ),
               },
             };
           }

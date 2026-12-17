@@ -67,7 +67,7 @@ const FAQ_CATEGORIES: FaqCategory[] = [
         id: "akun-3",
         question: "Saya lupa password akun VIKIE, bagaimana cara mengaturnya ulang?",
         answer:
-          "Klik tautan Lupa password? di halaman masuk, masukkan email institusi yang terdaftar, lalu ikuti tautan pemulihan kata sandi yang dikirimkan ke kotak masuk email Anda.",
+          "Hubungi Admin Fakultas Farmasi Unpad melalui email vikie.unpad@gmail.com dengan menyertakan Nama Lengkap, NPM/NIP, dan alamat email institusi (@mail.unpad.ac.id) Anda untuk bantuan reset password.",
       },
     ],
   },

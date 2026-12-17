@@ -1,9 +1,11 @@
 import { UiSelect } from "@/components/ui/UiSelect";
+import { AutoResizeTextarea } from "@/components/ui/AutoResizeTextarea";
 import { useEffect, useState } from "react";
 import { CalendarDays, CheckCircle2, ChevronDown, CircleAlert, Loader2, Plus, RotateCcw, Trash2, UserRound } from "lucide-react";
 import { JENIS_META, jenisMeta } from "@/lib/skenario";
 import {
   FOKUS_KIE_MAX,
+  getDefaultFokusKie,
   getDefaultInstruksiTugas,
   INSTRUKSI_TUGAS_MAX,
   JUDUL_MAX,
@@ -158,6 +160,10 @@ export function StepIdentitas({ form, onChange, kodeStatus, versi, beku, author,
     commitFokusItems(next);
   };
 
+  const handleApplyFokusDefault = () => {
+    commitFokusItems([...getDefaultFokusKie(form.jenis)]);
+  };
+
   const fokusCharCount = form.fokusKie.length;
 
   return (
@@ -263,14 +269,15 @@ export function StepIdentitas({ form, onChange, kodeStatus, versi, beku, author,
           </label>
           <span className="text-xs text-muted">{form.judul.length} / {JUDUL_MAX} Karakter</span>
         </div>
-        <textarea
+        <AutoResizeTextarea
           id="judul"
-          rows={2}
+          rows={1}
+          preventNewline
           maxLength={JUDUL_MAX}
           value={form.judul}
-          onChange={(e) => onChange({ judul: e.target.value.replace(/\n/g, " ") })}
+          onChange={(e) => onChange({ judul: e.target.value.replace(/\r?\n/g, " ") })}
           placeholder="Contoh: ISPA Anak (Sirup Kering Antibiotik)"
-          className={cn(field, "resize-none leading-relaxed")}
+          className={field}
         />
         <CollapsibleGuide title="Panduan Penulisan Judul Skenario">
           <p className="text-muted">
@@ -323,12 +330,13 @@ export function StepIdentitas({ form, onChange, kodeStatus, versi, beku, author,
           <label className="mb-1.5 block text-xs font-semibold text-ink">
             Peran Apoteker <span className="font-normal text-muted">(sesuaikan nama pasien &amp; keluhan)</span>
           </label>
-          <textarea
+          <AutoResizeTextarea
             rows={2}
+            preventNewline
             value={peranApoteker}
             onChange={(e) => handlePeranChange(e.target.value)}
             placeholder="Anda apoteker di apotek yang melayani pasien..."
-            className={cn(field, "resize-none py-2.5 leading-relaxed")}
+            className={cn(field, "py-2.5")}
           />
         </div>
 
@@ -344,8 +352,9 @@ export function StepIdentitas({ form, onChange, kodeStatus, versi, beku, author,
                 <span className="mt-2.5 grid h-6 w-6 shrink-0 place-items-center rounded-full bg-navy-900/10 text-[11px] font-bold text-navy-900">
                   {idx + 1}
                 </span>
-                <input
-                  type="text"
+                <AutoResizeTextarea
+                  rows={1}
+                  preventNewline
                   value={poin}
                   onChange={(e) => handleInstruksiItemChange(idx, e.target.value)}
                   placeholder={`Poin ${idx + 1} — Tulis cakupan KIE yang perlu diperhatikan...`}
@@ -387,12 +396,22 @@ export function StepIdentitas({ form, onChange, kodeStatus, versi, beku, author,
 
       {/* Fokus KIE (Per Poin · Untuk Dosen & Pasca-Sesi) */}
       <div>
-        <div className="mb-2 flex items-baseline justify-between gap-2">
+        <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
           <label className="text-sm font-semibold">
             Fokus KIE (Per Poin){" "}
             <span className="text-xs font-normal text-amber-800">(Untuk dosen &amp; tampil pasca-sesi · tidak ditampilkan sebelum simulasi)</span>
           </label>
-          <span className="shrink-0 text-xs text-muted">{fokusCharCount} / {FOKUS_KIE_MAX} Karakter</span>
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={handleApplyFokusDefault}
+              title={`Isi dengan template default Fokus KIE untuk ${form.jenis || "Swamedikasi"}`}
+              className="inline-flex items-center gap-1 rounded-lg border border-line bg-white px-2.5 py-1 text-[11px] font-semibold text-muted transition hover:bg-slate-50 hover:text-navy-900"
+            >
+              <RotateCcw size={12} /> Gunakan Template Default
+            </button>
+            <span className="shrink-0 text-xs text-muted">{fokusCharCount} / {FOKUS_KIE_MAX} Karakter</span>
+          </div>
         </div>
 
         <div className="space-y-2">
@@ -401,8 +420,9 @@ export function StepIdentitas({ form, onChange, kodeStatus, versi, beku, author,
               <span className="mt-2.5 grid h-6 w-6 shrink-0 place-items-center rounded-full bg-navy-900/10 text-[11px] font-bold text-navy-900">
                 {idx + 1}
               </span>
-              <input
-                type="text"
+              <AutoResizeTextarea
+                rows={1}
+                preventNewline
                 value={poin}
                 onChange={(e) => handleFokusItemChange(idx, e.target.value)}
                 placeholder={

@@ -13,7 +13,7 @@ import {
   type ReactNode,
 } from "react";
 import { createPortal } from "react-dom";
-import { Check, ChevronDown } from "lucide-react";
+import { Check, ChevronDown, Search, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 /** Event sintetis agar kompatibel dengan handler `onChange={(e) => e.target.value}` milik <select>. */
@@ -46,6 +46,9 @@ export interface UiSelectProps {
   "aria-invalid"?: boolean | "true" | "false";
   /** Sembunyikan ikon chevron bawaan (bila pemanggil sudah menampilkan ikon sendiri). */
   hideChevron?: boolean;
+  /** Aktifkan kolom pencarian di dalam dropdown (otomatis aktif bila opsi >= 6). */
+  searchable?: boolean;
+  searchPlaceholder?: string;
 }
 
 function nodeText(node: ReactNode): string {
@@ -96,21 +99,33 @@ export function UiSelect({
   name,
   title,
   hideChevron,
+  searchable,
+  searchPlaceholder = "Ketik untuk mencari...",
   ...aria
 }: UiSelectProps) {
   const options = useMemo(() => collectOptions(children), [children]);
+  const isSearchable = searchable ?? options.length >= 6;
   const current = value != null ? String(value) : (options[0]?.value ?? "");
   const selected = options.find((o) => o.value === current);
 
   const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
   const [active, setActive] = useState(-1);
   const [pos, setPos] = useState<{ top: number; left: number; width: number; up: boolean } | null>(
     null,
   );
   const triggerRef = useRef<HTMLButtonElement>(null);
+  const popoverRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLUListElement>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
   const typeahead = useRef({ text: "", t: 0 });
   const listId = useId();
+
+  const visibleOptions = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!isSearchable || !q) return options;
+    return options.filter((o) => o.text.toLowerCase().includes(q));
+  }, [options, query, isSearchable]);
 
   const place = useCallback(() => {
     const el = triggerRef.current;
@@ -128,6 +143,7 @@ export function UiSelect({
 
   const openMenu = () => {
     if (disabled) return;
+    setQuery("");
     place();
     setActive(Math.max(0, options.findIndex((o) => o.value === current)));
     setOpen(true);
@@ -135,6 +151,7 @@ export function UiSelect({
 
   const close = (focus = true) => {
     setOpen(false);
+    setQuery("");
     if (focus) triggerRef.current?.focus();
   };
 
@@ -163,12 +180,30 @@ export function UiSelect({
     if (!open) return;
     const onDown = (e: MouseEvent) => {
       const t = e.target as Node;
-      if (triggerRef.current?.contains(t) || listRef.current?.contains(t)) return;
+      if (triggerRef.current?.contains(t) || popoverRef.current?.contains(t)) return;
       setOpen(false);
+      setQuery("");
     };
     document.addEventListener("mousedown", onDown);
     return () => document.removeEventListener("mousedown", onDown);
   }, [open]);
+
+  useEffect(() => {
+    if (!open || !isSearchable) return;
+    const id = requestAnimationFrame(() => searchRef.current?.focus());
+    return () => cancelAnimationFrame(id);
+  }, [open, isSearchable]);
+
+  useEffect(() => {
+    if (!open) return;
+    if (visibleOptions.length === 0) {
+      setActive(-1);
+      return;
+    }
+    const selIdx = visibleOptions.findIndex((o) => o.value === current && !o.disabled);
+    const firstEnabled = visibleOptions.findIndex((o) => !o.disabled);
+    setActive(selIdx >= 0 ? selIdx : firstEnabled);
+  }, [query, open, visibleOptions, current]);
 
   useEffect(() => {
     if (!open || active < 0) return;
@@ -177,11 +212,11 @@ export function UiSelect({
   }, [open, active]);
 
   const step = (from: number, dir: 1 | -1) => {
-    if (!options.length) return from;
+    if (!visibleOptions.length) return -1;
     let i = from;
-    for (let n = 0; n < options.length; n++) {
-      i = (i + dir + options.length) % options.length;
-      if (!options[i].disabled) return i;
+    for (let n = 0; n < visibleOptions.length; n++) {
+      i = (i + dir + visibleOptions.length) % visibleOptions.length;
+      if (!visibleOptions[i].disabled) return i;
     }
     return from;
   };
@@ -210,12 +245,12 @@ export function UiSelect({
         break;
       case "End":
         e.preventDefault();
-        setActive(step(options.length, -1));
+        setActive(step(visibleOptions.length, -1));
         break;
       case "Enter":
       case " ":
         e.preventDefault();
-        if (options[active]) choose(options[active]);
+        if (visibleOptions[active]) choose(visibleOptions[active]);
         break;
       case "Escape":
         e.preventDefault();
@@ -223,6 +258,7 @@ export function UiSelect({
         break;
       case "Tab":
         setOpen(false);
+        setQuery("");
         break;
       default:
         if (e.key.length === 1) {
@@ -230,7 +266,7 @@ export function UiSelect({
           const ta = typeahead.current;
           ta.text = now - ta.t > 600 ? e.key.toLowerCase() : ta.text + e.key.toLowerCase();
           ta.t = now;
-          const idx = options.findIndex(
+          const idx = visibleOptions.findIndex(
             (o) => !o.disabled && o.text.toLowerCase().startsWith(ta.text),
           );
           if (idx >= 0) setActive(idx);
@@ -276,11 +312,8 @@ export function UiSelect({
       {open &&
         pos &&
         createPortal(
-          <ul
-            ref={listRef}
-            id={listId}
-            role="listbox"
-            aria-activedescendant={active >= 0 ? `${listId}-${active}` : undefined}
+          <div
+            ref={popoverRef}
             style={{
               position: "fixed",
               left: pos.left,
@@ -288,37 +321,96 @@ export function UiSelect({
               minWidth: pos.width,
               transform: pos.up ? "translateY(-100%)" : undefined,
             }}
-            className="z-[1000] max-h-72 max-w-[min(28rem,calc(100vw-1rem))] overflow-y-auto rounded-xl border border-line bg-white p-1.5 shadow-xl shadow-navy-900/10"
+            className="z-[1000] max-w-[min(28rem,calc(100vw-1rem))] overflow-hidden rounded-xl border border-line bg-white shadow-xl shadow-navy-900/10"
           >
-            {options.map((o, i) => {
-              const isSel = o.value === current;
-              return (
-                <li
-                  key={`${o.value}-${i}`}
-                  id={`${listId}-${i}`}
-                  role="option"
-                  aria-selected={isSel}
-                  aria-disabled={o.disabled || undefined}
-                  onMouseEnter={() => !o.disabled && setActive(i)}
-                  onMouseDown={(e) => e.preventDefault()}
-                  onClick={() => choose(o)}
-                  className={cn(
-                    "flex cursor-pointer items-center justify-between gap-3 rounded-lg px-3 py-2 text-sm transition-colors",
-                    o.disabled
-                      ? "cursor-not-allowed text-slate-400"
-                      : isSel
-                        ? "bg-sky-50 font-semibold text-navy-900"
-                        : "text-ink",
-                    !o.disabled && i === active && !isSel && "bg-slate-50",
-                    !o.disabled && i === active && isSel && "bg-sky-100",
+            {isSearchable && (
+              <div className="border-b border-line bg-slate-50/70 p-2">
+                <div className="relative flex items-center">
+                  <Search size={13} className="pointer-events-none absolute left-2.5 text-muted" />
+                  <input
+                    ref={searchRef}
+                    type="text"
+                    value={query}
+                    onChange={(e) => setQuery(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "ArrowDown") {
+                        e.preventDefault();
+                        setActive((a) => step(a, 1));
+                      } else if (e.key === "ArrowUp") {
+                        e.preventDefault();
+                        setActive((a) => step(a, -1));
+                      } else if (e.key === "Enter") {
+                        e.preventDefault();
+                        if (visibleOptions[active]) choose(visibleOptions[active]);
+                      } else if (e.key === "Escape") {
+                        e.preventDefault();
+                        close();
+                      }
+                    }}
+                    placeholder={searchPlaceholder}
+                    className="w-full rounded-lg border border-line bg-white py-1.5 pl-8 pr-7 text-xs text-ink outline-none placeholder:text-muted/65 focus:border-navy-900"
+                  />
+                  {query && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setQuery("");
+                        searchRef.current?.focus();
+                      }}
+                      aria-label="Hapus pencarian"
+                      className="absolute right-2 text-muted hover:text-ink"
+                    >
+                      <X size={13} />
+                    </button>
                   )}
-                >
-                  <span className="whitespace-nowrap">{o.label}</span>
-                  {isSel && <Check size={14} className="shrink-0 text-navy-900" />}
+                </div>
+              </div>
+            )}
+            <ul
+              ref={listRef}
+              id={listId}
+              role="listbox"
+              aria-activedescendant={active >= 0 ? `${listId}-${active}` : undefined}
+              className="max-h-64 overflow-y-auto p-1.5"
+            >
+              {visibleOptions.length === 0 ? (
+                <li className="px-3 py-4 text-center text-xs text-muted">
+                  Tidak ada pilihan yang cocok.
                 </li>
-              );
-            })}
-          </ul>,
+              ) : (
+                visibleOptions.map((o, i) => {
+                  const isSel = o.value === current;
+                  return (
+                    <li
+                      key={`${o.value}-${i}`}
+                      id={`${listId}-${i}`}
+                      role="option"
+                      aria-selected={isSel}
+                      aria-disabled={o.disabled || undefined}
+                      onMouseEnter={() => !o.disabled && setActive(i)}
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={() => choose(o)}
+                      className={cn(
+                        "flex cursor-pointer items-center justify-between gap-3 rounded-lg px-3 py-2 text-sm transition-colors",
+                        o.disabled
+                          ? "cursor-not-allowed text-slate-400"
+                          : isSel
+                            ? "bg-sky-50 font-semibold text-navy-900"
+                            : "text-ink",
+                        !o.disabled && i === active && !isSel && "bg-slate-50",
+                        !o.disabled && i === active && isSel && "bg-sky-100",
+                      )}
+                    >
+                      <span className="min-w-0 flex-1 whitespace-normal break-words leading-snug">
+                        {o.label}
+                      </span>
+                      {isSel && <Check size={14} className="shrink-0 text-navy-900" />}
+                    </li>
+                  );
+                })
+              )}
+            </ul>
+          </div>,
           document.body,
         )}
     </>

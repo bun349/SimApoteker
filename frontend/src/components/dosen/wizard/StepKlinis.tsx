@@ -2,6 +2,7 @@ import { useId, useState, type KeyboardEvent as ReactKeyboardEvent } from "react
 import { FileText, Info, X, Plus, AlertTriangle } from "lucide-react";
 import { applyInteraksiChange, type KConfig, type KField, type KSection, type Step3Form } from "@/lib/klinis";
 import { CollapsibleGuide, GuideExample } from "@/components/dosen/wizard/CollapsibleGuide";
+import { AutoResizeTextarea } from "@/components/ui/AutoResizeTextarea";
 import { cn } from "@/lib/utils";
 
 interface SectionGuideDef {
@@ -63,27 +64,33 @@ const SECTION_GUIDES: Record<string, SectionGuideDef> = {
     ],
   },
   "resep_akut:resep": {
-    title: "Panduan Pengisian Salinan Resep Dokter",
-    summary: "Rinci informasi obat dalam resep akut secara lengkap sebagai acuan verifikasi dosis, frekuensi, dan durasi terapi.",
+    title: "Panduan Pengisian Salinan Resep Dokter (Standar Penulisan Lengkap)",
+    summary: "Tulis rincian resep mengikuti standar penulisan resep lengkap (R/, nama generik/Formularium + kekuatan + bentuk sediaan, jumlah Romawi, dan signa lengkap). Gunakan kolom Arti Kode Resep agar AI (Gemini) tidak menebak-nebak singkatan Latin.",
     points: [
-      { label: "Obat, Signa & Jumlah", text: "Cantumkan nama generik/dagang, kekuatan sediaan, bentuk sediaan, aturan pakai (signa), serta jumlah obat yang diresepkan." },
-      { label: "Durasi Terapi", text: "Khusus antibiotik atau terapi jangka pendek, tegaskan lama pemakaian (mis. 5 hari harus dihabiskan) agar selaras dengan rubrik penilaian." },
+      { label: "1. Nama Obat, Kekuatan & Bentuk Sediaan", text: "Obat tunggal ditulis dengan nama generik; obat kombinasi ditulis sesuai nama dalam Formularium, dilengkapi kekuatan (mis. 500 mg, 75 mg, 1 g) dan bentuk sediaan (tab, kap, syr, salep, inj)." },
+      { label: "2. Jumlah Sediaan", text: "Gunakan format jumlah standar resep dengan angka Romawi, mis. No. X, No. XIV, No. XV, atau No. II (tanda R/ otomatis ditampilkan di lembar salinan resep)." },
+      { label: "3. Signa / Aturan Pakai", text: "Cantumkan dosis, frekuensi, dan rute pemberian bila perlu (mis. S 1 dd 1, S 3 dd 1 pc, S 1 dd 750 mg IM). Khusus aturan pro renata (S prn / bila perlu), wajib menuliskan dosis maksimal dalam sehari." },
+      { label: "4. Arti Kode untuk AI (Gemini)", text: "Isi kolom Arti Kode & Singkatan Resep dalam bahasa Indonesia yang jelas. Kolom ini hanya dibaca AI (tidak muncul di lembar resep mahasiswa) agar Gemini paham pasti maksud kode resep dan tidak menebak-nebak." },
     ],
     examples: [
-      "Diagnosis: Faringitis Bakterialis Akut.",
-      "Obat & Signa: Amoxicillin Trihydrate 500 mg Kapsul — 3 x sehari 1 kapsul (3 dd cap I), 15 kapsul (No. XV), durasi 5 hari wajib dihabiskan.",
+      "R/ Clopidogrel 75 mg tab No. X | S 1 dd 1",
+      "R/ Paracetamol 500 mg tab No. X | S prn (maksimal 6 tablet sehari) Bila Nyeri",
+      "R/ Streptomycin 1 g No. XIV | S 1 dd 750 mg IM",
+      "Arti Kode (untuk Gemini): Paracetamol 500 mg 10 tablet, diminum bila nyeri dengan batas maksimal 6 tablet per hari.",
     ],
   },
   "resep_kronis:resep": {
-    title: "Panduan Pengisian Resep Dokter & Durasi Penyakit",
-    summary: "Jabarkan diagnosis kronis, lama terapi berjalan, dan seluruh regimen obat rutin yang diterima pasien.",
+    title: "Panduan Pengisian Resep Dokter & Durasi Penyakit (Standar Penulisan Lengkap)",
+    summary: "Jabarkan diagnosis kronis, lama terapi berjalan, dan regimen obat mengikuti standar penulisan resep lengkap, disertai penjelasan arti kode resep untuk AI (Gemini).",
     points: [
-      { label: "Lama Sakit vs Lama Terapi", text: "Bedakan durasi sejak diagnosis ditegakkan dengan lama penggunaan regimen obat saat ini untuk menilai stabilitas terapi." },
-      { label: "Regimen & Waktu Minum", text: "Tuliskan seluruh obat utama, dosis, dan waktu minum spesifik (mis. sebelum/sesudah makan, pagi/malam) agar mahasiswa dapat memverifikasi jadwal pasien." },
+      { label: "1. Nama Obat, Kekuatan & Bentuk Sediaan", text: "Tulis nama generik (atau nama Formularium untuk kombinasi) lengkap dengan kekuatan dan bentuk sediaan (tab, kap, pen, inhaler, dll.)." },
+      { label: "2. Jumlah & Signa Standar", text: "Tuliskan jumlah sediaan (mis. No. XXX) dan aturan pakai standar (mis. S 1 dd 1, S 3 dd 1 pc). Khusus aturan prn (bila perlu), wajib cantumkan dosis maksimal per hari." },
+      { label: "3. Arti Kode untuk AI (Gemini)", text: "Jelaskan arti tiap singkatan/kode resep di kolom Arti Kode & Singkatan Resep agar AI (Gemini) memiliki acuan akurat dan tidak menebak-nebak saat berdialog dengan mahasiswa." },
     ],
     examples: [
       "Diagnosis & Lama Sakit: Hipertensi Primer Stage II (±5 tahun) & DM Tipe 2 (±3 tahun), regimen berjalan 8 bulan.",
-      "Regimen: Amlodipine 10 mg (1x1 pagi), Metformin 500 mg (3x1 sesudah makan), Glimepirid 2 mg (1x1 sebelum makan pagi).",
+      "Obat & Signa: Clopidogrel 75 mg tab No. XXX (S 1 dd 1); Metformin 500 mg tab No. XC (S 3 dd 1 pc).",
+      "Arti Kode (untuk Gemini): Clopidogrel 75 mg 30 tablet diminum 1 kali sehari 1 tablet; Metformin 500 mg 90 tablet diminum 3 kali sehari 1 tablet sesudah makan.",
     ],
   },
   "3pq": {
@@ -249,22 +256,24 @@ function Field({
         {f.label} {!f.optional && <span className="text-red-600">*</span>}
       </label>
       {f.kind === "input" ? (
-        <input
+        <AutoResizeTextarea
           id={id}
+          rows={1}
+          preventNewline
           value={value}
           maxLength={200}
           placeholder={f.placeholder}
           className={cls}
-          onChange={(e) => onChange(e.target.value.replace(/\n/g, " "))}
+          onChange={(e) => onChange(e.target.value.replace(/\r?\n/g, " "))}
         />
       ) : (
-        <textarea
+        <AutoResizeTextarea
           id={id}
           rows={f.rows ?? 3}
           value={value}
           maxLength={600}
           placeholder={f.placeholder}
-          className={cn(cls, "resize-none leading-relaxed")}
+          className={cls}
           onChange={(e) => onChange(e.target.value)}
         />
       )}
@@ -658,7 +667,7 @@ export function KlinisInteraksiSection({
           <label htmlFor="interaksi-ditanam" className="mb-2 block text-sm font-semibold">
             Interaksi Obat yang Ditanam
           </label>
-          <textarea
+          <AutoResizeTextarea
             id="interaksi-ditanam"
             rows={3}
             value={interaksiDitanam}

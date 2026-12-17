@@ -3,15 +3,20 @@ import { useId } from "react";
 import { ChevronDown } from "lucide-react";
 import {
   GAYA_BICARA,
+  getMaxIterCount,
+  getPengambilanIterOptions,
   JENIS_KELAMIN,
   KALIMAT_MAX,
   KATEGORI_KHUSUS,
   KATEGORI_USIA,
+  KETENTUAN_ITER_OPSI,
   LITERASI,
   PERAN_KOMUNIKASI,
+  STATUS_KUNJUNGAN_OPSI,
   type Step2Form,
 } from "@/lib/wizard";
 import { CollapsibleGuide, GuideExample } from "@/components/dosen/wizard/CollapsibleGuide";
+import { AutoResizeTextarea } from "@/components/ui/AutoResizeTextarea";
 import { cn } from "@/lib/utils";
 
 const field =
@@ -106,13 +111,27 @@ export function StepProfil({ form, onChange, jenisSkenario }: Props) {
     { value: "Klinik Umum", label: "Klinik Umum" },
   ];
 
-  const STATUS_KUNJUNGAN_OPSI = [
-    { value: "Pasien Baru (Resep Baru)", label: "Pasien Baru (Resep Baru)" },
-    { value: "Rawat Jalan Rutin", label: "Rawat Jalan Rutin" },
-    { value: "Pasien Rujuk Balik (PRB)", label: "Pasien Rujuk Balik (PRB)" },
-    { value: "Iter 1x (Pengambilan Ke-1)", label: "Iter 1x (Pengambilan Ke-1)" },
-    { value: "Iter 2x (Jadwal Pengambilan Ke-2)", label: "Iter 2x (Jadwal Pengambilan Ke-2)" },
-  ];
+  const statusKunjunganOptions = STATUS_KUNJUNGAN_OPSI.map((v) => ({ value: v, label: v }));
+  const ketentuanIterOptions = KETENTUAN_ITER_OPSI.map((v) => ({ value: v, label: v }));
+  const pengambilanIterOptions = getPengambilanIterOptions(form.ketentuanIter).map((v) => ({
+    value: v,
+    label: v,
+  }));
+  const hasIter = getMaxIterCount(form.ketentuanIter) > 0;
+
+  const handleKetentuanIterChange = (nextIter: string) => {
+    const nextOptions = getPengambilanIterOptions(nextIter);
+    const nextPengambilan =
+      nextOptions.length === 0
+        ? ""
+        : nextOptions.includes(form.pengambilanSaatIni)
+          ? form.pengambilanSaatIni
+          : nextOptions[0];
+    onChange({
+      ketentuanIter: nextIter,
+      pengambilanSaatIni: nextPengambilan,
+    });
+  };
 
   return (
     <div className="space-y-5">
@@ -283,7 +302,7 @@ export function StepProfil({ form, onChange, jenisSkenario }: Props) {
           <div className="mb-4 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
             <strong>Catatan:</strong> Informasi ini akan langsung terlihat oleh mahasiswa di halaman <i>Briefing Kasus</i>.
           </div>
-          <div className="grid gap-4 sm:grid-cols-2">
+          <div className="space-y-4">
             <div>
               <label htmlFor={`${uid}-unit`} className={lbl}>
                 Asal Resep / Unit Pelayanan <span className="text-red-600">*</span>
@@ -295,34 +314,66 @@ export function StepProfil({ form, onChange, jenisSkenario }: Props) {
                 options={UNIT_LAYANAN_OPSI}
               />
             </div>
-            <div>
-              <label htmlFor={`${uid}-iter`} className={lbl}>
-                Status Kunjungan &amp; Pengulangan (Iter) <span className="text-red-600">*</span>
-              </label>
-              <Select
-                id={`${uid}-iter`}
-                value={form.statusKunjungan || ""}
-                onChange={(v) => onChange({ statusKunjungan: v })}
-                options={STATUS_KUNJUNGAN_OPSI}
-              />
+
+            <div className={cn("grid gap-4", hasIter ? "sm:grid-cols-3" : "sm:grid-cols-2")}>
+              <div>
+                <label htmlFor={`${uid}-status-kunjungan`} className={lbl}>
+                  Status Kunjungan <span className="text-red-600">*</span>
+                </label>
+                <Select
+                  id={`${uid}-status-kunjungan`}
+                  value={form.statusKunjungan || ""}
+                  onChange={(v) => onChange({ statusKunjungan: v })}
+                  options={statusKunjunganOptions}
+                />
+              </div>
+
+              <div>
+                <label htmlFor={`${uid}-ketentuan-iter`} className={lbl}>
+                  Ketentuan Pengulangan (Iter) <span className="text-red-600">*</span>
+                </label>
+                <Select
+                  id={`${uid}-ketentuan-iter`}
+                  value={form.ketentuanIter || ""}
+                  onChange={handleKetentuanIterChange}
+                  options={ketentuanIterOptions}
+                />
+              </div>
+
+              {hasIter && (
+                <div>
+                  <label htmlFor={`${uid}-pengambilan-iter`} className={lbl}>
+                    Pengambilan Saat Ini <span className="text-red-600">*</span>
+                  </label>
+                  <Select
+                    id={`${uid}-pengambilan-iter`}
+                    value={form.pengambilanSaatIni || ""}
+                    onChange={(v) => onChange({ pengambilanSaatIni: v })}
+                    options={pengambilanIterOptions}
+                  />
+                </div>
+              )}
             </div>
           </div>
 
           <CollapsibleGuide title="Panduan Pengisian Konteks Pelayanan & Status Iter" tone="amber" className="mt-4">
             <p className="text-amber-900/85">
-              Konteks pelayanan membantu mahasiswa membedakan strategi konseling antara resep kronis baru dan pengambilan ulang (refill/iter).
+              Pemisahan Status Kunjungan, Ketentuan Iter, dan Pengambilan Saat Ini membantu mahasiswa menentukan strategi konseling serta edukasi sisa jatah tebus ulang secara tepat.
             </p>
             <ul className="mt-2 space-y-1.5 text-amber-900/85">
               <li>
-                <b className="text-amber-950">Asal Resep / Unit Pelayanan:</b> Sesuaikan dengan diagnosis utama kasus (mis. <span className="italic">Poli Jantung &amp; Pembuluh Darah</span> untuk terapi hipertensi/antikoagulan, <span className="italic">Poli Penyakit Dalam</span> untuk diabetes melitus).
+                <b className="text-amber-950">Asal Resep / Unit Pelayanan:</b> Sesuaikan dengan diagnosis utama kasus (mis. <span className="italic">Poli Jantung &amp; Pembuluh Darah</span> atau <span className="italic">Poli Penyakit Dalam</span>).
               </li>
               <li>
-                <b className="text-amber-950">Status Kunjungan:</b> Pilih <span className="italic">Pasien Baru</span> jika mahasiswa wajib menggali baseline secara menyeluruh, atau <span className="italic">Rawat Jalan Rutin / PRB / Iter</span> jika fokus konseling adalah evaluasi kepatuhan, hasil kontrol, dan efek samping jangka panjang.
+                <b className="text-amber-950">Status Kunjungan:</b> Pilih jenis kunjungan pasien (<span className="italic">Pasien Baru</span>, <span className="italic">Rawat Jalan Rutin</span>, atau <span className="italic">Pasien Rujuk Balik (PRB)</span>).
+              </li>
+              <li>
+                <b className="text-amber-950">Ketentuan Pengulangan (Iter) &amp; Pengambilan Saat Ini:</b> Dalam penulisan resep di Indonesia, <span className="italic">Iter 1x</span> berarti total 2x tebus (resep asli + pengulangan ke-1) dan <span className="italic">Iter 2x</span> berarti total 3x tebus. Jika posisi sudah di pengulangan terakhir, mahasiswa wajib mengedukasi pasien untuk kontrol ulang ke dokter.
               </li>
             </ul>
             <GuideExample tone="amber">
               <p className="italic text-ink/85">
-                Asal Resep: <b>Poli Penyakit Dalam</b> • Status Kunjungan: <b>Pasien Rujuk Balik (PRB)</b> — cocok untuk melatih evaluasi kepatuhan obat hipertensi &amp; diabetes yang sudah berjalan berbulan-bulan.
+                Asal Resep: <b>Poli Penyakit Dalam</b> • Status Kunjungan: <b>Pasien Rujuk Balik (PRB)</b> • Ketentuan Iter: <b>Iter 2x (total 3x tebus)</b> • Pengambilan Saat Ini: <b>Pengambilan Awal (Resep Asli / det orig)</b>.
               </p>
             </GuideExample>
           </CollapsibleGuide>
@@ -431,14 +482,15 @@ export function StepProfil({ form, onChange, jenisSkenario }: Props) {
             Kalimat Pembuka Pasien Virtual <span className="text-red-600">*</span>
           </label>
           <div className="relative">
-            <textarea
+            <AutoResizeTextarea
               id={`${uid}-kal`}
-              rows={4}
+              rows={3}
+              preventNewline
               maxLength={KALIMAT_MAX}
               value={form.kalimat}
-              onChange={(e) => onChange({ kalimat: e.target.value.replace(/\n/g, " ") })}
+              onChange={(e) => onChange({ kalimat: e.target.value.replace(/\r?\n/g, " ") })}
               placeholder="Contoh: Mbak, ada obat buat nyeri lutut? Saya biasa minum ibuprofen tapi belakangan lambung sering perih."
-              className={cn(field, "resize-none pb-8 leading-relaxed")}
+              className={cn(field, "pb-8")}
             />
             <span className="pointer-events-none absolute bottom-2.5 right-4 font-mono text-[11px] text-muted">
               {form.kalimat.length} / {KALIMAT_MAX} karakter

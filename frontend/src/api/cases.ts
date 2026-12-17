@@ -183,8 +183,19 @@ function mapBrief(raw: unknown): CaseDetail {
     };
   }
 
-  const visitStatus = str(rk.status_resep) || "Rawat Jalan Rutin";
+  const visitStatus = str(rk.status_kunjungan) || str(rk.status_resep) || "Rawat Jalan Rutin";
   const clinicUnit = str(rk.unit_layanan) || "Poli Penyakit Dalam";
+  const iterProvision = str(rk.ketentuan_iter) || undefined;
+  const iterPosition = str(rk.pengambilan_saat_ini) || undefined;
+  const hasExplicitIter = Boolean(iterProvision && !iterProvision.toLowerCase().includes("tanpa iter"));
+  const computedRefillBadge =
+    category === "RESEP KRONIS"
+      ? hasExplicitIter
+        ? [iterProvision, iterPosition].filter(Boolean).join(" — ")
+        : visitStatus.includes("Iter")
+          ? visitStatus
+          : undefined
+      : undefined;
 
   const parsedModes = (Array.isArray(raw.modes) ? raw.modes : []).filter(
     (m): m is CaseMode => m === "praktikum" || m === "mandiri",
@@ -212,8 +223,9 @@ function mapBrief(raw: unknown): CaseDetail {
     refillStatus: category === "RESEP AKUT" ? "Resep Baru" : undefined,
     visitStatus: category === "RESEP KRONIS" ? visitStatus : undefined,
     clinicUnit: category === "RESEP KRONIS" ? clinicUnit : undefined,
-    refillBadge:
-      category === "RESEP KRONIS" && visitStatus.includes("Iter") ? visitStatus : undefined,
+    iterProvision: category === "RESEP KRONIS" ? iterProvision : undefined,
+    iterPosition: category === "RESEP KRONIS" ? iterPosition : undefined,
+    refillBadge: computedRefillBadge,
     instruction: str(raw.instruksi) || DEFAULT_INSTRUKSI[category],
     openingLine: str(raw.kalimat),
     prescription,
@@ -537,6 +549,9 @@ function buildBriefPayloadFromRow(row: Record<string, unknown>): Record<string, 
             obat_utama: str(kronisSrc.obat_utama) || str(kronisSrc.dosis_sediaan),
             aturan_pakai: str(kronisSrc.aturan_pakai),
             status_resep: str(kronisSrc.status_resep),
+            status_kunjungan: str(kronisSrc.status_kunjungan),
+            ketentuan_iter: str(kronisSrc.ketentuan_iter),
+            pengambilan_saat_ini: str(kronisSrc.pengambilan_saat_ini),
             unit_layanan: str(kronisSrc.unit_layanan),
           }
         : undefined,

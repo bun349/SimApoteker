@@ -105,6 +105,8 @@ export interface CaseDetail extends PatientCase {
   // Atribut Resep Kronis (Opsional)
   visitStatus?: string;
   clinicUnit?: string;
+  iterProvision?: string;
+  iterPosition?: string;
   refillBadge?: string;
   chronicRx?: ChronicPrescription;
 }

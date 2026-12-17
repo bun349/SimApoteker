@@ -7,6 +7,7 @@ import {
 } from "@/lib/rubrik";
 import type { Step2Form } from "@/lib/wizard";
 import { CollapsibleGuide, GuideExample } from "@/components/dosen/wizard/CollapsibleGuide";
+import { AutoResizeTextarea } from "@/components/ui/AutoResizeTextarea";
 import { cn } from "@/lib/utils";
 
 const base =
@@ -317,7 +318,7 @@ export function StepRubrik({ form, onChange, jenisSkenario, profil, klinisValues
 
                 <div>
                   <label className={lbl}>Butir yang Dinilai</label>
-                  <textarea
+                  <AutoResizeTextarea
                     rows={2} maxLength={300} value={r.butir}
                     onChange={(e) => set(r.key, { butir: e.target.value })}
                     placeholder="Contoh: Menanyakan riwayat konsumsi obat rutin, suplemen, dan obat bebas yang sedang dikonsumsi pasien"
@@ -328,7 +329,7 @@ export function StepRubrik({ form, onChange, jenisSkenario, profil, klinisValues
                 <div className="grid gap-3 sm:grid-cols-2">
                   <div>
                     <label className={lbl}>Komponen Wajib (pisahkan dengan titik koma ';')</label>
-                    <textarea
+                    <AutoResizeTextarea
                       rows={4} maxLength={500} value={r.komponen}
                       onChange={(e) => set(r.key, { komponen: e.target.value })}
                       placeholder="obat rutin apa yang diminum; nama obat rutin; obat resep sebelumnya"
@@ -338,7 +339,7 @@ export function StepRubrik({ form, onChange, jenisSkenario, profil, klinisValues
                   </div>
                   <div>
                     <label className={lbl}>Alternatif Diterima (opsional)</label>
-                    <textarea
+                    <AutoResizeTextarea
                       rows={4} maxLength={500} value={r.alternatif}
                       onChange={(e) => set(r.key, { alternatif: e.target.value })}
                       placeholder="obat jantung yang biasa diminum; tablet dari dokter spesialis"
@@ -351,7 +352,7 @@ export function StepRubrik({ form, onChange, jenisSkenario, profil, klinisValues
                 <div className="grid gap-3 sm:grid-cols-2">
                   <div>
                     <label className={cn(lbl, "text-red-700")}>Pernyataan Keliru / Tidak Aman (opsional)</label>
-                    <textarea
+                    <AutoResizeTextarea
                       rows={3} maxLength={500} value={r.keliru}
                       onChange={(e) => set(r.key, { keliru: e.target.value })}
                       placeholder="Langsung merekomendasikan NSAID tanpa menanyakan obat rutin"
@@ -361,7 +362,7 @@ export function StepRubrik({ form, onChange, jenisSkenario, profil, klinisValues
                   </div>
                   <div>
                     <label className={lbl}>Rujukan Klinis / Literatur (opsional)</label>
-                    <textarea
+                    <AutoResizeTextarea
                       rows={3} maxLength={300} value={r.rujukan}
                       onChange={(e) => set(r.key, { rujukan: e.target.value.replace(/\n/g, " ") })}
                       placeholder="Stockley's Drug Interactions; PIONAS"
