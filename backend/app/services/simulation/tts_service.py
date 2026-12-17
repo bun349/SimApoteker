@@ -93,10 +93,11 @@ def resolve_voice_settings(
 
     normalized_model = (model_id or "").strip().lower()
     if normalized_model in _V3_MODELS:
+        # eleven_v3 hanya menerima nilai stability diskret: 0.0 (Creative), 0.5 (Natural), atau 1.0 (Robust)
+        v3_stability = 0.0 if stability < 0.25 else (0.5 if stability < 0.75 else 1.0)
         return VoiceSettings(
-            stability=round(stability, 3),
+            stability=v3_stability,
             similarity_boost=round(similarity_boost, 3),
-            style=round(style, 3),
         )
 
     return VoiceSettings(
@@ -172,6 +173,21 @@ def _dedupe_models(primary: str) -> list[str]:
     return ordered
 
 
+ELEVEN_LABS_VOICES: dict[str, str] = {
+    "female": "fUesUKVrbYRcEnWoLXet",  # Citra (muda: remaja/dewasa)
+    "male": "SCDJ1Fy4al0KS1awS6H9",  # Janu (muda: remaja/dewasa)
+    "female_old": "uQyqjJGSy9EJK7ZcWe4B",  # Lunetta (tua: lansia)
+    "male_old": "gQQvBatMocMgEreeSqHb",  # Baron (tua: lansia)
+}
+
+
+def _is_elderly_age(kategori_usia: str | None) -> bool:
+    low = (kategori_usia or "").strip().lower()
+    if not low:
+        return False
+    return any(kw in low for kw in ("lansia", "geriatri", "tua", "elderly", "senior"))
+
+
 class ElevenLabsTTSService:
     """
     Service TTS Bahasa Indonesia berbasis ElevenLabs `convert_with_timestamps`.
@@ -207,26 +223,54 @@ class ElevenLabsTTSService:
         *,
         voice_id: str | None = None,
         jenis_kelamin: str | None = None,
+        kategori_usia: str | None = None,
     ) -> str:
         if voice_id and voice_id.strip():
             return voice_id.strip()
 
+        is_old = _is_elderly_age(kategori_usia)
         clean_gender = (jenis_kelamin or "").strip()
         if _is_male_gender(clean_gender):
-            return settings.ELEVENLABS_MALE_VOICE_ID.strip()
+            if is_old:
+                return (
+                    getattr(settings, "ELEVENLABS_MALE_OLD_VOICE_ID", "")
+                    or ELEVEN_LABS_VOICES["male_old"]
+                ).strip()
+            return (
+                getattr(settings, "ELEVENLABS_MALE_VOICE_ID", "")
+                or ELEVEN_LABS_VOICES["male"]
+            ).strip()
 
         clean_low = clean_gender.lower()
         if clean_low and (
-            clean_low == "p"
-            or any(kw in clean_low for kw in ("perempuan", "wanita", "female", "ibu", "mbak", "nyonya"))
+            clean_low in {"p", "f", "w"}
+            or any(
+                kw in clean_low
+                for kw in ("perempuan", "wanita", "female", "cewek", "ibu", "mbak", "nyonya")
+            )
         ):
-            return settings.ELEVENLABS_FEMALE_VOICE_ID.strip()
+            if is_old:
+                return (
+                    getattr(settings, "ELEVENLABS_FEMALE_OLD_VOICE_ID", "")
+                    or ELEVEN_LABS_VOICES["female_old"]
+                ).strip()
+            return (
+                getattr(settings, "ELEVENLABS_FEMALE_VOICE_ID", "")
+                or ELEVEN_LABS_VOICES["female"]
+            ).strip()
 
         if settings.ELEVENLABS_VOICE_ID.strip():
             return settings.ELEVENLABS_VOICE_ID.strip()
 
-        # Default ke suara wanita sesuai avatar brunette.glb
-        return settings.ELEVENLABS_FEMALE_VOICE_ID.strip()
+        if is_old:
+            return (
+                getattr(settings, "ELEVENLABS_FEMALE_OLD_VOICE_ID", "")
+                or ELEVEN_LABS_VOICES["female_old"]
+            ).strip()
+        return (
+            getattr(settings, "ELEVENLABS_FEMALE_VOICE_ID", "")
+            or ELEVEN_LABS_VOICES["female"]
+        ).strip()
 
     async def synthesize_with_timestamps(
         self,
@@ -234,6 +278,7 @@ class ElevenLabsTTSService:
         text: str,
         voice_id: str | None = None,
         jenis_kelamin: str | None = None,
+        kategori_usia: str | None = None,
         model_id: str | None = None,
         emotion: str | None = None,
         emotion_intensity: float | None = None,
@@ -257,9 +302,11 @@ class ElevenLabsTTSService:
         chosen_voice = self.resolve_voice_id(
             voice_id=voice_id,
             jenis_kelamin=jenis_kelamin,
+            kategori_usia=kategori_usia,
         )
-        is_male = _is_male_gender(jenis_kelamin) or (
-            chosen_voice == settings.ELEVENLABS_MALE_VOICE_ID.strip()
+        is_male = _is_male_gender(jenis_kelamin) or chosen_voice in (
+            settings.ELEVENLABS_MALE_VOICE_ID.strip(),
+            getattr(settings, "ELEVENLABS_MALE_OLD_VOICE_ID", ELEVEN_LABS_VOICES["male_old"]).strip(),
         )
         clean_prev = (previous_text or "").strip()[:240] or None
         models_to_try = _dedupe_models(model_id or self.default_model_id)
@@ -279,7 +326,7 @@ class ElevenLabsTTSService:
                 "output_format": "mp3_44100_128",
                 "voice_settings": voice_settings,
             }
-            if clean_prev:
+            if clean_prev and candidate_model.strip().lower() not in _V3_MODELS:
                 kwargs["previous_text"] = clean_prev
             if candidate_model in _LANGUAGE_CODE_MODELS:
                 kwargs["language_code"] = "id"
@@ -362,8 +409,9 @@ class ElevenLabsTTSService:
                     break
 
                 logger.warning(
-                    "ElevenLabs TTS model '%s' gagal (%s); mencoba model cadangan.",
+                    "ElevenLabs TTS model '%s' (voice_id=%s) gagal (%s); mencoba model cadangan.",
                     candidate_model,
+                    chosen_voice,
                     exc,
                 )
                 continue

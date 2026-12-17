@@ -338,6 +338,7 @@ class SimulationTurnService:
                 self.tts_service.synthesize_with_timestamps(
                     text=opening_text,
                     jenis_kelamin=persona_context.patient.jenis_kelamin,
+                    kategori_usia=persona_context.patient.kategori_usia,
                     emotion=opening_emotion,
                     emotion_intensity=opening_intensity,
                 ),
@@ -589,6 +590,7 @@ class SimulationTurnService:
             self.tts_service.synthesize_with_timestamps(
                 text=reply_text,
                 jenis_kelamin=persona_context.patient.jenis_kelamin,
+                kategori_usia=persona_context.patient.kategori_usia,
                 emotion=patient_emotion,
                 emotion_intensity=dominant_intensity,
                 previous_text=prev_patient_text,

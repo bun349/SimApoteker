@@ -17,7 +17,7 @@ class Settings(BaseSettings):
     SUPABASE_KEY: str = os.getenv("SUPABASE_KEY", "")
     SUPABASE_SECRET_KEY: str = os.getenv("SUPABASE_SECRET_KEY", "")
     GEMINI_API_KEY: str = os.getenv("GEMINI_API_KEY", "")
-    GEMINI_MODEL: str = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
+    GEMINI_MODEL: str = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
 
     # Groq Whisper STT configuration
     GROQ_API_KEY: str = os.getenv("GROQ_API_KEY", "")
@@ -36,11 +36,19 @@ class Settings(BaseSettings):
     ELEVENLABS_VOICE_ID: str = os.getenv("ELEVENLABS_VOICE_ID", "")
     ELEVENLABS_FEMALE_VOICE_ID: str = os.getenv(
         "ELEVENLABS_FEMALE_VOICE_ID",
-        "3898r1JhTmqYG9mPYaYr",
+        "fUesUKVrbYRcEnWoLXet",  # Citra (muda: remaja/dewasa)
     )
     ELEVENLABS_MALE_VOICE_ID: str = os.getenv(
         "ELEVENLABS_MALE_VOICE_ID",
-        "Aw7qttNp8aSAczVs9nwb",
+        "SCDJ1Fy4al0KS1awS6H9",  # Janu (muda: remaja/dewasa)
+    )
+    ELEVENLABS_FEMALE_OLD_VOICE_ID: str = os.getenv(
+        "ELEVENLABS_FEMALE_OLD_VOICE_ID",
+        "uQyqjJGSy9EJK7ZcWe4B",  # Lunetta (tua: lansia)
+    )
+    ELEVENLABS_MALE_OLD_VOICE_ID: str = os.getenv(
+        "ELEVENLABS_MALE_OLD_VOICE_ID",
+        "gQQvBatMocMgEreeSqHb",  # Baron (tua: lansia)
     )
 
     @property

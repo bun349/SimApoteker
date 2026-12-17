@@ -235,10 +235,24 @@ def _build_glossary(row: dict[str, Any]) -> list[GlossaryEntry]:
     return entries
 
 
+def _normalize_formulir_dokumentasi(raw: Any) -> list[str]:
+    allowed = ("Formulir 5", "Formulir 7")
+    if not isinstance(raw, list):
+        return []
+    out: list[str] = []
+    for item in raw:
+        val = _clean_str(item)
+        if val in allowed and val not in out:
+            out.append(val)
+    return out
+
+
 def build_patient_persona_context(row: dict[str, Any]) -> PatientPersonaContext:
     jenis = _normalize_jenis(row.get("jenis"))
     klinis_khusus = _as_dict(row.get("data_klinis_khusus"))
     key_info, cues, probes = _build_triggers(row)
+    wajib_dok = bool(row.get("wajib_dokumentasi"))
+    formulir_dok = _normalize_formulir_dokumentasi(row.get("formulir_dokumentasi"))
 
     return PatientPersonaContext(
         skenario_id=_clean_str(row.get("id")),
@@ -254,4 +268,6 @@ def build_patient_persona_context(row: dict[str, Any]) -> PatientPersonaContext:
         cue_triggers=cues,
         probe_triggers=probes,
         glossary=_build_glossary(row),
+        wajib_dokumentasi=wajib_dok,
+        formulir_dokumentasi=formulir_dok,  # type: ignore[arg-type]
     )

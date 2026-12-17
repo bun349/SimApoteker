@@ -5,6 +5,7 @@ from pydantic import BaseModel, Field
 
 ModeSesi = Literal["mandiri", "praktikum"]
 JenisSkenario = Literal["swamedikasi", "resep_akut", "resep_kronis"]
+JenisFormulirDokumentasi = Literal["Formulir 5", "Formulir 7"]
 PatientEmotion = Literal[
     "neutral",
     "anxious",
@@ -50,6 +51,7 @@ class SynthesizeSpeechRequest(BaseModel):
     text: str = Field(min_length=1, max_length=2500)
     voice_id: Optional[str] = None
     jenis_kelamin: Optional[str] = None
+    kategori_usia: Optional[str] = None
     model_id: Optional[str] = None
 
 
@@ -124,6 +126,8 @@ class PatientPersonaContext(BaseModel):
     cue_triggers: list[CueOrProbeTrigger] = Field(default_factory=list)
     probe_triggers: list[CueOrProbeTrigger] = Field(default_factory=list)
     glossary: list[GlossaryEntry] = Field(default_factory=list)
+    wajib_dokumentasi: bool = False
+    formulir_dokumentasi: list[JenisFormulirDokumentasi] = Field(default_factory=list)
 
 
 class TurnHistoryItem(BaseModel):
@@ -240,6 +244,7 @@ class SimulationFinishResponse(BaseModel):
 
 
 class SaveDocumentationRequest(BaseModel):
+    jenis_formulir: JenisFormulirDokumentasi = Field(default="Formulir 7")
     nama_pasien: str = Field(default="", max_length=200)
     usia_pasien: str = Field(default="", max_length=120)
     jenis_kelamin: str = Field(default="", max_length=60)

@@ -27,10 +27,10 @@ from app.services.simulation.emotion_service import (
 
 logger = logging.getLogger(__name__)
 
-# Rantai fallback cepat & aktif: model utama + cadangan ringan
+# Rantai fallback cepat & aktif: Fallback 1 -> Fallback 2
 FLASH_FALLBACK_MODELS: tuple[str, ...] = (
     "gemini-3.5-flash",
-    "gemini-3.5-flash-lite",
+    "gemini-3.6-flash",
 )
 
 DEFAULT_REQUEST_TIMEOUT_SEC: float = 10.0
@@ -440,7 +440,8 @@ def _is_required_counseling_complete(
     for item in ctx.key_info_triggers:
         if (item.mode or "").strip().lower() == "opsional":
             continue
-        req_tokens = _tokenize_content(item.informasi or "")
+        info_text = getattr(item, "hal", None) or getattr(item, "informasi", "") or ""
+        req_tokens = _tokenize_content(info_text)
         if req_tokens and not _has_token_or_stem_overlap(req_tokens, all_conv_tokens):
             return False
 
@@ -454,12 +455,66 @@ def _is_required_counseling_complete(
     return True
 
 
+_OPENING_OR_INQUIRY_RE = re.compile(
+    r"\b(mau tanya|ingin tanya|boleh tanya|mau beli|mau tebus|mau nebus|mau konsultasi|ada obat|keluhan|sakit apa)\b",
+    re.IGNORECASE,
+)
+
+_NATURAL_FAREWELL_PATTERNS: tuple[re.Pattern[str], ...] = (
+    re.compile(
+        r"\b(saya\s+)?pamit(\s+(dulu|pulang|ya|pak|bu|mbak|mas|dok|apoteker))*\b",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"\b(saya\s+)?permisi\s+(dulu|pulang|ya|pak|bu|mbak|mas)\b",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"\b(saya\s+)?pulang\s+dulu\b",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"\b(sampai\s+jumpa|selamat\s+tinggal|duluan\s+ya)\b",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"\bterima\s+kasih\b.{0,60}\b(permisi|pamit|pulang|mari)\b",
+        re.IGNORECASE,
+    ),
+)
+
+
+def _extract_patient_departed_flag(raw_text: str) -> bool:
+    """Ambil flag boolean `patient_departed` dari JSON respons Gemini bila tersedia."""
+    cleaned = (raw_text or "").strip()
+    if not cleaned:
+        return False
+    if cleaned.startswith("```"):
+        cleaned = re.sub(r"^```(?:json)?\s*", "", cleaned, flags=re.IGNORECASE)
+        cleaned = re.sub(r"\s*```$", "", cleaned)
+    start = cleaned.find("{")
+    end = cleaned.rfind("}")
+    if start < 0 or end <= start:
+        return False
+    try:
+        obj = json.loads(cleaned[start : end + 1])
+    except Exception:
+        return False
+    return isinstance(obj, dict) and obj.get("patient_departed") is True
+
+
 def _detect_patient_departure(reply_text: str) -> bool:
-    """Deteksi pamit pasien murni di backend berdasarkan 4 frasa pamit baku."""
-    norm_reply = _normalize_farewell_text(reply_text)
+    """Deteksi pamit pasien di backend berdasarkan 4 frasa pamit baku maupun frasa pamit natural."""
+    raw = (reply_text or "").strip()
+    norm_reply = _normalize_farewell_text(raw)
     if not norm_reply:
         return False
-    return any(phrase in norm_reply for phrase in _NORMALIZED_FAREWELL_PHRASES)
+    if any(phrase in norm_reply for phrase in _NORMALIZED_FAREWELL_PHRASES):
+        return True
+    # Hindari false-positive jika pasien masih mengajukan pertanyaan atau baru menyapa di awal ("Permisi Mbak, mau beli...")
+    if "?" in raw or _OPENING_OR_INQUIRY_RE.search(norm_reply):
+        return False
+    return any(pat.search(norm_reply) for pat in _NATURAL_FAREWELL_PATTERNS)
 
 
 def build_patient_system_prompt(
@@ -512,14 +567,18 @@ def build_patient_system_prompt(
 
     farewell_options_str = "\n".join(f'   - "{p}"' for p in PATIENT_FAREWELL_PHRASES)
     departure_status_note = (
-        "STATUS KELENGKAPAN KONSELING: SEMUA informasi wajib & rencana tindak lanjut yang dinilai SUDAH TERSAMPAIKAN. "
-        "Jika apoteker sedang menutup sesi (misalnya menanyakan 'ada lagi yang ingin ditanyakan?', 'sudah jelas?', atau mengucapkan salam penutup) "
-        "ATAU setelah kamu mengonfirmasi semua penjelasan sudah jelas, WAJIB akhiri jawabanmu dengan memilih SALAH SATU dari 4 kalimat pamit persis berikut ini:\n"
-        f"{farewell_options_str}"
-        if all_required_covered
-        else "STATUS KELENGKAPAN KONSELING: BELUM semua informasi wajib untuk penilaian tersampaikan. "
-        "DILARANG berpamitan/pergi dulu dan DILARANG mengucapkan salah satu dari 4 kalimat pamit berikut:\n"
-        f"{farewell_options_str}"
+        "ATURAN PENUTUPAN & PAMIT PASIEN:\n"
+        "Jika apoteker sedang menutup sesi (misalnya menanyakan 'ada lagi yang ingin ditanyakan?', 'sudah jelas?', "
+        "atau mengucapkan salam penutup seperti 'terima kasih', 'semoga lekas sembuh', 'sampai jumpa', 'selamat tinggal') "
+        "ATAU percakapan konseling sudah selesai, WAJIB akhiri jawabanmu dengan memilih SALAH SATU dari 4 kalimat pamit persis berikut ini "
+        "(TETAP gunakan salah satu kalimat pamit ini meskipun penjelasan apoteker belum lengkap atau masih ada informasi yang terlewat — "
+        "jangan menahan sesi agar mahasiswa tetap bisa menyelesaikan simulasi dan dinilai apa adanya):\n"
+        f"{farewell_options_str}\n"
+        + (
+            "Status saat ini: informasi wajib utama sudah tersampaikan, kamu juga boleh berpamitan setelah mengonfirmasi penjelasan sudah jelas."
+            if all_required_covered
+            else "Status saat ini: jika apoteker BELUM menutup sesi, lanjutkan dialog seperti biasa dan jangan pamit duluan secara sepihak."
+        )
     )
 
     return f"""Kamu adalah pemeran pasien/pendamping dalam simulasi praktik KIE (Komunikasi, Informasi, dan Edukasi) kefarmasian.
@@ -585,6 +644,7 @@ ATURAN KETAT PERAN:
    - Nilai `emotion` WAJIB salah satu dari: "neutral", "anxious", "confused", "pain", "relieved", "sad", "angry", "surprised", "skeptical", "disgust".
    - Nilai `intensity` berupa angka desimal 0.3 sampai 1.0 (0.4 = ringan/halus, 0.7 = sedang/jelas, 0.9 = kuat).
    - Setiap `text` harus berbahasa Indonesia lisan yang natural (pakai koma untuk jeda napas, tanda tanya/seru seperlunya, tidak kaku seperti teks buku, dan TANPA tag [EMOSI:...]).
+   - Sertakan juga field boolean `"patient_departed": true` HANYA jika pada giliran ini kamu benar-benar berpamitan/mengakhiri percakapan, atau `"patient_departed": false` jika percakapan masih berlanjut (termasuk jika hanya berterima kasih di tengah sesi).
 11. {departure_status_note}
 """.strip()
 
@@ -1158,7 +1218,7 @@ class GeminiPatientService:
         if http_options is not None:
             client_kwargs["http_options"] = http_options
         self.client = genai.Client(**client_kwargs)  # type: ignore[arg-type]
-        self.model_name = model_name or getattr(settings, "GEMINI_MODEL", "gemini-2.5-flash")
+        self.model_name = model_name or getattr(settings, "GEMINI_MODEL", "gemini-3.5-flash-lite")
         base_fallbacks = fallback_models if fallback_models is not None else FLASH_FALLBACK_MODELS
         # Batasi maksimal 3 model cepat agar tidak membuang waktu berputar di banyak fallback
         self.fallback_models = _dedupe_models(self.model_name, base_fallbacks)[:3]
@@ -1509,5 +1569,14 @@ class GeminiPatientService:
                 raw_reply=final_raw,
                 persona_context=persona_context,
             )
-        self.last_patient_departed = _detect_patient_departure(reply)
+        student_turn_count = (
+            sum(1 for item in prior_history if item.role == "student") + 1
+        )
+        gemini_departed = _extract_patient_departed_flag(final_raw)
+        text_departed = _detect_patient_departure(reply)
+        self.last_patient_departed = (
+            "?" not in reply
+            and student_turn_count >= 2
+            and (gemini_departed or text_departed)
+        )
         return reply, emotion, segments, intensity

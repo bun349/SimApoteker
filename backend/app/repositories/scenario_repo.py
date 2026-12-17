@@ -18,7 +18,8 @@ class SupabaseSimulationRepository:
                 "id, kode_skenario, versi, status_rilis, judul, jenis, "
                 "profil_pasien, kalimat_pembuka, riwayat_alergi, "
                 "obat_lain_suplemen, kondisi_penyerta, data_klinis_khusus, "
-                "konfigurasi_pemicu, kamus_tambahan, mode_rilis"
+                "konfigurasi_pemicu, kamus_tambahan, mode_rilis, "
+                "wajib_dokumentasi, formulir_dokumentasi"
             )
             .eq("id", skenario_id)
             .eq("status_rilis", "rilis")
@@ -753,7 +754,7 @@ class SupabaseSimulationRepository:
         try:
             res = (
                 self.db.table("skenario_praktikum")
-                .select("id, konfigurasi_evaluasi")
+                .select("id, konfigurasi_evaluasi, wajib_dokumentasi, formulir_dokumentasi")
                 .eq("id", skenario_id)
                 .limit(1)
                 .execute()

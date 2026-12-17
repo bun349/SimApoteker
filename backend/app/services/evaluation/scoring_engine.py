@@ -828,7 +828,7 @@ class GeminiEvaluationJudge:
         if http_options is not None:
             client_kwargs["http_options"] = http_options
         self.client = genai.Client(**client_kwargs)  # type: ignore[arg-type]
-        primary = model_name or getattr(settings, "GEMINI_MODEL", "gemini-2.5-flash")
+        primary = model_name or getattr(settings, "GEMINI_MODEL", "gemini-3.5-flash-lite")
         self.models = _dedupe_models(primary, FLASH_FALLBACK_MODELS)
         self.timeout_seconds = max(5.0, float(timeout_seconds))
 

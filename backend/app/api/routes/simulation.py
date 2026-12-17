@@ -435,6 +435,7 @@ async def post_simulation_tts(
             text=payload.text,
             voice_id=payload.voice_id,
             jenis_kelamin=payload.jenis_kelamin,
+            kategori_usia=payload.kategori_usia,
             model_id=payload.model_id,
             emotion=inferred_emotion,
             emotion_intensity=inferred_intensity,
@@ -642,11 +643,30 @@ async def get_simulation_documentation(
         doc_limit_active, doc_limit_sec, doc_penalty = _resolve_doc_time_config(
             session, scenario_cfg, tugas
         )
+        raw_forms = (
+            scenario_cfg.get("formulir_dokumentasi")
+            if isinstance(scenario_cfg, dict)
+            else []
+        )
+        valid_forms = [
+            f
+            for f in (raw_forms if isinstance(raw_forms, list) else [])
+            if f in ("Formulir 5", "Formulir 7")
+        ]
+        wajib_dok = bool(
+            scenario_cfg.get("wajib_dokumentasi")
+            if isinstance(scenario_cfg, dict)
+            else False
+        )
         return {
             "session_id": session_id,
             "exists": doc is not None,
             "documentation": doc,
             "session": session,
+            "documentation_config": {
+                "wajib_dokumentasi": wajib_dok,
+                "formulir_dokumentasi": valid_forms,
+            },
             "timer_config": {
                 "batas_waktu_aktif": bool(doc_limit_active),
                 "maks_durasi_dokumentasi_menit": max(1, int(round(doc_limit_sec / 60))),
