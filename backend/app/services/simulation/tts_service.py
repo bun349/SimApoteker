@@ -13,21 +13,26 @@ from app.core.latency import elapsed_ms_since, log_provider_latency
 
 logger = logging.getLogger(__name__)
 
-# Model multibahasa ekspresif yang mendukung Bahasa Indonesia secara alami
+# Model multibahasa ekspresif: utama -> fallback 1 -> fallback 2
 _FALLBACK_TTS_MODELS: tuple[str, ...] = (
-    "eleven_v3",
-    "eleven_multilingual_v2",
+    "eleven_v4_turbo",
+    "eleven_v3_conversational",
     "eleven_flash_v2_5",
-    "eleven_turbo_v2_5",
 )
 
 # Model yang menerima parameter `language_code` pada API ElevenLabs
 _LANGUAGE_CODE_MODELS: frozenset[str] = frozenset(
-    {"eleven_v3", "eleven_flash_v2_5", "eleven_turbo_v2_5"}
+    {
+        "eleven_v4_turbo",
+        "eleven_v3_conversational",
+        "eleven_v3",
+        "eleven_flash_v2_5",
+        "eleven_turbo_v2_5",
+    }
 )
 
-# Model v3 tidak mendukung parameter `speed` maupun `use_speaker_boost`
-_V3_MODELS: frozenset[str] = frozenset({"eleven_v3"})
+# Model v3 tidak mendukung parameter `speed`, `style`, `previous_text`, maupun `use_speaker_boost`
+_V3_MODELS: frozenset[str] = frozenset({"eleven_v3", "eleven_v3_conversational"})
 
 # Preset prosodi per emosi agar intonasi percakapan Bahasa Indonesia terdengar alami & tidak robotik:
 # - stability lebih rendah (0.28–0.40) -> variasi naik-turun nada lebih hidup
@@ -209,7 +214,7 @@ class ElevenLabsTTSService:
             api_key if api_key is not None else settings.resolved_elevenlabs_api_key
         ).strip()
         self.default_model_id = (
-            default_model_id or settings.ELEVENLABS_MODEL_ID or "eleven_v3"
+            default_model_id or settings.ELEVENLABS_MODEL_ID or "eleven_v4_turbo"
         ).strip()
         self.timeout_seconds = timeout_seconds
         self._client: AsyncElevenLabs | None = (
@@ -311,8 +316,16 @@ class ElevenLabsTTSService:
         clean_prev = (previous_text or "").strip()[:240] or None
         models_to_try = _dedupe_models(model_id or self.default_model_id)
 
-        for candidate_model in models_to_try:
+        for idx, candidate_model in enumerate(models_to_try, start=1):
             attempt_start = time.perf_counter()
+            logger.info(
+                "[DEBUG-ELEVENLABS] Mulai percobaan %d/%d | model=%s | voice_id=%s | chars=%d",
+                idx,
+                len(models_to_try),
+                candidate_model,
+                chosen_voice,
+                len(clean_text),
+            )
             voice_settings = resolve_voice_settings(
                 emotion,
                 intensity=emotion_intensity,
@@ -352,9 +365,17 @@ class ElevenLabsTTSService:
                     continue
 
                 alignment = _extract_alignment(response)
+                elapsed_ms = elapsed_ms_since(attempt_start)
+                logger.info(
+                    "[DEBUG-ELEVENLABS] BERHASIL | model=%s | voice_id=%s | waktu=%.0f ms | audio=%.1f KB",
+                    candidate_model,
+                    chosen_voice,
+                    elapsed_ms,
+                    len(str(audio_b64)) / 1024.0,
+                )
                 log_provider_latency(
                     "ELEVENLABS",
-                    elapsed_ms_since(attempt_start),
+                    elapsed_ms,
                     status="OK",
                     model=candidate_model,
                     teks=f"{len(clean_text)} karakter",

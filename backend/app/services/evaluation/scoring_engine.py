@@ -836,6 +836,13 @@ class GeminiEvaluationJudge:
         last_error: Exception | None = None
         for idx, candidate_model in enumerate(self.models):
             attempt_start = time.perf_counter()
+            logger.info(
+                "[DEBUG-EVALUASI] Mulai percobaan %d/%d | fitur=%s | model=%s",
+                idx + 1,
+                len(self.models),
+                fitur,
+                candidate_model,
+            )
             config = types.GenerateContentConfig(
                 response_mime_type="application/json",
                 temperature=0.0,
@@ -851,9 +858,16 @@ class GeminiEvaluationJudge:
                 )
                 parsed = _parse_json_response(getattr(response, "text", "") or "")
                 if parsed:
+                    elapsed_ms = elapsed_ms_since(attempt_start)
+                    logger.info(
+                        "[DEBUG-EVALUASI] BERHASIL | fitur=%s | model=%s | waktu=%.0f ms",
+                        fitur,
+                        candidate_model,
+                        elapsed_ms,
+                    )
                     log_provider_latency(
                         "GEMINI",
-                        elapsed_ms_since(attempt_start),
+                        elapsed_ms,
                         status="OK",
                         fitur=fitur,
                         model=candidate_model,

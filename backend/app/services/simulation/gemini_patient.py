@@ -1243,7 +1243,9 @@ class GeminiPatientService:
             json_mode=json_mode,
         )
         try:
-            return await asyncio.wait_for(
+            _t0 = time.perf_counter()
+            logger.info("[DEBUG-GEMINI-PASIEN] Memanggil model=%s | json_mode=%s", model, json_mode)
+            _res = await asyncio.wait_for(
                 self.client.aio.models.generate_content(
                     model=model,
                     contents=contents,
@@ -1251,6 +1253,12 @@ class GeminiPatientService:
                 ),
                 timeout=self.request_timeout,
             )
+            logger.info(
+                "[DEBUG-GEMINI-PASIEN] BERHASIL | model=%s | waktu=%.0f ms",
+                model,
+                elapsed_ms_since(_t0),
+            )
+            return _res
         except Exception as exc:
             if _is_thinking_config_error(exc):
                 fallback_config = _build_config(

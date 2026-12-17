@@ -62,7 +62,14 @@ def _get_session_doc_lock(session_id: str) -> asyncio.Lock:
 MAX_STT_UPLOAD_BYTES = 15 * 1024 * 1024  # 15 MB
 ALLOWED_AUDIO_EXTENSIONS = {".webm", ".wav", ".mp3", ".m4a", ".ogg", ".opus", ".mp4", ".flac"}
 ALLOWED_TTS_MODELS = frozenset(
-    {"eleven_v3", "eleven_multilingual_v2", "eleven_flash_v2_5", "eleven_turbo_v2_5"}
+    {
+        "eleven_v4_turbo",
+        "eleven_v3_conversational",
+        "eleven_v3",
+        "eleven_multilingual_v2",
+        "eleven_flash_v2_5",
+        "eleven_turbo_v2_5",
+    }
 )
 DOC_TRANSITION_GRACE_SEC = 5
 STT_RECEIPT_TTL_SEC = 600.0
