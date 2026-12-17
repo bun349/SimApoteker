@@ -31,7 +31,7 @@ tanpa pembulatan di tengah) yang diperluas dengan 5 tahap adaptif:
      kritis -> rentang [0.0, 1.0] + tinjau dosen (praktikum) / peringatan belajar (mandiri).
 5. Tahap 5 — Perhitungan Skor & Eskalasi Berbasis Konfigurasi:
    - Skor dasar, skor akhir pilar, dan skor konten total tanpa pembulatan antara.
-   - Mode `mandiri` tidak memicu `perlu_ditinjau_dosen` (borderline/selisih non-aktif, KK & ambigu > 25%
+   - Mode `mandiri` tidak memicu `perlu_ditinjau_dosen` (selisih ekstrem non-aktif, KK & ambigu > 25%
      sebagai peringatan belajar); mode `praktikum` mengaktifkan seluruh eskalasi dosen.
 """
 
@@ -48,8 +48,6 @@ DEFAULT_ASR_MIN_FAILED_TURNS = 2
 DEFAULT_ASR_MAX_FAILED_RATIO = 0.15
 DEFAULT_FUZZY_TOKEN_THRESHOLD = 0.75
 DEFAULT_FUZZY_MIN_MATCHED_WORDS = 2
-DEFAULT_BORDERLINE_LOW = 58.0
-DEFAULT_BORDERLINE_HIGH = 62.0
 DEFAULT_EXTREME_DIFF_THRESHOLD = 45.0
 DEFAULT_AMBIGUOUS_RATIO_THRESHOLD = 0.25
 
@@ -1427,7 +1425,6 @@ def evaluate_escalation_and_status(
     peringatan_belajar: list[str] | None = None,
     is_overridden: bool = False,
     existing_nilai_resmi_akhir: int | None = None,
-    borderline_range: tuple[float, float] = (DEFAULT_BORDERLINE_LOW, DEFAULT_BORDERLINE_HIGH),
     extreme_diff_threshold: float = DEFAULT_EXTREME_DIFF_THRESHOLD,
 ) -> dict[str, Any]:
     """Tahap 5: Tentukan eskalasi dosen dan `status_rapor` berdasarkan mode (`praktikum` vs `mandiri`)."""
@@ -1438,15 +1435,6 @@ def evaluate_escalation_and_status(
     if not is_praktikum and alasan_tinjau_dosen:
         peringatan.extend(alasan_tinjau_dosen)
     log_audit: list[str] = []
-
-    low_b, high_b = borderline_range
-    if is_praktikum and nilai_gabungan_mentah is not None and low_b <= nilai_gabungan_mentah <= high_b:
-        alasan.append(
-            f"Nilai sementara ({nilai_gabungan_mentah:.0f}) berada di sekitar batas kelulusan sehingga perlu dipastikan dosen."
-        )
-        log_audit.append(
-            f"[ESKALASI] Nilai borderline ({low_b:g}-{high_b:g}) pada mode praktikum memicu tinjauan dosen."
-        )
 
     if (
         is_praktikum

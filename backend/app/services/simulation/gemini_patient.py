@@ -505,6 +505,10 @@ def build_patient_system_prompt(
         brief_lines.append(f"- Aturan Pakai Tertulis pada Resep: {'; '.join(b.signa)}")
     if b.jumlah:
         brief_lines.append(f"- Jumlah Obat pada Resep: {', '.join(b.jumlah)}")
+    if b.arti_kode_resep:
+        brief_lines.append(
+            f"- Arti / Terjemahan Kode & Singkatan Resep (acuan akurat dari dosen, JANGAN menebak-nebak arti kode sendiri): {b.arti_kode_resep}"
+        )
 
     farewell_options_str = "\n".join(f'   - "{p}"' for p in PATIENT_FAREWELL_PHRASES)
     departure_status_note = (

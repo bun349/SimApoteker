@@ -98,6 +98,7 @@ def _build_brief_summary(jenis: JenisSkenario, klinis_khusus: dict[str, Any]) ->
             obat=obat,
             signa=signa,
             jumlah=jumlah,
+            arti_kode_resep=_clean_str(akut.get("arti_kode_resep")) or None,
         )
 
     if jenis == "resep_kronis":
@@ -114,6 +115,7 @@ def _build_brief_summary(jenis: JenisSkenario, klinis_khusus: dict[str, Any]) ->
             obat=obat,
             signa=signa,
             jumlah=[],
+            arti_kode_resep=_clean_str(kronis.get("arti_kode_resep")) or None,
         )
 
     return SafeBriefSummary()

@@ -719,8 +719,8 @@ class TestClinicalRubricCases(unittest.TestCase):
         self.assertEqual(res_mandiri["alasan_tinjau_dosen"], [])
         self.assertGreaterEqual(len(res_mandiri["peringatan_belajar"]), 2)
 
-        # 2) Borderline (58-62) & selisih >= 45: aktif di praktikum, non-aktif di mandiri
-        esc_prak_border = evaluate_escalation_and_status(
+        # 2) Nilai 60 tanpa KK/selisih ekstrem tidak memicu tinjauan dosen; selisih >= 45 aktif di praktikum, non-aktif di mandiri
+        esc_prak_mid = evaluate_escalation_and_status(
             mode="praktikum",
             skor_komunikasi_mentah=60.0,
             skor_komunikasi_tampil=60,
@@ -729,7 +729,7 @@ class TestClinicalRubricCases(unittest.TestCase):
             nilai_gabungan_mentah=60.0,
             nilai_gabungan_tampil=60,
         )
-        self.assertEqual(esc_prak_border["status_rapor"], "perlu_ditinjau_dosen")
+        self.assertEqual(esc_prak_mid["status_rapor"], "otomatis")
 
         esc_mandiri_border = evaluate_escalation_and_status(
             mode="mandiri",

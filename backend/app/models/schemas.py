@@ -89,6 +89,7 @@ class SafeBriefSummary(BaseModel):
     obat: list[str] = Field(default_factory=list)
     signa: list[str] = Field(default_factory=list)
     jumlah: list[str] = Field(default_factory=list)
+    arti_kode_resep: Optional[str] = None
 
 
 class KeyInfoTrigger(BaseModel):
