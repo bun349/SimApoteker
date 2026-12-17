@@ -171,21 +171,37 @@ export default function SessionPage() {
     if (lastPlayedSpeechIdRef.current === latestPatientSpeech.id) return;
     lastPlayedSpeechIdRef.current = latestPatientSpeech.id;
 
+    console.log("[ElevenLabs Debug] SessionPage latestPatientSpeech diterima:", {
+      speechId: latestPatientSpeech.id,
+      hasAudioBase64: Boolean(latestPatientSpeech.audioBase64),
+      audioBase64Length: latestPatientSpeech.audioBase64?.length ?? 0,
+      audioMimeType: latestPatientSpeech.audioMimeType,
+      textPreview: latestPatientSpeech.text?.slice(0, 60),
+    });
+
     if (latestPatientSpeech.audioBase64) {
       try {
         const audioBlob = base64AudioToBlob(
           latestPatientSpeech.audioBase64,
           latestPatientSpeech.audioMimeType,
         );
+        console.log("[ElevenLabs Debug] Base64 berhasil dikonversi ke Blob:", {
+          size: audioBlob.size,
+          type: audioBlob.type,
+        });
         void playAudio({
           speechId: latestPatientSpeech.id,
           src: audioBlob,
           alignment: latestPatientSpeech.alignment,
         });
         return;
-      } catch {
-        // Jatuh ke lip-sync sintetis bila base64 tidak valid
+      } catch (err) {
+        console.error("[ElevenLabs Debug] Gagal decode base64AudioToBlob, jatuh ke Web Speech API:", err);
       }
+    } else {
+      console.warn(
+        "[ElevenLabs Debug] Tidak ada audioBase64 dari ElevenLabs pada ucapan ini — fallback ke Web Speech API browser.",
+      );
     }
 
     if (latestPatientSpeech.text && playTextLipSync) {

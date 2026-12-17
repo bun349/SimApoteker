@@ -175,6 +175,13 @@ export function usePatientAudio(resetKey?: string | null) {
       };
 
       audio.onerror = () => {
+        console.error("[ElevenLabs Debug] HTMLAudioElement onerror:", {
+          speechId,
+          code: audio.error?.code,
+          message: audio.error?.message,
+          networkState: audio.networkState,
+          readyState: audio.readyState,
+        });
         if (mountedRef.current && audioRef.current === audio) {
           if (activeSpeechIdRef.current === (speechId ?? null)) {
             activeSpeechIdRef.current = null;
@@ -188,8 +195,14 @@ export function usePatientAudio(resetKey?: string | null) {
       setAlignment(nextAlignment);
 
       try {
+        console.log("[ElevenLabs Debug] Memanggil audio.play() untuk speechId:", speechId);
         await audio.play();
-      } catch {
+        console.log("[ElevenLabs Debug] audio.play() BERHASIL diputar:", speechId);
+      } catch (err) {
+        console.error(
+          "[ElevenLabs Debug] audio.play() GAGAL (kemungkinan diblokir kebijakan autoplay browser atau format audio rusak):",
+          err,
+        );
         if (mountedRef.current && audioRef.current === audio) {
           if (activeSpeechIdRef.current === (speechId ?? null)) {
             activeSpeechIdRef.current = null;

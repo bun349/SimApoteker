@@ -282,6 +282,22 @@ export async function startSimulationApi(params: {
         }
       : null;
 
+  const audioBase64 = typeof data.audio_base64 === "string" ? data.audio_base64 : null;
+  const audioMimeType = typeof data.audio_mime_type === "string" ? data.audio_mime_type : "audio/mpeg";
+  console.log("[ElevenLabs Debug] startSimulationApi response:", {
+    hasAudioBase64: Boolean(audioBase64),
+    audioBase64Length: audioBase64?.length ?? 0,
+    audioMimeType,
+    hasAlignment: Boolean(data.alignment),
+    isResumed: Boolean(data.is_resumed ?? data.isResumed ?? false),
+    ttsError: data.tts_error ?? data.audio_error ?? null,
+  });
+  if (!audioBase64) {
+    console.warn(
+      "[ElevenLabs Debug] startSimulationApi: backend mengembalikan audio_base64 = null (cek log backend ElevenLabs / ELEVENLABS_API_KEY / kuota).",
+    );
+  }
+
   return {
     sessionId: data.session_id,
     skenarioId: data.skenario_id,
@@ -301,8 +317,8 @@ export async function startSimulationApi(params: {
           : 0,
     konfigurasiWaktu,
     transcript: Array.isArray(data.transcript) ? data.transcript : [],
-    audioBase64: typeof data.audio_base64 === "string" ? data.audio_base64 : null,
-    audioMimeType: typeof data.audio_mime_type === "string" ? data.audio_mime_type : "audio/mpeg",
+    audioBase64,
+    audioMimeType,
     alignment: normalizeAlignment(data.alignment),
     emotion: normalizePatientEmotion(data.emotion) ?? undefined,
     emotionSegments: normalizeEmotionSegments(data.emotion_segments),
@@ -344,6 +360,21 @@ export async function sendSimulationTurnApi(params: {
   }
 
   const data = await res.json();
+  const audioBase64 = typeof data.audio_base64 === "string" ? data.audio_base64 : null;
+  const audioMimeType = typeof data.audio_mime_type === "string" ? data.audio_mime_type : "audio/mpeg";
+  console.log("[ElevenLabs Debug] sendSimulationTurnApi response:", {
+    turnId: data.turn_id,
+    hasAudioBase64: Boolean(audioBase64),
+    audioBase64Length: audioBase64?.length ?? 0,
+    audioMimeType,
+    hasAlignment: Boolean(data.alignment),
+    ttsError: data.tts_error ?? data.audio_error ?? null,
+  });
+  if (!audioBase64) {
+    console.warn(
+      "[ElevenLabs Debug] sendSimulationTurnApi: backend mengembalikan audio_base64 = null (cek log backend ElevenLabs / ELEVENLABS_API_KEY / kuota).",
+    );
+  }
   return {
     sessionId: data.session_id,
     evaluationStatus: data.status_evaluasi,
@@ -354,8 +385,8 @@ export async function sendSimulationTurnApi(params: {
     replyText: data.reply_text,
     studentTurnCount: data.student_turn_count,
     createdAt: data.created_at,
-    audioBase64: typeof data.audio_base64 === "string" ? data.audio_base64 : null,
-    audioMimeType: typeof data.audio_mime_type === "string" ? data.audio_mime_type : "audio/mpeg",
+    audioBase64,
+    audioMimeType,
     alignment: normalizeAlignment(data.alignment),
     emotion: normalizePatientEmotion(data.emotion) ?? undefined,
     emotionSegments: normalizeEmotionSegments(data.emotion_segments),
@@ -383,13 +414,22 @@ export async function synthesizePatientSpeechApi(params: {
 
   if (!res.ok) {
     const err = await res.json().catch(() => null);
+    console.error("[ElevenLabs Debug] synthesizePatientSpeechApi HTTP error:", res.status, err);
     throw new Error(err?.detail || "Gagal mensintesis suara pasien.");
   }
 
   const data = await res.json();
+  const audioBase64 = typeof data.audio_base64 === "string" ? data.audio_base64 : null;
+  const audioMimeType = typeof data.audio_mime_type === "string" ? data.audio_mime_type : "audio/mpeg";
+  console.log("[ElevenLabs Debug] synthesizePatientSpeechApi response:", {
+    hasAudioBase64: Boolean(audioBase64),
+    audioBase64Length: audioBase64?.length ?? 0,
+    audioMimeType,
+    hasAlignment: Boolean(data.alignment),
+  });
   return {
-    audioBase64: typeof data.audio_base64 === "string" ? data.audio_base64 : null,
-    audioMimeType: typeof data.audio_mime_type === "string" ? data.audio_mime_type : "audio/mpeg",
+    audioBase64,
+    audioMimeType,
     alignment: normalizeAlignment(data.alignment),
     emotion: normalizePatientEmotion(data.emotion) ?? "neutral",
     emotionSegments: normalizeEmotionSegments(data.emotion_segments),
