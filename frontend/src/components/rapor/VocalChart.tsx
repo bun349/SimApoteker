@@ -1,6 +1,8 @@
-import { Info, MicOff } from "lucide-react";
+import { useState } from "react";
+import { Info, MicOff, X } from "lucide-react";
 import type { VocalDataEntry } from "@/api/evaluation";
 import { formatMmSs } from "@/hooks/useSimulationSession";
+import { cn } from "@/lib/utils";
 
 interface VocalChartProps {
   layakTampil: boolean;
@@ -8,29 +10,71 @@ interface VocalChartProps {
   narasi: string | null;
 }
 
-function fmtRatio(val: number | null | undefined): string {
-  if (typeof val !== "number" || !Number.isFinite(val)) return "—";
-  return `${val.toFixed(2).replace(/\.?0+$/, "").replace(".", ",")}x`;
-}
+type VocalMetricKey = "kecepatan" | "nada" | "kekuatan";
+
+const METRIC_META: Record<
+  VocalMetricKey,
+  {
+    label: string;
+    subtitle: string;
+    getValue: (t: VocalDataEntry) => number | null;
+    formatValue: (v: number, t: VocalDataEntry) => string;
+  }
+> = {
+  kecepatan: {
+    label: "Kecepatan",
+    subtitle: "Kecepatan bicara (suku kata/detik). Pilih batang untuk melihat transkrip giliran.",
+    getValue: (t) =>
+      typeof t.laju_bicara_sps === "number" && Number.isFinite(t.laju_bicara_sps)
+        ? t.laju_bicara_sps
+        : typeof t.wpm === "number" && Number.isFinite(t.wpm)
+          ? t.wpm
+          : null,
+    formatValue: (v, t) =>
+      typeof t.laju_bicara_sps === "number"
+        ? `${v.toFixed(2).replace(".", ",")} suku kata/detik`
+        : `${Math.round(v)} kata/menit`,
+  },
+  nada: {
+    label: "Nada",
+    subtitle: "Tinggi nada suara (Hz). Pilih batang untuk melihat transkrip giliran.",
+    getValue: (t) => {
+      const val = t.nada_rata_rata_hz ?? t.pitch_hz;
+      return typeof val === "number" && Number.isFinite(val) ? val : null;
+    },
+    formatValue: (v) => `${v.toFixed(1).replace(".", ",")} Hz`,
+  },
+  kekuatan: {
+    label: "Kekuatan",
+    subtitle: "Kekuatan suara (RMS). Pilih batang untuk melihat transkrip giliran.",
+    getValue: (t) => {
+      const val = t.energi_rata_rata ?? t.kekuatan_db;
+      return typeof val === "number" && Number.isFinite(val) ? val : null;
+    },
+    formatValue: (v, t) =>
+      typeof t.energi_rata_rata === "number"
+        ? `${v.toFixed(3).replace(".", ",")} RMS`
+        : `${Math.round(v)} dB`,
+  },
+};
 
 export function VocalChart({ layakTampil, data, narasi }: VocalChartProps) {
+  const [activeMetric, setActiveMetric] = useState<VocalMetricKey>("kekuatan");
+  const [selectedIdx, setSelectedIdx] = useState<number | null>(null);
+
   const summary = data.find((d) => d.tipe === "ringkasan") || data[0];
   const allTurns = data.filter((d) => d.tipe === "giliran");
-  const validTurns = allTurns.filter((d) => d.status_data !== "tidak_tersedia");
-
-  const isIntraSessionMode =
-    summary?.mode_pengamatan === "intra_sesi_self_baseline" ||
-    typeof summary?.rata_rata_laju_suku_kata_per_detik === "number" ||
-    validTurns.some((t) => typeof t.laju_bicara_sps === "number");
 
   if (!layakTampil) {
     return (
       <div className="space-y-4">
-        <div className="rounded-xl border border-line bg-cream/70 px-4 py-3 text-xs leading-relaxed text-ink">
-          <span className="font-bold text-navy-900">Catatan Tambahan (Tidak Memengaruhi Nilai):</span>{" "}
-          Bagian ini hanya menampilkan gambaran kecepatan bicara, tinggi nada, dan kekuatan suara
-          Anda dibandingkan rata-rata bicara Anda sendiri selama sesi. Hasilnya tidak menambah
-          maupun mengurangi nilai konseling atau dokumentasi.
+        <div className="flex items-start gap-2.5 rounded-xl border border-line bg-cream/70 px-4 py-3 text-xs leading-relaxed text-ink">
+          <Info size={15} className="mt-0.5 shrink-0 text-navy-900" />
+          <p>
+            <span className="font-bold text-navy-900">Catatan Tambahan (Tidak Memengaruhi Nilai):</span>{" "}
+            Bagian ini menampilkan gambaran kecepatan bicara, tinggi nada, dan kekuatan suara pada
+            setiap giliran tuturan. Hasilnya bersifat observasional dan tidak memengaruhi nilai.
+          </p>
         </div>
 
         <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-line bg-[#FAFAF8] px-6 py-8 text-center">
@@ -56,59 +100,26 @@ export function VocalChart({ layakTampil, data, narasi }: VocalChartProps) {
     );
   }
 
-  // Grafik SVG rasio perbandingan terhadap self-baseline 1.0x (atau mode lama untuk rapor historis)
-  const width = 760;
-  const height = 160;
-  const padX = 40;
-  const padY = 24;
-  const usableW = width - padX * 2;
-  const usableH = height - padY * 2;
+  const metric = METRIC_META[activeMetric];
+  const measuredValues = allTurns
+    .map((t) => (t.status_data === "tidak_tersedia" ? null : metric.getValue(t)))
+    .filter((v): v is number => v !== null);
 
-  const plotTurns = validTurns.length > 0 ? validTurns : allTurns;
-  const pointCount = Math.max(plotTurns.length, 2);
-  const xFor = (i: number) =>
-    plotTurns.length <= 1 ? width / 2 : padX + (i / (pointCount - 1)) * usableW;
+  const minVal = measuredValues.length > 0 ? Math.min(...measuredValues) : 0;
+  const maxVal = measuredValues.length > 0 ? Math.max(...measuredValues) : 1;
+  const span = maxVal - minVal;
 
-  const normY = (val: number | null | undefined, minV: number, maxV: number) => {
-    const safe = typeof val === "number" && Number.isFinite(val) ? val : (minV + maxV) / 2;
-    const ratio = Math.max(0, Math.min(1, (safe - minV) / (maxV - minV || 1)));
-    return padY + (1 - ratio) * usableH;
+  const heightPercent = (val: number) => {
+    if (span <= 1e-6) return 62;
+    const ratio = (val - minVal) / span;
+    return Math.round(22 + ratio * 74);
   };
 
-  const ratePoints = plotTurns.map((t, i) => ({
-    x: xFor(i),
-    y: isIntraSessionMode
-      ? normY(t.rasio_laju_bicara, 0.5, 1.6)
-      : normY(t.wpm, 70, 200),
-    val: isIntraSessionMode ? t.rasio_laju_bicara : t.wpm,
-  }));
-  const pitchPoints = plotTurns.map((t, i) => ({
-    x: xFor(i),
-    y: isIntraSessionMode
-      ? normY(t.rasio_nada, 0.5, 1.6)
-      : normY(t.pitch_hz ?? t.nada_rata_rata_hz, 100, 260),
-    val: isIntraSessionMode ? t.rasio_nada : (t.pitch_hz ?? t.nada_rata_rata_hz),
-  }));
-  const energyPoints = plotTurns.map((t, i) => ({
-    x: xFor(i),
-    y: isIntraSessionMode
-      ? normY(t.rasio_energi, 0.5, 1.6)
-      : normY(t.kekuatan_db, 40, 85),
-    val: isIntraSessionMode ? t.rasio_energi : t.kekuatan_db,
-  }));
-
-  const hasPitchSeries = pitchPoints.some((p) => typeof p.val === "number");
-  const hasEnergySeries = energyPoints.some((p) => typeof p.val === "number");
-
-  const toPath = (pts: Array<{ x: number; y: number }>) =>
-    pts.map((p, idx) => `${idx === 0 ? "M" : "L"} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join(" ");
-
-  const baselineY = normY(1.0, 0.5, 1.6);
-
-  const avgSps = summary?.rata_rata_laju_suku_kata_per_detik;
-  const avgPitch = summary?.rata_rata_nada_hz ?? summary?.pitch_rata_rata_hz;
-  const avgEnergy = summary?.rata_rata_energi ?? summary?.stabilitas_volume_rms;
-  const validCount = summary?.jumlah_giliran_valid ?? summary?.audio_turns ?? validTurns.length;
+  const selectedTurn = selectedIdx !== null ? allTurns[selectedIdx] : null;
+  const selectedVal =
+    selectedTurn && selectedTurn.status_data !== "tidak_tersedia"
+      ? metric.getValue(selectedTurn)
+      : null;
 
   return (
     <div className="space-y-4">
@@ -116,229 +127,171 @@ export function VocalChart({ layakTampil, data, narasi }: VocalChartProps) {
         <Info size={15} className="mt-0.5 shrink-0 text-navy-900" />
         <p>
           <span className="font-bold text-navy-900">Catatan Tambahan (Tidak Memengaruhi Nilai):</span>{" "}
-          Grafik ini membandingkan cara bicara Anda di setiap giliran terhadap{" "}
-          <b>rata-rata bicara Anda sendiri dalam sesi ini</b> ({validCount} rekaman suara yang
-          jelas). Informasi ini hanya untuk refleksi dan tidak memengaruhi nilai.
+          Grafik ini menampilkan profil kecepatan bicara, tinggi nada, dan kekuatan suara pada tiap
+          giliran tuturan sebagai bahan refleksi komunikasi.
         </p>
       </div>
 
-      {/* 3 Kartu Rata-rata Sesi */}
-      <div className="grid gap-3 md:grid-cols-3">
-        <div className="rounded-xl border border-line border-t-[3px] border-t-navy-900 bg-white p-4">
-          <p className="text-[11px] font-medium text-muted">Rata-rata Kecepatan Bicara</p>
-          <p className="mt-1 font-serif text-xl font-bold tabular-nums text-navy-900">
-            {typeof avgSps === "number"
-              ? `${avgSps.toFixed(2).replace(".", ",")} suku kata/detik`
-              : summary?.wpm_rata_rata != null
-                ? `${Math.round(summary.wpm_rata_rata)} kata/menit`
-                : "—"}
-          </p>
-          <p className="mt-0.5 text-[11px] text-muted">
-            Dihitung dari bagian suara aktif (jeda diam tidak dihitung)
-          </p>
+      {/* Kartu Grafik Batang Per Giliran */}
+      <div className="rounded-xl border border-line bg-white p-5">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h4 className="text-sm font-bold text-navy-900">
+              Hasil Pengukuran Vokal Mahasiswa per Giliran
+            </h4>
+            <p className="mt-0.5 text-xs text-muted">{metric.subtitle}</p>
+          </div>
+
+          <div
+            role="tablist"
+            aria-label="Pilih parameter vokal"
+            className="inline-flex items-center rounded-lg border border-line bg-slate-50 p-0.5"
+          >
+            {(["kecepatan", "nada", "kekuatan"] as VocalMetricKey[]).map((key) => {
+              const active = activeMetric === key;
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => setActiveMetric(key)}
+                  className={cn(
+                    "rounded-md px-3 py-1.5 text-xs font-semibold transition",
+                    active
+                      ? "bg-navy-900 text-white shadow-xs"
+                      : "text-muted hover:text-navy-900",
+                  )}
+                >
+                  {METRIC_META[key].label}
+                </button>
+              );
+            })}
+          </div>
         </div>
 
-        <div className="rounded-xl border border-line border-t-[3px] border-t-navy-900 bg-white p-4">
-          <p className="text-[11px] font-medium text-muted">Rata-rata Tinggi Nada Suara</p>
-          <p className="mt-1 font-serif text-xl font-bold tabular-nums text-navy-900">
-            {typeof avgPitch === "number" ? `${avgPitch.toFixed(1).replace(".", ",")} Hz` : "—"}
-          </p>
-          <p className="mt-0.5 text-[11px] text-muted">
-            Gambaran kestabilan intonasi selama sesi
-          </p>
-        </div>
+        {allTurns.length > 0 ? (
+          <div className="mt-5 overflow-x-auto pb-1">
+            <div className="relative flex min-w-full w-max items-end justify-start gap-2.5 rounded-xl border border-line/70 bg-slate-50/70 px-4 pb-3 pt-6">
+              {/* Garis bantu horizontal halus */}
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-x-4 bottom-9 top-6 flex flex-col justify-between"
+              >
+                <div className="border-t border-dashed border-slate-200/90" />
+                <div className="border-t border-dashed border-slate-200/90" />
+                <div className="border-t border-dashed border-slate-200/90" />
+                <div className="border-t border-slate-200" />
+              </div>
 
-        <div className="rounded-xl border border-line border-t-[3px] border-t-navy-900 bg-white p-4">
-          <p className="text-[11px] font-medium text-muted">Rata-rata Kekuatan Suara</p>
-          <p className="mt-1 font-serif text-xl font-bold tabular-nums text-navy-900">
-            {typeof avgEnergy === "number"
-              ? avgEnergy.toFixed(3).replace(".", ",")
-              : summary?.intensitas_rata_rata_db != null
-                ? `${Math.round(summary.intensitas_rata_rata_db)} dB`
-                : "—"}
-          </p>
-          <p className="mt-0.5 text-[11px] text-muted">
-            {validCount} giliran terekam jelas
-            {typeof summary?.validitas_asr_persen === "number"
-              ? ` · Kejelasan rekaman ${summary.validitas_asr_persen.toFixed(1)}%`
-              : ""}
-          </p>
-        </div>
-      </div>
+              {allTurns.map((t, idx) => {
+                const isValid = t.status_data !== "tidak_tersedia";
+                const val = isValid ? metric.getValue(t) : null;
+                const hasVal = val !== null;
+                const isSelected = selectedIdx === idx;
+                const code = t.kode_giliran || `MHS-${String(idx + 1).padStart(2, "0")}`;
+                const barH = hasVal ? heightPercent(val) : 14;
 
-      {/* Grafik SVG Rasio Intra-Sesi */}
-      {plotTurns.length > 0 && (
-        <div className="overflow-x-auto rounded-xl border border-line bg-[#FAFAF8] p-4">
-          <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted">
-            <span className="font-semibold text-navy-900">
-              {isIntraSessionMode
-                ? "Perubahan Cara Bicara per Giliran (Rata-rata Sesi = 1,0x)"
-                : "Grafik Cara Bicara per Giliran"}
-            </span>
-            <div className="flex flex-wrap items-center gap-3">
-              <span className="inline-flex items-center gap-1.5">
-                <span className="h-2 w-2 rounded-full bg-[#172A46]" /> Kecepatan Bicara
-              </span>
-              {hasPitchSeries && (
-                <span className="inline-flex items-center gap-1.5">
-                  <span className="h-2 w-2 rounded-full bg-[#D4A017]" /> Tinggi Nada
-                </span>
-              )}
-              {hasEnergySeries && (
-                <span className="inline-flex items-center gap-1.5">
-                  <span className="h-2 w-2 rounded-full bg-[#65A30D]" /> Kekuatan Suara
-                </span>
-              )}
+                return (
+                  <button
+                    key={`${code}-${idx}`}
+                    type="button"
+                    onClick={() => setSelectedIdx((prev) => (prev === idx ? null : idx))}
+                    title={
+                      hasVal
+                        ? `${code}: ${metric.formatValue(val, t)}`
+                        : `${code}: Tidak terukur`
+                    }
+                    className={cn(
+                      "group relative z-10 flex min-w-[2.75rem] max-w-[4.25rem] flex-1 flex-col items-center gap-2 rounded-lg py-1 transition focus:outline-none",
+                      isSelected ? "bg-sky-100/75" : "hover:bg-slate-200/50",
+                    )}
+                  >
+                    <div className="flex h-36 w-full items-end justify-center">
+                      {hasVal ? (
+                        <div
+                          style={{ height: `${barH}%` }}
+                          className={cn(
+                            "w-4 rounded-full transition-all duration-200 sm:w-5",
+                            isSelected
+                              ? "bg-navy-900 ring-2 ring-gold-400 ring-offset-2 ring-offset-slate-50"
+                              : "bg-navy-900/90 group-hover:bg-navy-900",
+                          )}
+                        />
+                      ) : (
+                        <div
+                          style={{ height: `${barH}%` }}
+                          className="w-4 rounded-full border border-dashed border-slate-300 bg-slate-200/60 sm:w-5"
+                        />
+                      )}
+                    </div>
+                    <span
+                      className={cn(
+                        "font-mono text-[10px] font-semibold tracking-tight",
+                        isSelected ? "text-navy-900" : "text-muted",
+                      )}
+                    >
+                      {code}
+                    </span>
+                  </button>
+                );
+              })}
             </div>
           </div>
-
-          <svg viewBox={`0 0 ${width} ${height + 24}`} className="h-44 w-full min-w-[460px] print:min-w-0">
-            {[0, 0.25, 0.5, 0.75, 1].map((g) => {
-              const y = padY + g * usableH;
-              return (
-                <line
-                  key={g}
-                  x1={padX}
-                  x2={width - padX}
-                  y1={y}
-                  y2={y}
-                  stroke="#E5E7EB"
-                  strokeDasharray="3 3"
-                />
-              );
-            })}
-
-            {isIntraSessionMode && (
-              <g>
-                <line
-                  x1={padX}
-                  x2={width - padX}
-                  y1={baselineY}
-                  y2={baselineY}
-                  stroke="#94A3B8"
-                  strokeWidth="1.2"
-                  strokeDasharray="5 4"
-                />
-                <text x={6} y={baselineY + 3} fill="#64748B" fontSize="9.5" fontWeight="600">
-                  1,0x
-                </text>
-              </g>
-            )}
-
-            {plotTurns.length > 1 ? (
-              <>
-                <path d={toPath(ratePoints)} fill="none" stroke="#172A46" strokeWidth="2.2" />
-                {hasPitchSeries && (
-                  <path d={toPath(pitchPoints)} fill="none" stroke="#D4A017" strokeWidth="2" />
-                )}
-                {hasEnergySeries && (
-                  <path d={toPath(energyPoints)} fill="none" stroke="#65A30D" strokeWidth="2" />
-                )}
-              </>
-            ) : null}
-
-            {ratePoints.map((p, idx) => (
-              <circle key={`r-${idx}`} cx={p.x} cy={p.y} r="3.5" fill="#172A46" />
-            ))}
-            {hasPitchSeries &&
-              pitchPoints.map((p, idx) =>
-                typeof p.val === "number" ? (
-                  <circle key={`p-${idx}`} cx={p.x} cy={p.y} r="3" fill="#D4A017" />
-                ) : null,
-              )}
-            {hasEnergySeries &&
-              energyPoints.map((p, idx) =>
-                typeof p.val === "number" ? (
-                  <circle key={`e-${idx}`} cx={p.x} cy={p.y} r="3" fill="#65A30D" />
-                ) : null,
-              )}
-
-            {plotTurns.map((t, idx) => {
-              const step = plotTurns.length > 14 ? 3 : plotTurns.length > 8 ? 2 : 1;
-              if (idx % step !== 0 && idx !== plotTurns.length - 1) return null;
-              const code = t.kode_giliran || `MHS-${String(idx + 1).padStart(2, "0")}`;
-              const dense = plotTurns.length > 5;
-              const label = dense
-                ? code
-                : `${code} (${t.rentang_waktu || formatMmSs(t.waktu_mulai_detik || 0)})`;
-              return (
-                <text
-                  key={`${t.kode_giliran}-${idx}`}
-                  x={xFor(idx)}
-                  y={height + 14}
-                  textAnchor="middle"
-                  fill="#64748B"
-                  fontSize={dense ? "9" : "10"}
-                >
-                  {label}
-                </text>
-              );
-            })}
-          </svg>
-        </div>
-      )}
-
-      {/* Ringkasan Observasional Per Giliran */}
-      {allTurns.length > 0 && isIntraSessionMode && (
-        <div className="space-y-2">
-          <p className="text-xs font-semibold text-navy-900">
-            Rincian Pengamatan Per Giliran
+        ) : (
+          <p className="mt-4 rounded-xl border border-dashed border-line bg-slate-50 px-4 py-6 text-center text-xs text-muted">
+            Belum ada data giliran tuturan yang terekam.
           </p>
-          <div className="divide-y divide-line overflow-hidden rounded-xl border border-line bg-white print:overflow-visible">
-            {allTurns.map((t, idx) => {
-              const isValid = t.status_data !== "tidak_tersedia";
-              return (
-                <div key={`${t.kode_giliran || idx}-${idx}`} className="p-3.5 text-xs">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
-                      <span className="rounded bg-navy-900 px-2 py-0.5 font-mono text-[11px] font-semibold text-white">
-                        {t.kode_giliran || `MHS-${String(idx + 1).padStart(2, "0")}`}
-                      </span>
-                      <span className="font-mono text-[11px] text-muted">
-                        {t.rentang_waktu || formatMmSs(t.waktu_mulai_detik || 0)}
-                      </span>
-                    </div>
-                    {isValid ? (
-                      <div className="flex flex-wrap items-center gap-2 tabular-nums">
-                        {typeof t.laju_bicara_sps === "number" && (
-                          <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-navy-900">
-                            Kecepatan {t.laju_bicara_sps.toFixed(2).replace(".", ",")} suku
-                            kata/detik ({fmtRatio(t.rasio_laju_bicara)})
-                          </span>
-                        )}
-                        {typeof t.nada_rata_rata_hz === "number" && (
-                          <span className="rounded-md bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-900">
-                            Nada {t.nada_rata_rata_hz.toFixed(1).replace(".", ",")} Hz (
-                            {fmtRatio(t.rasio_nada)})
-                          </span>
-                        )}
-                        {typeof t.energi_rata_rata === "number" && (
-                          <span className="rounded-md bg-lime-50 px-2 py-0.5 text-[11px] font-medium text-lime-900">
-                            Kekuatan {t.energi_rata_rata.toFixed(3).replace(".", ",")} (
-                            {fmtRatio(t.rasio_energi)})
-                          </span>
-                        )}
-                      </div>
-                    ) : (
-                      <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-muted">
-                        Data vokal tidak tersedia
-                      </span>
-                    )}
-                  </div>
-                  {t.kutipan && (
-                    <p className="mt-1.5 italic text-ink/90">&ldquo;{t.kutipan}&rdquo;</p>
-                  )}
-                  {(t.catatan || t.alasan_status) && (
-                    <p className="mt-1 text-[11px] text-muted">
-                      {t.catatan || t.alasan_status}
-                    </p>
-                  )}
-                </div>
-              );
-            })}
-          </div>
+        )}
+
+        {/* Legenda */}
+        <div className="mt-3.5 flex flex-wrap items-center gap-5 text-[11px] text-muted">
+          <span className="inline-flex items-center gap-1.5">
+            <span className="h-2.5 w-2.5 rounded-full bg-navy-900" />
+            Tuturan mahasiswa (terukur)
+          </span>
+          <span className="inline-flex items-center gap-1.5">
+            <span className="h-2.5 w-2.5 rounded-full border border-dashed border-slate-400 bg-slate-200/70" />
+            Tidak terukur
+          </span>
         </div>
-      )}
+
+        {/* Panel Transkrip Giliran Terpilih */}
+        {selectedTurn && (
+          <div className="mt-4 rounded-xl border border-navy-900/15 bg-sky-50/50 p-3.5 text-xs">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="rounded bg-navy-900 px-2 py-0.5 font-mono text-[11px] font-semibold text-white">
+                  {selectedTurn.kode_giliran || `MHS-${String((selectedIdx ?? 0) + 1).padStart(2, "0")}`}
+                </span>
+                <span className="font-mono text-[11px] text-muted">
+                  {selectedTurn.rentang_waktu || formatMmSs(selectedTurn.waktu_mulai_detik || 0)}
+                </span>
+                <span className="rounded-md bg-white px-2 py-0.5 font-semibold tabular-nums text-navy-900 ring-1 ring-inset ring-line">
+                  {selectedVal !== null
+                    ? `${metric.label}: ${metric.formatValue(selectedVal, selectedTurn)}`
+                    : "Tidak terukur"}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelectedIdx(null)}
+                aria-label="Tutup detail giliran"
+                className="rounded-md p-1 text-muted transition hover:bg-white hover:text-ink"
+              >
+                <X size={14} />
+              </button>
+            </div>
+            {selectedTurn.kutipan ? (
+              <p className="mt-2 leading-relaxed text-ink">
+                &ldquo;{selectedTurn.kutipan}&rdquo;
+              </p>
+            ) : (
+              <p className="mt-2 italic text-muted">Transkrip kutipan tidak tersedia untuk giliran ini.</p>
+            )}
+          </div>
+        )}
+      </div>
 
       {narasi && (
         <div className="rounded-xl border border-line bg-white px-4 py-3 text-xs leading-relaxed text-ink">

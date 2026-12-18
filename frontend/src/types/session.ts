@@ -61,6 +61,8 @@ export interface PatientPersonaContext {
   cueTriggers?: CueOrProbeTrigger[];
   probeTriggers?: CueOrProbeTrigger[];
   glossary?: GlossaryEntry[];
+  wajibDokumentasi?: boolean;
+  formulirDokumentasi?: ("Formulir 5" | "Formulir 7")[];
 }
 
 export interface SimulationTurn {

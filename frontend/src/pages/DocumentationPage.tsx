@@ -146,6 +146,10 @@ export default function DocumentationPage() {
   const [elapsedSec, setElapsedSec] = useState(0);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [activeForms, setActiveForms] = useState<("Formulir 5" | "Formulir 7")[]>([
+    "Formulir 5",
+    "Formulir 7",
+  ]);
   const isEditMandiri = sp.get("edit") === "1";
 
   // Ambil status dokumentasi & konfigurasi timer resmi dari server (tahan tab baru / sessionStorage kosong)
@@ -175,6 +179,15 @@ export default function DocumentationPage() {
           );
           setCheckingExisting(false);
           return;
+        }
+        if (res.documentation_config) {
+          if (res.documentation_config.wajib_dokumentasi === false && !res.documentation) {
+            navigate(`/rapor?sesi=${encodeURIComponent(sessionId)}`, { replace: true });
+            return;
+          }
+          if (res.documentation_config.formulir_dokumentasi.length > 0) {
+            setActiveForms(res.documentation_config.formulir_dokumentasi);
+          }
         }
         if (res.documentation) {
           // Mode Praktikum terkunci 1x kirim; Mode Mandiri boleh edit ulang saat dibuka dengan ?edit=1
@@ -288,8 +301,12 @@ export default function DocumentationPage() {
     const isOvertimeSubmit = batasWaktuAktif && durasi > maxDocSeconds;
 
     try {
+      const jenisFormulir: "Formulir 5" | "Formulir 7" = activeForms.includes("Formulir 7")
+        ? "Formulir 7"
+        : "Formulir 5";
       await saveSimulationDocumentationApi(sessionId, {
         ...formRef.current,
+        jenis_formulir: jenisFormulir,
         durasi_pengisian_detik: durasi,
         waktu_habis: isOvertimeSubmit,
       });
@@ -302,7 +319,7 @@ export default function DocumentationPage() {
       setIsSubmitting(false);
       setError(err instanceof Error ? err.message : "Gagal menyimpan dokumentasi.");
     }
-  }, [sessionId, navigate, qc, batasWaktuAktif, maxDocSeconds]);
+  }, [sessionId, navigate, qc, batasWaktuAktif, maxDocSeconds, activeForms]);
 
   // Timer tahan-refresh berbasis timestamp sessionStorage + pengaman waktu server (praktikum)
   useEffect(() => {
@@ -462,6 +479,20 @@ export default function DocumentationPage() {
       )}
 
       <form data-tour="doc-form" onSubmit={handleSubmit} className="flex flex-col gap-5">
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          <span className="font-semibold text-muted">Formulir aktif:</span>
+          {activeForms.includes("Formulir 5") && (
+            <span className="rounded-full bg-sky-50 px-2.5 py-1 font-semibold text-navy-900 ring-1 ring-inset ring-sky-200">
+              Formulir 5 (Catatan Pengobatan Pasien)
+            </span>
+          )}
+          {activeForms.includes("Formulir 7") && (
+            <span className="rounded-full bg-amber-50 px-2.5 py-1 font-semibold text-amber-900 ring-1 ring-inset ring-amber-200">
+              Formulir 7 (Dokumentasi Konseling)
+            </span>
+          )}
+        </div>
+
         {/* Blok 1: Identitas Pasien & Dokter */}
         <section className="rounded-2xl border border-line bg-white p-5 shadow-sm">
           <h2 className="mb-3 font-serif text-sm font-bold text-navy-900">
@@ -521,7 +552,8 @@ export default function DocumentationPage() {
           </div>
         </section>
 
-        {/* Blok 2: Asesmen & Keluhan */}
+        {/* Blok 2: Asesmen & Keluhan (Formulir 7) */}
+        {activeForms.includes("Formulir 7") && (
         <section className="rounded-2xl border border-line bg-white p-5 shadow-sm">
           <h2 className="mb-3 font-serif text-sm font-bold text-navy-900">
             2. Asesmen &amp; Keluhan
@@ -567,8 +599,10 @@ export default function DocumentationPage() {
             </div>
           </div>
         </section>
+        )}
 
-        {/* Blok 3: Terapi & Rekomendasi Obat */}
+        {/* Blok 3: Terapi & Rekomendasi Obat (Formulir 5) */}
+        {activeForms.includes("Formulir 5") && (
         <section className="rounded-2xl border border-line bg-white p-5 shadow-sm">
           <h2 className="mb-3 font-serif text-sm font-bold text-navy-900">
             3. Terapi &amp; Rekomendasi Obat
@@ -600,8 +634,10 @@ export default function DocumentationPage() {
             </div>
           </div>
         </section>
+        )}
 
-        {/* Blok 4: Edukasi & Tindak Lanjut */}
+        {/* Blok 4: Edukasi & Tindak Lanjut (Formulir 7) */}
+        {activeForms.includes("Formulir 7") && (
         <section className="rounded-2xl border border-line bg-white p-5 shadow-sm">
           <h2 className="mb-3 font-serif text-sm font-bold text-navy-900">
             4. Edukasi &amp; Rencana Tindak Lanjut
@@ -614,6 +650,7 @@ export default function DocumentationPage() {
             className="w-full rounded-xl border border-line px-3 py-2 text-sm outline-none focus:border-navy-900"
           />
         </section>
+        )}
 
         <div className="flex justify-end">
           <button

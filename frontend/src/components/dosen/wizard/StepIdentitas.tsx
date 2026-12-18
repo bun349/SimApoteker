@@ -5,6 +5,8 @@ import { CalendarDays, CheckCircle2, ChevronDown, CircleAlert, Loader2, Plus, Ro
 import { JENIS_META, jenisMeta } from "@/lib/skenario";
 import {
   FOKUS_KIE_MAX,
+  FORMULIR_DOKUMENTASI_OPTIONS,
+  getDefaultDokumentasiConfig,
   getDefaultFokusKie,
   getDefaultInstruksiTugas,
   INSTRUKSI_TUGAS_MAX,
@@ -14,6 +16,7 @@ import {
   parseInstruksiTugasStructured,
   serializeFokusKiePoints,
   serializeInstruksiTugasStructured,
+  type FormulirDokumentasiOption,
   type Step1Form,
 } from "@/lib/wizard";
 import type { KodeStatus } from "@/hooks/useKodeAvailability";
@@ -208,7 +211,15 @@ export function StepIdentitas({ form, onChange, kodeStatus, versi, beku, author,
             <UiSelect hideChevron
               id="jenis"
               value={form.jenis}
-              onChange={(e) => onChange({ jenis: e.target.value })}
+              onChange={(e) => {
+                const nextJenis = e.target.value;
+                const docDefault = getDefaultDokumentasiConfig(nextJenis);
+                onChange({
+                  jenis: nextJenis,
+                  wajibDokumentasi: docDefault.wajibDokumentasi,
+                  formulirDokumentasi: docDefault.formulirDokumentasi,
+                });
+              }}
               disabled={isLocked} // <-- PENGUNCI DIAKTIFKAN DI SINI
               className={cn(
                 field, 
@@ -469,6 +480,93 @@ export function StepIdentitas({ form, onChange, kodeStatus, versi, beku, author,
             </ul>
           </div>
         </CollapsibleGuide>
+      </div>
+
+      {/* Pengaturan Dokumentasi Kefarmasian (Permenkes No. 73/2016) */}
+      <div className="space-y-4 rounded-xl border border-line bg-white p-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <p className="text-sm font-semibold text-navy-900">
+              Pengaturan Formulir Dokumentasi (Permenkes No. 73/2016)
+            </p>
+            <p className="mt-0.5 text-xs text-muted">
+              Atur apakah mahasiswa wajib mengisi dokumentasi pasca-simulasi dan pilih formulir yang digunakan.
+            </p>
+          </div>
+          <label className="inline-flex cursor-pointer items-center gap-2.5 rounded-lg border border-line bg-slate-50 px-3 py-2 text-xs font-semibold text-navy-900">
+            <input
+              type="checkbox"
+              checked={form.wajibDokumentasi}
+              onChange={(e) => {
+                const enabled = e.target.checked;
+                if (!enabled) {
+                  onChange({ wajibDokumentasi: false, formulirDokumentasi: [] });
+                } else {
+                  const fallback =
+                    form.formulirDokumentasi.length > 0
+                      ? form.formulirDokumentasi
+                      : getDefaultDokumentasiConfig(form.jenis).formulirDokumentasi.length > 0
+                        ? getDefaultDokumentasiConfig(form.jenis).formulirDokumentasi
+                        : (["Formulir 7"] as FormulirDokumentasiOption[]);
+                  onChange({ wajibDokumentasi: true, formulirDokumentasi: fallback });
+                }
+              }}
+              className="h-4 w-4 rounded accent-navy-900"
+            />
+            <span>Aktifkan Formulir Dokumentasi ({form.wajibDokumentasi ? "Ya" : "Tidak"})</span>
+          </label>
+        </div>
+
+        {form.wajibDokumentasi ? (
+          <div className="space-y-2.5 border-t border-line pt-3">
+            <p className="text-xs font-semibold text-ink">
+              Pilih Formulir Dokumentasi yang Wajib Diisi Mahasiswa:
+            </p>
+            <div className="grid gap-2.5 sm:grid-cols-2">
+              {FORMULIR_DOKUMENTASI_OPTIONS.map((opt) => {
+                const checked = form.formulirDokumentasi.includes(opt.value);
+                return (
+                  <label
+                    key={opt.value}
+                    className={cn(
+                      "flex cursor-pointer items-start gap-2.5 rounded-xl border p-3 transition",
+                      checked
+                        ? "border-navy-900 bg-sky-50/70"
+                        : "border-line bg-white hover:bg-slate-50",
+                    )}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      onChange={(e) => {
+                        const next = e.target.checked
+                          ? [...form.formulirDokumentasi, opt.value]
+                          : form.formulirDokumentasi.filter((x) => x !== opt.value);
+                        onChange({ formulirDokumentasi: next });
+                      }}
+                      className="mt-0.5 h-4 w-4 shrink-0 rounded accent-navy-900"
+                    />
+                    <span className="min-w-0">
+                      <span className="block text-xs font-semibold text-navy-900">{opt.label}</span>
+                      <span className="mt-0.5 block text-[11px] leading-relaxed text-muted">
+                        {opt.desc}
+                      </span>
+                    </span>
+                  </label>
+                );
+              })}
+            </div>
+            {form.formulirDokumentasi.length === 0 && (
+              <p className="text-xs font-medium text-amber-800">
+                Pilih minimal satu formulir (Formulir 5 atau Formulir 7) agar mahasiswa dapat mengisi dokumentasi.
+              </p>
+            )}
+          </div>
+        ) : (
+          <p className="rounded-lg bg-slate-50 px-3 py-2 text-xs text-muted">
+            Dokumentasi nonaktif: mahasiswa akan langsung diarahkan ke halaman hasil/rapor setelah sesi simulasi selesai.
+          </p>
+        )}
       </div>
 
       {/* Penyusun & tanggal (hanya baca) */}

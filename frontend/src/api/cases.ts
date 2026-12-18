@@ -278,15 +278,25 @@ export async function fetchCaseCatalog(mode: CaseMode): Promise<PatientCase[]> {
     }
 
     if (studentId) {
-      const { data: activeRows } = await supabase
-        .from("sesi_simulasi")
-        .select("id_skenario, waktu_mulai")
-        .eq("id_mahasiswa", studentId)
-        .eq("mode", mode)
-        .eq("status_evaluasi", "berjalan")
-        .order("waktu_mulai", { ascending: false });
+      const [activeRes, completedRes] = await Promise.all([
+        supabase
+          .from("sesi_simulasi")
+          .select("id_skenario, waktu_mulai")
+          .eq("id_mahasiswa", studentId)
+          .eq("mode", mode)
+          .eq("status_evaluasi", "berjalan")
+          .order("waktu_mulai", { ascending: false }),
+        mode === "praktikum"
+          ? supabase
+              .from("sesi_simulasi")
+              .select("id_skenario")
+              .eq("id_mahasiswa", studentId)
+              .eq("mode", "praktikum")
+              .in("status_evaluasi", [...PRACTICUM_COMPLETED_STATUSES])
+          : Promise.resolve({ data: null, error: null }),
+      ]);
 
-      for (const row of (activeRows as Array<{
+      for (const row of (activeRes.data as Array<{
         id_skenario?: string | null;
         waktu_mulai?: string | null;
       }> | null) || []) {
@@ -300,44 +310,39 @@ export async function fetchCaseCatalog(mode: CaseMode): Promise<PatientCase[]> {
       }
 
       if (mode === "praktikum") {
-        const { data: completedRows } = await supabase
-          .from("sesi_simulasi")
-          .select("id_skenario")
-          .eq("id_mahasiswa", studentId)
-          .eq("mode", "praktikum")
-          .in("status_evaluasi", [...PRACTICUM_COMPLETED_STATUSES]);
-
-        for (const row of (completedRows as Array<{ id_skenario?: string | null }> | null) || []) {
+        for (const row of (completedRes.data as Array<{ id_skenario?: string | null }> | null) || []) {
           if (typeof row.id_skenario === "string" && row.id_skenario) {
             completedPracticumSet.add(row.id_skenario);
           }
         }
       }
 
-      // Gabungkan status sesi berjalan & selesai praktikum dari backend history agar kebal kendala RLS
-      try {
-        const histRes = await fetchStudentHistoryApi(studentId);
-        for (const it of histRes.items) {
-          if (!it.id_skenario) continue;
-          if (it.status_evaluasi === "berjalan" && it.mode === mode) {
-            const ts = it.waktu_mulai ? new Date(it.waktu_mulai).getTime() : 0;
-            const safeTs = Number.isFinite(ts) ? ts : 0;
-            if (
-              !activeSessionStartedAt.has(it.id_skenario) ||
-              safeTs > activeSessionStartedAt.get(it.id_skenario)!
+      // Hanya panggil backend history jika query Supabase sesi_simulasi gagal (mis. kendala RLS)
+      if (activeRes.error || completedRes.error) {
+        try {
+          const histRes = await fetchStudentHistoryApi(studentId);
+          for (const it of histRes.items) {
+            if (!it.id_skenario) continue;
+            if (it.status_evaluasi === "berjalan" && it.mode === mode) {
+              const ts = it.waktu_mulai ? new Date(it.waktu_mulai).getTime() : 0;
+              const safeTs = Number.isFinite(ts) ? ts : 0;
+              if (
+                !activeSessionStartedAt.has(it.id_skenario) ||
+                safeTs > activeSessionStartedAt.get(it.id_skenario)!
+              ) {
+                activeSessionStartedAt.set(it.id_skenario, safeTs);
+              }
+            } else if (
+              mode === "praktikum" &&
+              it.mode === "praktikum" &&
+              (PRACTICUM_COMPLETED_STATUSES as readonly string[]).includes(it.status_evaluasi)
             ) {
-              activeSessionStartedAt.set(it.id_skenario, safeTs);
+              completedPracticumSet.add(it.id_skenario);
             }
-          } else if (
-            mode === "praktikum" &&
-            it.mode === "praktikum" &&
-            (PRACTICUM_COMPLETED_STATUSES as readonly string[]).includes(it.status_evaluasi)
-          ) {
-            completedPracticumSet.add(it.id_skenario);
           }
+        } catch (err) {
+          console.warn("Gagal menyinkronkan status sesi katalog dari backend:", err);
         }
-      } catch (err) {
-        console.warn("Gagal menyinkronkan status sesi katalog dari backend:", err);
       }
     }
   }

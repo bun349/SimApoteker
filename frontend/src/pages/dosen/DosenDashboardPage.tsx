@@ -6,10 +6,8 @@ import {
   AlertTriangle,
   ArrowRight,
   Award,
-  CalendarClock,
   CheckCircle2,
   ClipboardCheck,
-  Download,
   Flag,
   FolderOpen,
   Loader2,
@@ -37,13 +35,6 @@ function formatShortDate(iso: string | null): string {
   })
     .format(d)
     .replace(".", ":");
-}
-
-function pillarBarTone(score: number | null): string {
-  if (score === null) return "bg-slate-200";
-  if (score >= 75) return "bg-olive-600";
-  if (score >= 55) return "bg-gold-400";
-  return "bg-red-600";
 }
 
 function jenisLabel(jenis: string): string {
@@ -115,15 +106,6 @@ export default function DosenDashboardPage() {
   };
   const pendingReviewCount = data?.pendingReviewCount ?? summary.perlu_ditinjau_count;
 
-  const pactAggregate = recap?.pact_aggregate ?? [
-    { kode: "A", label: "Membangun Koneksi", rata_rata: null, jumlah_sampel: 0 },
-    { kode: "B", label: "Perspektif Pasien", rata_rata: null, jumlah_sampel: 0 },
-    { kode: "C", label: "Respons Empatik", rata_rata: null, jumlah_sampel: 0 },
-    { kode: "D", label: "Edukasi Kolaboratif", rata_rata: null, jumlah_sampel: 0 },
-    { kode: "E", label: "Komunikasi Efektif", rata_rata: null, jumlah_sampel: 0 },
-  ];
-  const weakestPillar = recap?.weakest_pillar ?? null;
-
   const filteredSessions = useMemo(() => {
     const rows = data?.recentSessions ?? [];
     const q = search.trim().toLowerCase();
@@ -140,58 +122,6 @@ export default function DosenDashboardPage() {
       })
       .slice(0, 8);
   }, [data?.recentSessions, search, statusFilter, kelasFilter]);
-
-  const handleDownloadRecapCsv = () => {
-    if (!recap || recap.students.length === 0) return;
-    const cols = recap.task_columns;
-    const STATUS_LABELS: Record<string, string> = {
-      selesai: "Selesai",
-      perlu_ditinjau: "Perlu Ditinjau",
-      tidak_cukup_data: "Data Belum Cukup",
-      belum_mengerjakan: "Belum Mengerjakan",
-    };
-    const csvEscape = (v: unknown) => {
-      const raw = String(v ?? "");
-      const s = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
-      return s.includes(",") || s.includes('"') || s.includes("\n")
-        ? `"${s.replace(/"/g, '""')}"`
-        : s;
-    };
-    const headers = [
-      "Nama Praktikan",
-      "NPM",
-      "Kelas",
-      ...cols.map((c) => `${c.kode_skenario} (v${c.versi})`),
-      "Rata-rata",
-      "Status",
-    ];
-    const lines = [headers.map(csvEscape).join(",")];
-    for (const st of recap.students) {
-      lines.push(
-        [
-          st.nama_lengkap,
-          st.nomor_induk,
-          st.nama_kelas,
-          ...cols.map((c) => {
-            const cell = st.task_scores[c.id_skenario];
-            return cell?.nilai_resmi ?? cell?.nilai_sistem ?? "";
-          }),
-          st.rata_rata ?? "",
-          STATUS_LABELS[st.status_ringkas] ?? st.status_ringkas,
-        ]
-          .map(csvEscape)
-          .join(","),
-      );
-    }
-
-    const blob = new Blob([`\uFEFF${lines.join("\n")}`], { type: "text/csv;charset=utf-8" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = "rekap-nilai-praktikum-vikie.csv";
-    a.click();
-    URL.revokeObjectURL(url);
-  };
 
   return (
     <div className="mx-auto w-full max-w-6xl space-y-6 pb-14">
@@ -224,6 +154,7 @@ export default function DosenDashboardPage() {
 
         <div className="flex flex-wrap items-center gap-2">
           <Link
+            data-tour="dosen-new-scenario"
             to="/dosen/kasus/baru"
             className="inline-flex items-center gap-1.5 rounded-xl bg-navy-900 px-4 py-2.5 text-xs font-semibold text-white transition hover:bg-navy-800"
           >

@@ -242,6 +242,14 @@ export default function SessionPage() {
     if (departedSpeechId && latestPatientSpeech?.id === departedSpeechId) {
       if (!isAudioPlaying && completedSpeechId === departedSpeechId) {
         setHasAvatarDeparted(true);
+        return;
+      }
+      // Pengaman jika audio/TTS browser tidak memicu event onend secara normal
+      if (!isAudioPlaying) {
+        const timer = window.setTimeout(() => {
+          setHasAvatarDeparted(true);
+        }, 1200);
+        return () => window.clearTimeout(timer);
       }
       return;
     }
@@ -423,6 +431,9 @@ export default function SessionPage() {
   ): string => {
     const norm = (evalStatus || "").trim().toLowerCase().replace(/_/g, " ");
     if (norm === "tidak cukup data" || norm === "tidak dapat dinilai") {
+      return `/rapor?sesi=${encodeURIComponent(targetSessionId)}`;
+    }
+    if (personaContext?.wajibDokumentasi === false) {
       return `/rapor?sesi=${encodeURIComponent(targetSessionId)}`;
     }
     return `/dokumentasi?sesi=${encodeURIComponent(targetSessionId)}`;
@@ -987,6 +998,7 @@ export default function SessionPage() {
           <div className="pointer-events-none absolute right-4 top-16 z-20 flex flex-col items-end gap-1.5 sm:bottom-5 sm:right-5 sm:top-auto">
             <div className="pointer-events-auto flex flex-wrap items-center justify-end gap-2">
               <button
+                data-tour="session-early-finish"
                 type="button"
                 onClick={handleEarlyFinishClick}
                 disabled={isEarlyFinishDisabled}

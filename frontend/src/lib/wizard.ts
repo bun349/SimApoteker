@@ -23,6 +23,52 @@ export function stepState(n: number, current: number, maxStep: number, allDone =
 export const completedCount = (maxStep: number, current: number, currentValid: boolean) =>
   maxStep - 1 + (current === maxStep && currentValid ? 1 : 0);
 
+export type FormulirDokumentasiOption = "Formulir 5" | "Formulir 7";
+
+export const FORMULIR_DOKUMENTASI_OPTIONS: ReadonlyArray<{
+  value: FormulirDokumentasiOption;
+  label: string;
+  desc: string;
+}> = [
+  {
+    value: "Formulir 5",
+    label: "Formulir 5 (Catatan Pengobatan Pasien)",
+    desc: "Pencatatan identitas pasien, dokter, obat/dosis, dan instruksi penggunaan.",
+  },
+  {
+    value: "Formulir 7",
+    label: "Formulir 7 (Dokumentasi Konseling)",
+    desc: "Pencatatan keluhan/diagnosis, riwayat alergi, obat penyerta, dan edukasi tindak lanjut.",
+  },
+];
+
+export function normalizeFormulirDokumentasi(raw: unknown): FormulirDokumentasiOption[] {
+  if (!Array.isArray(raw)) return [];
+  const allowed: FormulirDokumentasiOption[] = ["Formulir 5", "Formulir 7"];
+  const out: FormulirDokumentasiOption[] = [];
+  for (const item of raw) {
+    if (typeof item === "string" && allowed.includes(item as FormulirDokumentasiOption)) {
+      const typed = item as FormulirDokumentasiOption;
+      if (!out.includes(typed)) out.push(typed);
+    }
+  }
+  return out;
+}
+
+export function getDefaultDokumentasiConfig(jenis?: string | null): {
+  wajibDokumentasi: boolean;
+  formulirDokumentasi: FormulirDokumentasiOption[];
+} {
+  const low = (jenis || "").trim().toLowerCase();
+  if (low.includes("kronis")) {
+    return { wajibDokumentasi: true, formulirDokumentasi: ["Formulir 5", "Formulir 7"] };
+  }
+  if (low.includes("akut") || low.includes("resep")) {
+    return { wajibDokumentasi: true, formulirDokumentasi: ["Formulir 5"] };
+  }
+  return { wajibDokumentasi: false, formulirDokumentasi: [] };
+}
+
 // Langkah 1
 export interface Step1Form {
   kode: string;
@@ -30,6 +76,8 @@ export interface Step1Form {
   judul: string;
   fokusKie: string;
   instruksiTugas: string;
+  wajibDokumentasi: boolean;
+  formulirDokumentasi: FormulirDokumentasiOption[];
 }
 export const KODE_RE = /^[A-Z0-9]+(?:-[A-Z0-9]+)+$/; // contoh: SW-02
 export const KODE_MAX = 30;

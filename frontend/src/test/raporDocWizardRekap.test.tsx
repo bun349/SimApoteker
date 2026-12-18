@@ -439,6 +439,8 @@ describe("StepIdentitas.tsx (Wizard Revisi)", () => {
           judul: "Swamedikasi Nyeri Lutut",
           fokusKie: "Deteksi interaksi obat",
           instruksiTugas: "Lakukan konseling swamedikasi.",
+          wajibDokumentasi: false,
+          formulirDokumentasi: [],
         }}
         onChange={vi.fn()}
         kodeStatus="taken"

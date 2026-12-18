@@ -20,6 +20,29 @@ import type { MandiriTimerConfig } from "@/lib/mandiriTimer";
 import type { CaseMode } from "@/types/simulation";
 import type { EvaluationStatusEnum, PatientPersonaContext } from "@/types/session";
 
+const OPENING_OR_INQUIRY_RE =
+  /\b(mau tanya|ingin tanya|boleh tanya|mau beli|mau tebus|mau nebus|mau konsultasi|ada obat|keluhan|sakit apa)\b/i;
+
+const NATURAL_FAREWELL_PATTERNS: RegExp[] = [
+  /\b(saya\s+)?pamit(\s+(dulu|pulang|ya|pak|bu|mbak|mas|dok|apoteker))*\b/i,
+  /\b(saya\s+)?permisi\s+(dulu|pulang|ya|pak|bu|mbak|mas)\b/i,
+  /\b(saya\s+)?pulang\s+dulu\b/i,
+  /\b(sampai\s+jumpa|selamat\s+tinggal|duluan\s+ya)\b/i,
+  /\bterima\s+kasih\b.{0,60}\b(permisi|pamit|pulang|mari)\b/i,
+];
+
+function detectNaturalFarewell(text?: string | null): boolean {
+  const raw = (text ?? "").trim();
+  if (!raw || raw.includes("?")) return false;
+  const norm = raw
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!norm || OPENING_OR_INQUIRY_RE.test(norm)) return false;
+  return NATURAL_FAREWELL_PATTERNS.some((pat) => pat.test(norm));
+}
+
 export interface PatientSpeechCue {
   id: string;
   text: string;
@@ -339,8 +362,15 @@ export function useSimulationSession({
         setElapsedSec(resolvedElapsed);
         setResumedFromSec(resumedFlag ? resolvedElapsed : null);
         setStudentTurnCount(initialTurnCount);
+        const lastMsg = initialMessages[initialMessages.length - 1];
+        const resumedAlreadyDeparted =
+          Boolean(started.patientDeparted) ||
+          (resumedFlag &&
+            initialTurnCount >= 2 &&
+            lastMsg?.from === "pasien" &&
+            detectNaturalFarewell(lastMsg.text));
         setFinishResult(null);
-        setPatientDeparted(false);
+        setPatientDeparted(resumedAlreadyDeparted);
         setDepartedSpeechId(null);
         setMessages(initialMessages);
         setPatientEmotion(resolvedEmotion);
@@ -476,7 +506,10 @@ export function useSimulationSession({
 
         const resolvedEmotion = res.emotion ?? inferPatientEmotionFromText(res.replyText);
         setPatientEmotion(resolvedEmotion);
-        if (res.patientDeparted) {
+        const departedNow =
+          Boolean(res.patientDeparted) ||
+          (res.studentTurnCount >= 2 && detectNaturalFarewell(res.replyText));
+        if (departedNow) {
           setPatientDeparted(true);
           setDepartedSpeechId(res.turnId);
         }

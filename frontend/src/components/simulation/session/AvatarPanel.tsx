@@ -192,14 +192,8 @@ export function AvatarPanel({
           <OrbitControls
             target={frameless ? [0, 1.4, 0] : [0, 1.44, 0]}
             enablePan={false}
-            enableDamping
-            dampingFactor={0.08}
-            minDistance={0.78}
-            maxDistance={2.0}
-            minPolarAngle={Math.PI * 0.36}
-            maxPolarAngle={Math.PI * 0.6}
-            minAzimuthAngle={-Math.PI * 0.25}
-            maxAzimuthAngle={Math.PI * 0.25}
+            enableZoom={false}
+            enableRotate={false}
           />
         </Canvas>
       </AvatarCanvasErrorBoundary>

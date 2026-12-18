@@ -24,7 +24,7 @@ function sidebarMenuSteps(role?: Role): TourStep[] {
         target: '[data-tour="nav-dosen-dashboard"]',
         title: "Menu Dashboard Dosen",
         description:
-          "Menuju ringkasan utama pengajaran yang berisi KPI kelas, cuplikan sesi mahasiswa terbaru, grafik 5 pilar PaCT, dan akses cepat ke Bank Kasus.",
+          "Menuju ringkasan utama pengajaran yang berisi KPI kelas, cuplikan sesi mahasiswa terbaru, serta akses cepat untuk membuat skenario baru.",
       },
       {
         id: "nav-dosen-antrean",
@@ -38,7 +38,7 @@ function sidebarMenuSteps(role?: Role): TourStep[] {
         target: '[data-tour="nav-dosen-rekap"]',
         title: "Menu Rekap Kelas",
         description:
-          "Membuka tabel rekap nilai mahasiswa per kelas dan per tugas, analitik 5 pilar PaCT, radar kesalahan klinis, serta tombol ekspor nilai ke CSV.",
+          "Membuka tabel rekap nilai mahasiswa per kelas (aktif maupun arsip) dan per tugas, rincian skor Komunikasi & Konten Klinis, analitik 5 pilar PaCT, radar kesalahan klinis, serta ekspor CSV.",
       },
       {
         id: "nav-dosen-kasus",
@@ -344,21 +344,28 @@ export function resolvePageTour(pathname: string, role?: Role): PageTourConfig {
           target: '[data-tour="session-avatar"]',
           title: "Pasien Virtual 3D",
           description:
-            "Perhatikan ekspresi wajah, suara, dan balon ucapan pasien virtual saat mendengarkan maupun menjawab pertanyaan konseling Anda.",
+            "Perhatikan ekspresi wajah, suara, dan balon ucapan pasien virtual. Setelah Anda menutup konseling dan pasien berpamitan, tombol Selesaikan Sesi akan muncul otomatis di dalam balon percakapan.",
         },
         {
           id: "session-transcript",
           target: '[data-tour="session-transcript"]',
           title: "Transkrip & Salinan Resep",
           description:
-            "Klik tombol Transkrip untuk membuka riwayat dialog secara real-time. Untuk kasus resep, tombol Salinan Resep akan tersedia tepat di bawahnya.",
+            "Klik tombol Transkrip untuk membuka riwayat dialog secara real-time. Untuk kasus Resep Akut & Kronis, tombol Salinan Resep tersedia tepat di bawahnya.",
         },
         {
           id: "session-controls",
           target: '[data-tour="session-controls"]',
-          title: "Kontrol Mikrofon & Selesaikan Sesi",
+          title: "Kontrol Mikrofon (Tekan / Tahan Spasi)",
           description:
-            "Klik tombol rekam atau tahan tombol Spasi untuk berbicara ke pasien; setelah selesai berbicara, suara Anda otomatis ditranskripsi dan langsung terkirim. Setelah konseling selesai, klik Selesaikan Sesi untuk lanjut ke dokumentasi.",
+            "Klik tombol rekam atau tahan tombol Spasi untuk berbicara ke pasien; setelah selesai berbicara, suara Anda otomatis ditranskripsi dan langsung terkirim.",
+        },
+        {
+          id: "session-early-finish",
+          target: '[data-tour="session-early-finish"]',
+          title: "Akhiri Lebih Awal & Lanjut Pasca-Sesi",
+          description:
+            "Gunakan tombol ini bila ingin mengakhiri sesi sebelum pasien berpamitan. Setelah sesi selesai, Anda akan diarahkan ke formulir dokumentasi (bila diaktifkan dosen) atau langsung ke Rapor Evaluasi.",
         },
       ],
     };
@@ -380,9 +387,9 @@ export function resolvePageTour(pathname: string, role?: Role): PageTourConfig {
         {
           id: "brief-patient",
           target: '[data-tour="brief-patient"]',
-          title: "Profil Pasien & Data Kasus",
+          title: "Profil Pasien, Resep & Ketentuan Iter",
           description:
-            "Pelajari identitas pasien, kalimat keluhan awal, serta lembar salinan resep (untuk kasus Resep Akut & Kronis).",
+            "Pelajari identitas pasien, kalimat keluhan awal, lembar resep, serta Status Kunjungan, Ketentuan Pengulangan (Iter), dan Pengambilan Saat Ini pada kasus Resep Kronis.",
         },
         {
           id: "brief-mic",
@@ -418,9 +425,9 @@ export function resolvePageTour(pathname: string, role?: Role): PageTourConfig {
         {
           id: "doc-form",
           target: '[data-tour="doc-form"]',
-          title: "Formulir Dokumentasi (Formulir 5 & 7)",
+          title: "Formulir Dokumentasi (Permenkes No. 73/2016)",
           description:
-            "Catat identitas pasien, keluhan, alergi, obat penyerta, dosis, instruksi khusus, dan edukasi sesuai percakapan nyata di transkrip (hindari fabrikasi).",
+            "Bagian formulir yang tampil mengikuti pengaturan dosen pada skenario ini: Formulir 5 (Catatan Pengobatan Pasien) dan/atau Formulir 7 (Dokumentasi Konseling). Catat hanya informasi yang benar-benar tergali di transkrip (hindari fabrikasi).",
         },
         {
           id: "doc-submit",
@@ -480,9 +487,9 @@ export function resolvePageTour(pathname: string, role?: Role): PageTourConfig {
         {
           id: "rapor-tabs",
           target: '[data-tour="rapor-tabs"]',
-          title: "Eksplorasi Detail Penilaian",
+          title: "Eksplorasi Detail Penilaian & Pengamatan Vokal",
           description:
-            "Pindah antar tab untuk memeriksa butir Konten Klinis, 5 Pilar PaCT, Umpan Balik Kualitatif, dan Pengamatan Vokal (non-penalti).",
+            "Pindah antar tab untuk memeriksa butir Konten Klinis, 5 Pilar PaCT, Umpan Balik Kualitatif, serta grafik batang Pengamatan Vokal Mahasiswa per Giliran (toggle Kecepatan, Nada, Kekuatan; klik batang untuk melihat kutipan transkrip).",
         },
       ],
     };
@@ -528,25 +535,25 @@ export function resolvePageTour(pathname: string, role?: Role): PageTourConfig {
       steps: [
         ...shellNavSteps("Dashboard Dosen", "dosen"),
         {
+          id: "dosen-new-scenario",
+          target: '[data-tour="dosen-new-scenario"]',
+          title: "Buat Skenario Baru",
+          description:
+            "Klik tombol ini untuk langsung menyusun skenario KIE baru melalui Studio Skenario 8 langkah.",
+        },
+        {
           id: "dosen-kpi",
           target: '[data-tour="dosen-kpi"]',
           title: "Ringkasan KPI Pengajaran",
           description:
-            "Pantau jumlah antrean tinjauan, kelas yang diampu, rata-rata skor mahasiswa, dan total sesi yang masuk.",
+            "Pantau rerata nilai gabungan kelas, jumlah antrean sesi yang perlu ditinjau, serta tingkat penyelesaian mahasiswa.",
         },
         {
           id: "dosen-recent",
           target: '[data-tour="dosen-recent"]',
-          title: "Sesi Terbaru & Tinjauan Cepat",
+          title: "Cuplikan Sesi Mahasiswa & Filter Cepat",
           description:
-            "Akses langsung rapor mahasiswa terbaru yang memerlukan verifikasi atau peninjauan nilai.",
-        },
-        {
-          id: "dosen-pact-chart",
-          target: '[data-tour="dosen-pact-chart"]',
-          title: "Analitik 5 Pilar Komunikasi PaCT",
-          description:
-            "Identifikasi pilar komunikasi terkuat dan terlemah di kelas Anda untuk bahan evaluasi pembelajaran.",
+            "Cari mahasiswa, saring berdasarkan status evaluasi atau kelas, lalu klik Tinjau / Lihat Rapor untuk memeriksa hasil praktikum terbaru.",
         },
       ],
     };
@@ -616,9 +623,9 @@ export function resolvePageTour(pathname: string, role?: Role): PageTourConfig {
         {
           id: "rekap-filter",
           target: '[data-tour="rekap-filter"]',
-          title: "Filter Rekap & Ekspor CSV",
+          title: "Filter Kelas (Aktif & Arsip), Tugas & Ekspor CSV",
           description:
-            "Pilih kelas dan tugas yang ingin dianalisis, lalu gunakan tombol Ekspor CSV untuk mengunduh rekap nilai kelas.",
+            "Pilih kelas aktif maupun arsip, cari tugas/skenario langsung dengan mengetik di dalam dropdown, saring status evaluasi, lalu gunakan tombol Ekspor CSV untuk mengunduh rekap nilai.",
         },
         {
           id: "rekap-summary",
@@ -632,7 +639,7 @@ export function resolvePageTour(pathname: string, role?: Role): PageTourConfig {
           target: '[data-tour="rekap-table"]',
           title: "Tabel Nilai Mahasiswa",
           description:
-            "Pantau progres tiap mahasiswa dan klik detail rapor untuk meninjau hasil konseling maupun dokumentasinya.",
+            "Pantau progres tiap mahasiswa. Saat memilih 1 tugas spesifik, tabel menampilkan kolom Nilai Sistem, Nilai Resmi, Komunikasi, dan Konten Klinis secara terpisah.",
         },
       ],
     };
@@ -685,9 +692,9 @@ export function resolvePageTour(pathname: string, role?: Role): PageTourConfig {
         {
           id: "wizard-content",
           target: '[data-tour="wizard-content"]',
-          title: "Form Penyusunan & Simpan Draf",
+          title: "Form Penyusunan, Template & Pengaturan Dokumentasi",
           description:
-            "Lengkapi isian pada langkah aktif. Anda dapat menyimpan draf kapan saja dan melanjutkannya kembali nanti.",
+            "Lengkapi isian pada langkah aktif: gunakan tombol Template Default untuk Instruksi Tugas & Fokus KIE, atur Formulir Dokumentasi (Formulir 5 & 7 sesuai Permenkes 73/2016), pisahkan Status Kunjungan + Iter pada Resep Kronis, dan isi Arti Kode Resep sebagai acuan akurat AI Gemini.",
         },
       ],
     };
@@ -841,6 +848,58 @@ export function resolvePageTour(pathname: string, role?: Role): PageTourConfig {
           title: "Riwayat Log Audit Sistem",
           description:
             "Telusuri seluruh catatan aktivitas administrasi untuk kebutuhan pemantauan dan transparansi operasional.",
+        },
+      ],
+    };
+  }
+
+  // ===== PUSAT BANTUAN, PANDUAN EVALUASI & TATA TERTIB =====
+  if (path === "/bantuan") {
+    return {
+      key: "help_center",
+      badge: "Panduan Pusat Bantuan",
+      autoStart: false,
+      steps: [
+        {
+          id: "help-overview",
+          target: null,
+          title: "Pusat Bantuan & Pemecahan Masalah",
+          description:
+            "Temukan panduan singkat penggunaan mikrofon, alur simulasi KIE, pengisian dokumentasi Formulir 5 & 7, serta solusi kendala teknis yang paling sering ditemui.",
+        },
+      ],
+    };
+  }
+
+  if (path === "/panduan") {
+    return {
+      key: "panduan_evaluasi",
+      badge: "Panduan Evaluasi",
+      autoStart: false,
+      steps: [
+        {
+          id: "panduan-overview",
+          target: null,
+          title: "Pedoman Penilaian KIE & Dokumentasi",
+          description:
+            "Pelajari komponen penilaian Komunikasi (5 Pilar PaCT), Konten Klinis, Kesalahan Kritis, pengamatan vokal non-penalti, serta aturan penilaian Formulir 5 & 7 Permenkes No. 73/2016.",
+        },
+      ],
+    };
+  }
+
+  if (path === "/tata-tertib") {
+    return {
+      key: "tata_tertib",
+      badge: "Panduan Tata Tertib",
+      autoStart: false,
+      steps: [
+        {
+          id: "tata-tertib-overview",
+          target: null,
+          title: "Tata Tertib Praktikum Simulasi",
+          description:
+            "Pahami aturan pelaksanaan praktikum terjadwal, ketentuan tenggat waktu, kebijakan keterlambatan, integritas dokumentasi (anti-fabrikasi), dan etika komunikasi KIE.",
         },
       ],
     };

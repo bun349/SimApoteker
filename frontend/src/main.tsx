@@ -6,7 +6,16 @@ import { router } from "./app/router";
 import { useAuthStore } from "@/store/authStore";
 import "./index.css";
 
-const qc = new QueryClient();
+const qc = new QueryClient({
+  defaultOptions: {
+    queries: {
+      staleTime: 30_000,
+      gcTime: 5 * 60_000,
+      refetchOnWindowFocus: false,
+      retry: 1,
+    },
+  },
+});
 useAuthStore.getState().init();
 
 createRoot(document.getElementById("root")!).render(

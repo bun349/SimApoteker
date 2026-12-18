@@ -86,6 +86,8 @@ function WizardBody({ draft }: { draft: (Draft & { profil: any; kalimat: string 
     judul: draft?.judul ?? "",
     fokusKie: draft?.fokusKie ?? "",
     instruksiTugas: draft?.instruksiTugas ?? "",
+    wajibDokumentasi: draft?.wajibDokumentasi ?? false,
+    formulirDokumentasi: draft?.formulirDokumentasi ?? [],
   });
 
   const [p2, setP2] = useState<Step2Form>(() =>
@@ -195,9 +197,24 @@ function WizardBody({ draft }: { draft: (Draft & { profil: any; kalimat: string 
       if (!draft) {
         if (kodeStatus !== "ok" || !form.jenis || !judul)
           throw new Error("Isi kode yang valid, jenis, dan judul terlebih dahulu untuk membuat draf.");
-        saved = await createDraft(ownerId, { kode: form.kode, jenis: form.jenis, judul, fokusKie, instruksiTugas, progres: progres ?? 1 });
+        saved = await createDraft(ownerId, {
+          kode: form.kode,
+          jenis: form.jenis,
+          judul,
+          fokusKie,
+          instruksiTugas,
+          wajibDokumentasi: form.wajibDokumentasi,
+          formulirDokumentasi: form.formulirDokumentasi,
+          progres: progres ?? 1,
+        });
       } else {
-        const patch: DraftPatch = { judul, fokusKie, instruksiTugas };
+        const patch: DraftPatch = {
+          judul,
+          fokusKie,
+          instruksiTugas,
+          wajibDokumentasi: form.wajibDokumentasi,
+          formulirDokumentasi: form.formulirDokumentasi,
+        };
         if (form.jenis) patch.jenis = form.jenis;
 
         if (kodeStatus === "ok" || form.kode === draft.kode) patch.kode = form.kode;

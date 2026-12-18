@@ -74,6 +74,17 @@ function normalizePersonaContext(raw: unknown): PatientPersonaContext {
     glossary: Array.isArray(ctx.glossary)
       ? (ctx.glossary as PatientPersonaContext["glossary"])
       : undefined,
+    wajibDokumentasi:
+      typeof ctx.wajibDokumentasi === "boolean"
+        ? ctx.wajibDokumentasi
+        : typeof ctx.wajib_dokumentasi === "boolean"
+          ? ctx.wajib_dokumentasi
+          : undefined,
+    formulirDokumentasi: Array.isArray(ctx.formulirDokumentasi ?? ctx.formulir_dokumentasi)
+      ? ((ctx.formulirDokumentasi ?? ctx.formulir_dokumentasi) as unknown[]).filter(
+          (x): x is "Formulir 5" | "Formulir 7" => x === "Formulir 5" || x === "Formulir 7",
+        )
+      : undefined,
   };
 }
 
@@ -547,6 +558,7 @@ export async function finishSimulationApi(params: {
 }
 
 export interface SaveDocumentationPayload {
+  jenis_formulir?: "Formulir 5" | "Formulir 7";
   nama_pasien: string;
   usia_pasien: string;
   jenis_kelamin: string;

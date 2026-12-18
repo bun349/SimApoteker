@@ -678,6 +678,24 @@ export async function fetchSessionRaporApi(
   sessionId: string,
   options?: { force?: boolean; autoEvaluate?: boolean },
 ): Promise<RaporBundleResponse> {
+  // Fast-path: bila rapor sudah jadi di Supabase dan tidak dipaksa evaluasi ulang, muat langsung dari Supabase (tanpa menunggu Hugging Face Space)
+  if (!options?.force) {
+    try {
+      const direct = await fetchSessionRaporFromSupabase(sessionId);
+      const st = String(direct.rapor?.status_rapor || "").toLowerCase();
+      if (
+        direct.rapor &&
+        st &&
+        st !== "belum_dinilai" &&
+        st !== "berjalan"
+      ) {
+        return direct;
+      }
+    } catch {
+      // Lanjut ke backend jika akses langsung Supabase gagal/terkendala RLS
+    }
+  }
+
   const params = new URLSearchParams();
   params.set("auto_evaluate", String(options?.autoEvaluate ?? true));
   if (options?.force) params.set("force", "true");
@@ -754,6 +772,10 @@ export async function fetchSessionDocumentationApi(sessionId: string): Promise<{
   exists: boolean;
   documentation: DocumentationRecord | null;
   session: Record<string, unknown>;
+  documentation_config?: {
+    wajib_dokumentasi: boolean;
+    formulir_dokumentasi: ("Formulir 5" | "Formulir 7")[];
+  };
   timer_config?: {
     batas_waktu_aktif: boolean;
     maks_durasi_dokumentasi_menit: number;
@@ -953,6 +975,16 @@ async function fetchStudentHistoryFromSupabase(
 export async function fetchStudentHistoryApi(
   idMahasiswa: string,
 ): Promise<StudentHistoryResponse> {
+  // Fast-path: baca langsung dari Supabase terlebih dahulu agar tidak menunggu round-trip Hugging Face Space
+  try {
+    const direct = await fetchStudentHistoryFromSupabase(idMahasiswa);
+    if (direct && Array.isArray(direct.items)) {
+      return direct;
+    }
+  } catch {
+    // Fallback ke backend bila Supabase terkendala RLS/jaringan
+  }
+
   try {
     const headers = await getAuthHeaders();
     const res = await fetch(
@@ -965,7 +997,6 @@ export async function fetchStudentHistoryApi(
     await throwIfClientHttpError(res, "Anda tidak memiliki akses ke riwayat simulasi ini.");
   } catch (err) {
     if (isClientAuthOrStateError(err)) throw err;
-    // Fallback langsung ke Supabase jika backend sedang tidak terjangkau
   }
   return fetchStudentHistoryFromSupabase(idMahasiswa);
 }

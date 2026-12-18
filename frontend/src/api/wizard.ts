@@ -2,6 +2,7 @@ import type { PostgrestError } from "@supabase/supabase-js";
 import { supabase } from "@/lib/supabase";
 import { STATUS_ARSIP, STATUS_DRAFT, STATUS_GROUPS, STATUS_RILIS } from "@/lib/skenario";
 import { normalizeModes } from "@/lib/finalisasi";
+import { normalizeFormulirDokumentasi, type FormulirDokumentasiOption } from "@/lib/wizard";
 
 export interface Draft {
   id: string;
@@ -30,6 +31,8 @@ export interface Draft {
   obatLainSuplemen: string[];
   interaksiDitanam: string;
   memuatDdi: boolean;
+  wajibDokumentasi: boolean;
+  formulirDokumentasi: FormulirDokumentasiOption[];
 }
 
 export interface DraftPatch {
@@ -56,10 +59,12 @@ export interface DraftPatch {
   obatLainSuplemen?: string[];
   interaksiDitanam?: string;
   memuatDdi?: boolean;
+  wajibDokumentasi?: boolean;
+  formulirDokumentasi?: FormulirDokumentasiOption[];
 }
 
 const COLS =
-  "id, kode_skenario, versi, status_rilis, judul, fokus_kie, instruksi_tugas, jenis, progres_langkah, frozen_at, created_at, profil_pasien, kalimat_pembuka, riwayat_alergi, kondisi_penyerta, data_klinis_khusus, butir_tidak_berlaku, konfigurasi_pemicu, kamus_tambahan, kunci_konten, kesalahan_kritis, bobot_komunikasi, mode_rilis, obat_lain_suplemen, interaksi_ditanam, memuat_ddi";
+  "id, kode_skenario, versi, status_rilis, judul, fokus_kie, instruksi_tugas, jenis, progres_langkah, frozen_at, created_at, profil_pasien, kalimat_pembuka, riwayat_alergi, kondisi_penyerta, data_klinis_khusus, butir_tidak_berlaku, konfigurasi_pemicu, kamus_tambahan, kunci_konten, kesalahan_kritis, bobot_komunikasi, mode_rilis, obat_lain_suplemen, interaksi_ditanam, memuat_ddi, wajib_dokumentasi, formulir_dokumentasi";
 
 interface Row {
   id: string;
@@ -88,6 +93,8 @@ interface Row {
   obat_lain_suplemen: string[] | null;
   interaksi_ditanam: string | null;
   memuat_ddi: boolean | null;
+  wajib_dokumentasi: boolean | null;
+  formulir_dokumentasi: string[] | null;
 }
 
 const parseObatLain = (raw: unknown): string[] => {
@@ -144,6 +151,8 @@ const toDraft = (r: Row): Draft => ({
   obatLainSuplemen: parseObatLain(r.obat_lain_suplemen),
   interaksiDitanam: typeof r.interaksi_ditanam === "string" ? r.interaksi_ditanam : "",
   memuatDdi: r.memuat_ddi === true || Boolean(r.interaksi_ditanam && r.interaksi_ditanam.trim()),
+  wajibDokumentasi: r.wajib_dokumentasi === true,
+  formulirDokumentasi: normalizeFormulirDokumentasi(r.formulir_dokumentasi),
 });
 
 function fail(e: PostgrestError): Error {
@@ -167,8 +176,19 @@ export async function fetchDraft(id: string, ownerId: string): Promise<Draft | n
 
 export async function createDraft(
   ownerId: string,
-  v: { kode: string; jenis: string; judul: string; fokusKie?: string; instruksiTugas?: string; progres: number },
+  v: {
+    kode: string;
+    jenis: string;
+    judul: string;
+    fokusKie?: string;
+    instruksiTugas?: string;
+    wajibDokumentasi?: boolean;
+    formulirDokumentasi?: FormulirDokumentasiOption[];
+    progres: number;
+  },
 ): Promise<Draft> {
+  const wajibDok = Boolean(v.wajibDokumentasi);
+  const formulirDok = wajibDok ? normalizeFormulirDokumentasi(v.formulirDokumentasi) : [];
   const { data, error } = await supabase
     .from("skenario_praktikum")
     .insert({
@@ -177,6 +197,8 @@ export async function createDraft(
       judul: v.judul,
       fokus_kie: v.fokusKie?.trim() || null,
       instruksi_tugas: v.instruksiTugas?.trim() || null,
+      wajib_dokumentasi: wajibDok,
+      formulir_dokumentasi: formulirDok,
       status_rilis: STATUS_DRAFT,
       progres_langkah: v.progres,
       kalimat_pembuka: "",
@@ -198,6 +220,11 @@ export async function updateDraft(id: string, ownerId: string, p: DraftPatch): P
   if (p.judul !== undefined) row.judul = p.judul;
   if (p.fokusKie !== undefined) row.fokus_kie = p.fokusKie.trim() || null;
   if (p.instruksiTugas !== undefined) row.instruksi_tugas = p.instruksiTugas.trim() || null;
+  if (p.wajibDokumentasi !== undefined) row.wajib_dokumentasi = p.wajibDokumentasi;
+  if (p.formulirDokumentasi !== undefined) {
+    row.formulir_dokumentasi =
+      p.wajibDokumentasi === false ? [] : normalizeFormulirDokumentasi(p.formulirDokumentasi);
+  }
   if (p.progres !== undefined) row.progres_langkah = p.progres;
   if (p.profil !== undefined) row.profil_pasien = p.profil;
   if (p.kalimat !== undefined) row.kalimat_pembuka = p.kalimat;

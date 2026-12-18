@@ -405,6 +405,8 @@ describe("penalti.ts, finalisasi.ts, & wizard.ts", () => {
       memuatIk: false,
       unitLayanan: "",
       statusKunjungan: "",
+      ketentuanIter: "",
+      pengambilanSaatIni: "",
     };
     expect(step2Checks(baseStep2, "resep_akut").every((c) => c.ok)).toBe(true);
     expect(step2Checks(baseStep2, "swamedikasi").every((c) => c.ok)).toBe(false);
