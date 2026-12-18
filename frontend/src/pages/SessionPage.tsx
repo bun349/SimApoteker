@@ -428,12 +428,25 @@ export default function SessionPage() {
   const resolvePostFinishPath = (
     targetSessionId: string,
     evalStatus?: string | null,
+    finishMeta?: {
+      wajibDokumentasi?: boolean;
+      formulirDokumentasi?: ("Formulir 5" | "Formulir 7")[];
+    },
   ): string => {
     const norm = (evalStatus || "").trim().toLowerCase().replace(/_/g, " ");
     if (norm === "tidak cukup data" || norm === "tidak dapat dinilai") {
       return `/rapor?sesi=${encodeURIComponent(targetSessionId)}`;
     }
-    if (personaContext?.wajibDokumentasi === false) {
+    const forms = finishMeta?.formulirDokumentasi ?? personaContext?.formulirDokumentasi ?? [];
+    const wajib = finishMeta?.wajibDokumentasi ?? personaContext?.wajibDokumentasi;
+    const docRequired = wajib === true || forms.length > 0;
+    if (wajib === false && forms.length === 0) {
+      return `/rapor?sesi=${encodeURIComponent(targetSessionId)}`;
+    }
+    if (!docRequired && wajib === undefined) {
+      return `/dokumentasi?sesi=${encodeURIComponent(targetSessionId)}`;
+    }
+    if (!docRequired) {
       return `/rapor?sesi=${encodeURIComponent(targetSessionId)}`;
     }
     return `/dokumentasi?sesi=${encodeURIComponent(targetSessionId)}`;
@@ -472,7 +485,13 @@ export default function SessionPage() {
     });
     if (res?.canFinish && sessionId) {
       invalidateStudentProgress();
-      navigate(resolvePostFinishPath(sessionId, res.evaluationStatus), { replace: true });
+      navigate(
+        resolvePostFinishPath(sessionId, res.evaluationStatus, {
+          wajibDokumentasi: res.wajibDokumentasi,
+          formulirDokumentasi: res.formulirDokumentasi,
+        }),
+        { replace: true },
+      );
     }
   };
 
@@ -486,7 +505,13 @@ export default function SessionPage() {
     if (res?.canFinish && sessionId) {
       invalidateStudentProgress();
       setShowPracticumConfirmModal(false);
-      navigate(resolvePostFinishPath(sessionId, res.evaluationStatus), { replace: true });
+      navigate(
+        resolvePostFinishPath(sessionId, res.evaluationStatus, {
+          wajibDokumentasi: res.wajibDokumentasi,
+          formulirDokumentasi: res.formulirDokumentasi,
+        }),
+        { replace: true },
+      );
     }
   };
 
@@ -501,7 +526,12 @@ export default function SessionPage() {
       invalidateStudentProgress();
       setShowForceFinishModal(false);
       navigate(
-        sessionId ? resolvePostFinishPath(sessionId, res.evaluationStatus) : "/riwayat",
+        sessionId
+          ? resolvePostFinishPath(sessionId, res.evaluationStatus, {
+              wajibDokumentasi: res.wajibDokumentasi,
+              formulirDokumentasi: res.formulirDokumentasi,
+            })
+          : "/riwayat",
         { replace: true },
       );
     }

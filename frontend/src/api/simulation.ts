@@ -248,6 +248,8 @@ export interface FinishSimulationApiResponse {
   farewellMessage: string | null;
   finishedAt: string | null;
   discarded?: boolean;
+  wajibDokumentasi?: boolean;
+  formulirDokumentasi?: ("Formulir 5" | "Formulir 7")[];
 }
 
 export async function startSimulationApi(params: {
@@ -554,6 +556,17 @@ export async function finishSimulationApi(params: {
     farewellMessage: typeof data.farewell_message === "string" ? data.farewell_message : null,
     finishedAt: typeof data.finished_at === "string" ? data.finished_at : null,
     discarded: Boolean(data.discarded),
+    wajibDokumentasi:
+      typeof data.wajibDokumentasi === "boolean"
+        ? data.wajibDokumentasi
+        : typeof data.wajib_dokumentasi === "boolean"
+          ? data.wajib_dokumentasi
+          : undefined,
+    formulirDokumentasi: Array.isArray(data.formulirDokumentasi ?? data.formulir_dokumentasi)
+      ? ((data.formulirDokumentasi ?? data.formulir_dokumentasi) as unknown[]).filter(
+          (x): x is "Formulir 5" | "Formulir 7" => x === "Formulir 5" || x === "Formulir 7",
+        )
+      : undefined,
   };
 }
 

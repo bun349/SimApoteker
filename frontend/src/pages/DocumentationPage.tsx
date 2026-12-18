@@ -181,7 +181,11 @@ export default function DocumentationPage() {
           return;
         }
         if (res.documentation_config) {
-          if (res.documentation_config.wajib_dokumentasi === false && !res.documentation) {
+          if (
+            res.documentation_config.wajib_dokumentasi === false &&
+            res.documentation_config.formulir_dokumentasi.length === 0 &&
+            !res.documentation
+          ) {
             navigate(`/rapor?sesi=${encodeURIComponent(sessionId)}`, { replace: true });
             return;
           }
