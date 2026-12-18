@@ -1,4 +1,3 @@
-import { UiSelect } from "@/components/ui/UiSelect";
 import { useMemo, useState } from "react";
 import { Link } from "react-router";
 import { useQuery } from "@tanstack/react-query";
@@ -12,7 +11,6 @@ import {
   FolderOpen,
   Loader2,
   Plus,
-  Search,
 } from "lucide-react";
 import { useAuthStore } from "@/store/authStore";
 import {
@@ -69,10 +67,10 @@ export default function DosenDashboardPage() {
   const profile = useAuthStore((s) => s.profile);
   const dosenId = profile?.id ?? "";
 
-  // Filter tabel cuplikan sesi
-  const [search, setSearch] = useState("");
-  const [statusFilter, setStatusFilter] = useState<"semua" | DashboardSessionStatus>("semua");
-  const [kelasFilter, setKelasFilter] = useState("semua");
+  // Tab ringkas tabel cuplikan sesi
+  const [sessionTab, setSessionTab] = useState<"perlu_ditinjau" | "terbaru">(
+    "perlu_ditinjau",
+  );
 
   const qDashboard = useQuery({
     queryKey: ["dosen", "dashboard", dosenId, profile?.auth_user_id ?? ""],
@@ -108,20 +106,13 @@ export default function DosenDashboardPage() {
 
   const filteredSessions = useMemo(() => {
     const rows = data?.recentSessions ?? [];
-    const q = search.trim().toLowerCase();
-    return rows
-      .filter((r) => {
-        if (kelasFilter !== "semua" && r.id_kelas !== kelasFilter) return false;
-        if (statusFilter !== "semua" && r.status_ui !== statusFilter) return false;
-        if (q) {
-          const hay =
-            `${r.nama_mahasiswa} ${r.nomor_induk} ${r.judul_skenario} ${r.kode_skenario}`.toLowerCase();
-          if (!hay.includes(q)) return false;
-        }
-        return true;
-      })
-      .slice(0, 8);
-  }, [data?.recentSessions, search, statusFilter, kelasFilter]);
+    if (sessionTab === "perlu_ditinjau") {
+      return rows
+        .filter((r) => r.status_ui === "perlu_ditinjau")
+        .slice(0, 8);
+    }
+    return rows.slice(0, 8);
+  }, [data?.recentSessions, sessionTab]);
 
   return (
     <div className="mx-auto w-full max-w-6xl space-y-6 pb-14">
@@ -261,64 +252,46 @@ export default function DosenDashboardPage() {
       <section>
         {/* BAGIAN 3: TABEL CUPLIKAN SESI MAHASISWA */}
         <div data-tour="dosen-recent" className="overflow-hidden rounded-2xl border border-line bg-white">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-5 py-4">
+          <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-4">
             <div>
               <h2 className="text-sm font-bold text-navy-900">Cuplikan Sesi Mahasiswa</h2>
               <p className="mt-0.5 text-xs text-muted">
                 Daftar sesi praktikum terbaru dari semua kelas.
               </p>
             </div>
-            <Link
-              to="/dosen/rekap"
-              className="inline-flex items-center gap-1 text-xs font-semibold text-navy-900 hover:underline"
-            >
-              Rekap Lengkap <ArrowRight size={13} />
-            </Link>
-          </div>
-
-          {/* Filter Pencarian, Status, dan Kelas */}
-          <div className="flex flex-wrap items-center gap-2 border-b border-line bg-cream/60 px-5 py-3">
-            <div className="relative min-w-[180px] flex-1">
-              <Search
-                size={14}
-                className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted"
-              />
-              <input
-                type="text"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder="Cari nama, NPM, atau skenario..."
-                className="w-full rounded-xl border border-line bg-white py-2 pl-9 pr-3 text-xs text-ink outline-none transition placeholder:text-muted/70 focus:border-navy-900"
-              />
+            <div className="flex flex-wrap items-center gap-3">
+              <div className="inline-flex items-center rounded-full bg-slate-100 p-1">
+                {(
+                  [
+                    { key: "perlu_ditinjau", label: "Perlu Ditinjau" },
+                    { key: "terbaru", label: "Terbaru" },
+                  ] as const
+                ).map((tab) => {
+                  const active = sessionTab === tab.key;
+                  return (
+                    <button
+                      key={tab.key}
+                      type="button"
+                      onClick={() => setSessionTab(tab.key)}
+                      className={cn(
+                        "rounded-full px-3 py-1.5 text-xs transition-colors",
+                        active
+                          ? "bg-[#0F172A] font-semibold text-white"
+                          : "text-slate-600 hover:bg-slate-200/50",
+                      )}
+                    >
+                      {tab.label}
+                    </button>
+                  );
+                })}
+              </div>
+              <Link
+                to="/dosen/rekap"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-line bg-cream px-3.5 py-2 text-xs font-semibold text-navy-900 transition hover:bg-slate-100"
+              >
+                <ClipboardCheck size={13} /> Lihat Semua Rekap <ArrowRight size={13} />
+              </Link>
             </div>
-
-            <UiSelect
-              value={statusFilter}
-              onChange={(e) =>
-                setStatusFilter(e.target.value as "semua" | DashboardSessionStatus)
-              }
-              aria-label="Filter status sesi"
-              className="rounded-xl border border-line bg-white px-3 py-2 text-xs font-medium text-ink outline-none focus:border-navy-900"
-            >
-              <option value="semua">Semua status</option>
-              <option value="perlu_ditinjau">Perlu Ditinjau</option>
-              <option value="selesai">Selesai</option>
-              <option value="tidak_cukup_data">Data Kurang</option>
-            </UiSelect>
-
-            <UiSelect
-              value={kelasFilter}
-              onChange={(e) => setKelasFilter(e.target.value)}
-              aria-label="Filter kelas"
-              className="rounded-xl border border-line bg-white px-3 py-2 text-xs font-medium text-ink outline-none focus:border-navy-900"
-            >
-              <option value="semua">Semua kelas</option>
-              {kelasList.map((k) => (
-                <option key={k.id} value={k.id}>
-                  {k.nama_kelas}
-                </option>
-              ))}
-            </UiSelect>
           </div>
 
           {qDashboard.isLoading ? (
@@ -336,13 +309,13 @@ export default function DosenDashboardPage() {
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs">
-                <thead className="border-b border-line bg-white text-[11px] font-semibold uppercase tracking-wider text-muted">
+                <thead className="border-y border-slate-200 bg-slate-50 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
                   <tr>
-                    <th className="px-5 py-3">Praktikan</th>
-                    <th className="px-3.5 py-3">Skenario</th>
-                    <th className="px-3.5 py-3 text-right">Nilai</th>
-                    <th className="px-3.5 py-3">Status</th>
-                    <th className="px-5 py-3 text-right">Aksi</th>
+                    <th className="px-4 py-3 text-left">Praktikan</th>
+                    <th className="px-4 py-3 text-left">Skenario</th>
+                    <th className="px-4 py-3 text-center">Nilai</th>
+                    <th className="px-4 py-3 text-left">Status</th>
+                    <th className="px-4 py-3 text-center">Aksi</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-line">
@@ -354,7 +327,7 @@ export default function DosenDashboardPage() {
 
                     return (
                       <tr key={row.id_sesi} className="transition hover:bg-slate-50/70">
-                        <td className="min-w-[165px] px-5 py-3.5 align-middle">
+                        <td className="min-w-[165px] px-4 py-3.5 align-middle">
                           <p className="font-semibold text-ink">{row.nama_mahasiswa}</p>
                           <p className="mt-0.5 text-[11px] text-muted">
                             <span className="font-mono">{row.nomor_induk}</span>
@@ -362,7 +335,7 @@ export default function DosenDashboardPage() {
                           </p>
                         </td>
 
-                        <td className="min-w-[180px] max-w-[230px] px-3.5 py-3.5 align-middle">
+                        <td className="min-w-[180px] max-w-[230px] px-4 py-3.5 align-middle">
                           <p className="truncate font-semibold text-ink" title={row.judul_skenario}>
                             {row.judul_skenario}
                           </p>
@@ -371,7 +344,7 @@ export default function DosenDashboardPage() {
                           </p>
                         </td>
 
-                        <td className="whitespace-nowrap px-3.5 py-3.5 text-right align-middle tabular-nums">
+                        <td className="whitespace-nowrap px-4 py-3.5 text-center align-middle tabular-nums">
                           {displayScore !== null ? (
                             <div>
                               <span className="text-sm font-bold text-navy-900">
@@ -387,7 +360,7 @@ export default function DosenDashboardPage() {
                           )}
                         </td>
 
-                        <td className="min-w-[160px] px-3.5 py-3.5 align-middle">
+                        <td className="min-w-[160px] px-4 py-3.5 align-middle">
                           <span
                             className={cn(
                               "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold",
@@ -401,20 +374,22 @@ export default function DosenDashboardPage() {
                           </p>
                         </td>
 
-                        <td className="whitespace-nowrap px-5 py-3.5 text-right align-middle">
-                          <Link
-                            to={`/dosen/rapor?sesi=${encodeURIComponent(row.id_sesi)}${
-                              isReview ? "&from=antrean" : ""
-                            }${row.target_tab === "dokumentasi" ? "&tab=dokumentasi" : ""}`}
-                            className={cn(
-                              "inline-flex items-center gap-1 rounded-xl px-3 py-1.5 text-xs font-semibold transition",
-                              isReview
-                                ? "bg-navy-900 text-white hover:bg-navy-800"
-                                : "border border-line bg-white text-navy-900 hover:bg-slate-50",
-                            )}
-                          >
-                            {isReview ? "Tinjau" : "Lihat Rapor"}
-                          </Link>
+                        <td className="whitespace-nowrap px-4 py-3.5 text-center align-middle">
+                          <div className="flex justify-center">
+                            <Link
+                              to={`/dosen/rapor?sesi=${encodeURIComponent(row.id_sesi)}${
+                                isReview ? "&from=antrean" : ""
+                              }${row.target_tab === "dokumentasi" ? "&tab=dokumentasi" : ""}`}
+                              className={cn(
+                                "inline-flex h-9 min-w-[112px] items-center justify-center gap-1 rounded-md px-6 py-2.5 text-xs font-medium transition",
+                                isReview
+                                  ? "bg-[#0F172A] text-white hover:bg-slate-800"
+                                  : "border border-line bg-white text-navy-900 hover:bg-slate-50",
+                              )}
+                            >
+                              {isReview ? "Tinjau" : "Lihat Rapor"}
+                            </Link>
+                          </div>
                         </td>
                       </tr>
                     );

@@ -575,36 +575,65 @@ export default function PenugasanPage() {
 
       {/* 3. Bar Filter & Pencarian */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        {/* Tab Status Segmented */}
-        <div className="inline-flex rounded-xl bg-slate-200/70 p-1 text-xs font-medium">
-          {(
-            [
-              { id: "semua", label: "Semua", count: counts.semua },
-              { id: "Aktif", label: "Aktif", count: counts.aktif },
-              { id: "Selesai", label: "Selesai", count: counts.selesai },
-              { id: "Diarsipkan", label: "Diarsipkan", count: counts.diarsipkan },
-            ] as const
-          ).map((tab) => {
-            const active = statusTab === tab.id;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => setStatusTab(tab.id)}
-                className={cn(
-                  "rounded-lg px-3.5 py-1.5 transition",
-                  active
-                    ? "bg-white font-semibold text-navy-900 shadow-xs"
-                    : "text-muted hover:text-ink",
-                )}
-              >
-                {tab.label}{" "}
-                <span className={cn("ml-0.5 tabular-nums", active ? "text-muted" : "opacity-75")}>
-                  {tab.count}
-                </span>
-              </button>
-            );
-          })}
+        <div className="flex flex-wrap items-center gap-3">
+          {/* Tab Status Segmented Utama */}
+          <div className="inline-flex rounded-xl bg-slate-200/70 p-1 text-xs font-medium">
+            {(
+              [
+                { id: "semua", label: "Semua", count: counts.semua },
+                { id: "Aktif", label: "Aktif", count: counts.aktif },
+                { id: "Selesai", label: "Selesai", count: counts.selesai },
+              ] as const
+            ).map((tab) => {
+              const active = statusTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setStatusTab(tab.id)}
+                  className={cn(
+                    "rounded-lg px-3.5 py-1.5 transition",
+                    active
+                      ? "bg-slate-900 font-semibold text-white shadow-xs"
+                      : "text-muted hover:text-ink",
+                  )}
+                >
+                  {tab.label}{" "}
+                  <span
+                    className={cn(
+                      "ml-0.5 tabular-nums",
+                      active ? "text-slate-300" : "opacity-75",
+                    )}
+                  >
+                    {tab.count}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Tab Arsip Terpisah */}
+          <button
+            type="button"
+            onClick={() => setStatusTab("Diarsipkan")}
+            className={cn(
+              "inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-medium transition",
+              statusTab === "Diarsipkan"
+                ? "border-slate-900 bg-slate-900 font-semibold text-white"
+                : "border-line bg-white text-muted hover:bg-slate-50 hover:text-ink",
+            )}
+          >
+            <Archive size={13} />
+            Arsip{" "}
+            <span
+              className={cn(
+                "tabular-nums",
+                statusTab === "Diarsipkan" ? "text-slate-300" : "opacity-75",
+              )}
+            >
+              {counts.diarsipkan}
+            </span>
+          </button>
         </div>
 
         {/* Pencarian & Filter Kelas */}
@@ -659,11 +688,11 @@ export default function PenugasanPage() {
       {/* 4. Daftar Penugasan Terkelompok */}
       <section data-tour="penugasan-list" className="rounded-2xl border border-line bg-white">
         {/* Header Kolom */}
-        <div className="hidden grid-cols-[minmax(0,1.9fr)_minmax(150px,0.9fr)_minmax(150px,0.8fr)_128px] items-center gap-4 border-b border-line px-6 py-3 text-[11px] font-semibold uppercase tracking-wider text-muted md:grid">
+        <div className="hidden grid-cols-[minmax(0,1.9fr)_minmax(150px,0.9fr)_minmax(150px,0.8fr)_128px] items-center gap-4 border-y border-slate-200 bg-slate-50 px-6 py-3 text-[11px] font-semibold uppercase tracking-wider text-slate-500 md:grid">
           <span>Skenario</span>
           <span>Batas Waktu</span>
           <span>Progres</span>
-          <span className="sr-only">Aksi</span>
+          <span className="text-center">Aksi</span>
         </div>
 
         {qTugas.isLoading ? (
@@ -705,11 +734,13 @@ export default function PenugasanPage() {
           <div className="divide-y divide-line">
             {groupedSections.map((group) => (
               <div key={group.key}>
-                {/* Bar Judul Grup */}
-                <div className="flex items-center gap-2 border-b border-line bg-slate-50/70 px-6 py-2.5 text-xs font-semibold text-ink">
-                  <span className={cn("h-2 w-2 rounded-full", group.dotCls)} />
-                  <span>{group.label}</span>
-                </div>
+                {/* Bar Judul Grup (hanya tampil saat tab Semua aktif) */}
+                {statusTab === "semua" && (
+                  <div className="flex items-center gap-2 border-b border-line bg-emerald-50/50 px-6 py-2.5 text-xs font-semibold text-ink">
+                    <span className={cn("h-2 w-2 rounded-full", group.dotCls)} />
+                    <span>{group.label}</span>
+                  </div>
+                )}
 
                 {/* Baris Item */}
                 <div className="divide-y divide-line">
@@ -739,9 +770,33 @@ export default function PenugasanPage() {
                           <p className="truncate text-sm font-semibold text-ink">
                             {t.skenario.judul}
                           </p>
-                          <p className="mt-0.5 text-xs text-muted">
-                            {t.skenario.kode_skenario} · v{t.skenario.versi} · {t.kelas.nama_kelas}
-                          </p>
+                          <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-muted">
+                            <span>
+                              {t.skenario.kode_skenario} · {t.kelas.nama_kelas}
+                            </span>
+                            <span aria-hidden="true">·</span>
+                            {(() => {
+                              const j = (t.skenario.jenis || "").toLowerCase();
+                              const badge = j.includes("kronis")
+                                ? { label: "Kronis", cls: "bg-blue-50 text-blue-700" }
+                                : j.includes("akut")
+                                  ? { label: "Akut", cls: "bg-rose-50 text-rose-700" }
+                                  : {
+                                      label: "Swamedikasi",
+                                      cls: "bg-amber-50 text-amber-700",
+                                    };
+                              return (
+                                <span
+                                  className={cn(
+                                    "inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-semibold",
+                                    badge.cls,
+                                  )}
+                                >
+                                  {badge.label}
+                                </span>
+                              );
+                            })()}
+                          </div>
                         </div>
 
                         {/* Kolom 2: Batas Waktu */}

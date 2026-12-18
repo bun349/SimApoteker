@@ -1,23 +1,20 @@
 import { UiSelect } from "@/components/ui/UiSelect";
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { useParams, useSearchParams } from "react-router";
+import { Link, useParams, useSearchParams } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   AlertTriangle,
   ArrowLeft,
-  Calendar,
   CheckCircle2,
-  Clock,
-  FileText,
+  ChevronDown,
+  ChevronUp,
+  ClipboardCheck,
   Flag,
   History,
   Info,
   Loader2,
-  MessageSquare,
-  PencilLine,
   Plus,
   Printer,
-  RefreshCw,
   RotateCcw,
   Save,
   ShieldAlert,
@@ -29,7 +26,6 @@ import {
 } from "lucide-react";
 import {
   fetchSessionRaporApi,
-  recalculateSessionRaporApi,
   reopenPracticumAttemptApi,
   type RaporBundleResponse,
   type StatusRapor,
@@ -54,7 +50,7 @@ import { useGoBack } from "@/hooks/useGoBack";
 import { parseFokusKiePoints } from "@/lib/wizard";
 import { cn } from "@/lib/utils";
 
-type EvidenceTab = "klinis" | "pact" | "umpanBalik" | "vokal" | "dokumentasi" | "audit";
+type EvidenceTab = "klinis" | "pact" | "umpanBalik" | "vokal" | "dokumentasi" | "audit" | "transkrip";
 
 interface OverrideNoteEntry {
   id: string;
@@ -143,6 +139,232 @@ function parseOverrideNotes(raw: Record<string, unknown> | null | undefined): Ov
     }));
 }
 
+const PACT_FRIENDLY_NAMES: Record<string, string> = {
+  A: "Skor Koneksi (PaCT-A)",
+  B: "Skor Perspektif Pasien (PaCT-B)",
+  C: "Skor Respons Empatik (PaCT-C)",
+  D: "Skor Edukasi Kolaboratif (PaCT-D)",
+  E: "Skor Komunikasi Efektif (PaCT-E)",
+};
+
+function cleanWholeDecimals(text: string): string {
+  return text.replace(/\b(\d+)\.0+\b/g, "$1");
+}
+
+function fixDoubleNegative(text: string): string {
+  return text
+    .replace(/pengurangan\s*[-−]\s*(\d+(?:[.,]\d+)?)/gi, "pengurangan $1")
+    .replace(/penalti\s*(?:=|:)?\s*[-−]\s*(\d+(?:[.,]\d+)?)/gi, "pengurangan $1");
+}
+
+function translateLevelWord(raw: string): string {
+  return fixDoubleNegative(cleanWholeDecimals(raw))
+    .replace(/\bNeeds Improvement\b/gi, "Perlu Perbaikan")
+    .replace(/\bUnsatisfactory\b/gi, "Belum Memadai")
+    .replace(/\bExemplary\b/gi, "Sangat Baik")
+    .replace(/\bCapable\b/gi, "Kompeten")
+    .replace(/\bCompetent\b/gi, "Kompeten")
+    .replace(/\bNovice\b/gi, "Pemula");
+}
+
+function formatSystemAuditEntry(
+  entry: string,
+): { title: string; detail: string; tone: "neutral" | "warn" | "danger" } | null {
+  const raw = (entry || "").trim();
+  if (!raw) return null;
+
+  // Saring baris murni teknis agar hanya muncul di panel Detail Teknis Evaluasi
+  if (/^\[(INIT|LLM|DEBUG|TINJAUAN DOSEN)\b/i.test(raw)) return null;
+
+  // [BOBOT]
+  if (/^\[BOBOT\]/i.test(raw)) {
+    const body = raw.replace(/^\[BOBOT\]\s*/i, "");
+    const komMatch = body.match(/komunikasi[^0-9]*(\d+(?:[.,]\d+)?)\s*%/i);
+    const konMatch = body.match(/konten[^0-9]*(\d+(?:[.,]\d+)?)\s*%/i);
+    if (komMatch && konMatch) {
+      return {
+        title: "Bobot Penilaian",
+        detail: `Konten Klinis ${konMatch[1]}% dan Komunikasi ${komMatch[1]}%.`,
+        tone: "neutral",
+      };
+    }
+    return {
+      title: "Bobot Penilaian",
+      detail: translateLevelWord(body).replace(/\s*\|\s*/g, ", "),
+      tone: "neutral",
+    };
+  }
+
+  // [PACT-INIT]
+  if (/^\[PACT[-_\s]?INIT\]/i.test(raw)) {
+    const body = translateLevelWord(raw.replace(/^\[PACT[-_\s]?INIT\]\s*/i, ""))
+      .replace(/Sesi pendek\s*:\s*False/gi, "sesi normal")
+      .replace(/Sesi pendek\s*:\s*True/gi, "sesi singkat")
+      .replace(/\s*\|\s*/g, ", ")
+      .replace(/\s{2,}/g, " ")
+      .trim();
+    return {
+      title: "Ringkasan Sesi PaCT",
+      detail: body,
+      tone: "neutral",
+    };
+  }
+
+  // [PACT-TOTAL]
+  if (/^\[PACT[-_\s]?TOTAL\]/i.test(raw)) {
+    let body = translateLevelWord(raw.replace(/^\[PACT[-_\s]?TOTAL\]\s*/i, ""))
+      .replace(/\s*\|\s*/g, " → ")
+      .replace(/(\d+)\.(\d+)/g, "$1,$2")
+      .replace(/\s{2,}/g, " ")
+      .trim();
+    return {
+      title: "Total Komunikasi (PaCT)",
+      detail: body,
+      tone: "neutral",
+    };
+  }
+
+  // [KK]
+  if (/^\[KK\]/i.test(raw)) {
+    const body = raw.replace(/^\[KK\]\s*/i, "");
+    const codeMatch = body.match(/\b(KK-\d+[A-Z]?)\b/i);
+    const code = codeMatch ? codeMatch[1].toUpperCase() : "Umum";
+    const parts = body
+      .replace(/\bKK-\d+[A-Z]?\b[:\s-]*/i, "")
+      .split("|")
+      .map((p) => p.trim())
+      .filter(Boolean);
+
+    const descParts: string[] = [];
+    const metaParts: string[] = [];
+    let penaltyStr = "";
+
+    for (const part of parts) {
+      const cleaned = translateLevelWord(part);
+      const penMatch = cleaned.match(/(?:penalti|pengurangan)\s*(?:=|:)?\s*[-−]?\s*(\d+(?:[.,]\d+)?)/i);
+      if (penMatch) {
+        penaltyStr = `pengurangan ${penMatch[1]} poin`;
+        continue;
+      }
+      if (/^pilar\s*=/i.test(cleaned)) {
+        metaParts.push(`Pilar ${cleaned.replace(/^pilar\s*=\s*/i, "").trim()}`);
+      } else if (/^dikoreksi\s*=/i.test(cleaned)) {
+        const isCorrected = /true/i.test(cleaned);
+        metaParts.push(isCorrected ? "sudah dikoreksi" : "tidak dikoreksi");
+      } else if (/^(?:gagal(?:_total)?|dampak)\s*=/i.test(cleaned)) {
+        const val = cleaned.replace(/^(?:gagal(?:_total)?|dampak)\s*=\s*/i, "").trim();
+        if (/true|gagal/i.test(val)) metaParts.push("berdampak menggugurkan");
+        else if (val && !/false/i.test(val)) metaParts.push(val);
+      } else {
+        descParts.push(cleaned.replace(/\s*=\s*/g, ": "));
+      }
+    }
+
+    const mainDesc = descParts.join(", ").replace(/\.$/, "");
+    const detail = [
+      mainDesc || "Tercatat temuan kesalahan kritis",
+      penaltyStr ? `— ${penaltyStr}` : "",
+      metaParts.length > 0 ? `(${metaParts.join(", ")})` : "",
+    ]
+      .filter(Boolean)
+      .join(" ")
+      .replace(/\s+—/g, " —");
+
+    return {
+      title: `Kesalahan Kritis (${code})`,
+      detail: detail.endsWith(".") ? detail : `${detail}.`,
+      tone: "danger",
+    };
+  }
+
+  // [NORMALISASI]
+  if (/^\[NORMALISASI\]/i.test(raw)) {
+    const body = translateLevelWord(raw.replace(/^\[NORMALISASI\]\s*/i, ""))
+      .replace(/\bnot_applicable\b/gi, "tidak berlaku")
+      .replace(/\bskipped\b/gi, "dilewati")
+      .replace(/\s*\|\s*/g, ", ")
+      .trim();
+    return {
+      title: "Penyesuaian Bobot",
+      detail: body,
+      tone: "neutral",
+    };
+  }
+
+  // [PaCT-A] .. [PaCT-E]
+  const pactMatch = raw.match(/^\[PaCT-([A-E])\]\s*(.*)$/i);
+  if (pactMatch) {
+    const letter = pactMatch[1].toUpperCase();
+    const title = PACT_FRIENDLY_NAMES[letter] || `Aspek Komunikasi (PaCT-${letter})`;
+    let body = translateLevelWord(pactMatch[2] || "");
+
+    // Perbaiki format Jendela pembukaan dinamis (PaCT-A) sebelum regex lain
+    body = body.replace(
+      /Jendela pembukaan dinamis\s*:?\s*([A-Z]+-\d+)(?:\s*s\.?d\.?\s*([A-Z]+-\d+))?(?:\s*\([^)]*\))?/gi,
+      (_m, startTurn: string, endTurn?: string) =>
+        !endTurn || startTurn.toUpperCase() === endTurn.toUpperCase()
+          ? `Evaluasi tahap pembukaan difokuskan pada giliran ${startTurn}`
+          : `Evaluasi tahap pembukaan mencakup giliran ${startTurn} hingga ${endTurn}`,
+    );
+
+    // PaCT-E: ubah daftar E-1=False, E-2=True, ... menjadi ringkasan kriteria terpenuhi
+    if (letter === "E") {
+      const eMatches = [...body.matchAll(/\b(E-\d+)\s*=\s*(True|False)\b/gi)];
+      if (eMatches.length > 0) {
+        const passed = eMatches
+          .filter((m) => m[2].toLowerCase() === "true")
+          .map((m) => m[1].toUpperCase());
+        const summaryText =
+          passed.length > 0
+            ? `${passed.length}/${eMatches.length} kriteria terpenuhi (${passed.join(", ")})`
+            : `0/${eMatches.length} kriteria terpenuhi`;
+        body = body.replace(
+          /\bE-\d+\s*=\s*(?:True|False)(?:\s*,\s*E-\d+\s*=\s*(?:True|False))*/gi,
+          summaryText,
+        );
+      }
+    }
+
+    body = body
+      .replace(/\bcue emosi\b/gi, "isyarat emosi")
+      .replace(/kontraproduktif\s*=\s*False/gi, "tanpa perilaku kontraproduktif")
+      .replace(/kontraproduktif\s*=\s*True/gi, "terdapat perilaku kontraproduktif")
+      .replace(/indeks_edukasi_pertama\s*=\s*[^,;.)]+/gi, "")
+      .replace(/\s*\|\s*/g, " — ")
+      .replace(/\(\s*,\s*/g, "(")
+      .replace(/,\s*\)/g, ")")
+      .replace(/\s{2,}/g, " ")
+      .replace(/\s+,/g, ",")
+      .trim();
+
+    return {
+      title,
+      detail: body,
+      tone: "neutral",
+    };
+  }
+
+  // Fallback rapi untuk tag lain (termasuk [WAKTU], [ESKALASI], [STATUS], dll.)
+  const genericMatch = raw.match(/^\[([^\]]+)\]\s*(.*)$/);
+  if (genericMatch) {
+    const tag = genericMatch[1].replace(/[_-]+/g, " ").trim();
+    const detail = translateLevelWord(genericMatch[2] || "")
+      .replace(/\s*\|\s*/g, ", ")
+      .trim();
+    return {
+      title: tag.charAt(0).toUpperCase() + tag.slice(1).toLowerCase(),
+      detail: detail || raw,
+      tone: /eskalasi|peringatan|penalti|gagal|waktu/i.test(tag) ? "warn" : "neutral",
+    };
+  }
+
+  return {
+    title: "Catatan Evaluasi",
+    detail: translateLevelWord(raw).replace(/\s*\|\s*/g, ", "),
+    tone: "neutral",
+  };
+}
+
 export default function DosenRaporReviewPage() {
   const { sessionId: paramSessionId } = useParams();
   const [sp] = useSearchParams();
@@ -178,7 +400,7 @@ export default function DosenRaporReviewPage() {
   // State Form Tinjauan & Override Dosen
   const reviewFormRef = useRef<HTMLDivElement>(null);
   const finalScoreInputRef = useRef<HTMLInputElement>(null);
-  const [formHighlight, setFormHighlight] = useState(false);
+  const [formHighlight] = useState(false);
 
   const [komInput, setKomInput] = useState("");
   const [konInput, setKonInput] = useState("");
@@ -191,13 +413,14 @@ export default function DosenRaporReviewPage() {
   const [alasanAuditInput, setAlasanAuditInput] = useState("");
 
   const [saving, setSaving] = useState(false);
-  const [recalculating, setRecalculating] = useState(false);
   const [saveSuccess, setSaveSuccess] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [reopenModalOpen, setReopenModalOpen] = useState(false);
   const [reopenReason, setReopenReason] = useState("");
   const [reopening, setReopening] = useState(false);
   const [reopenError, setReopenError] = useState<string | null>(null);
+  const [copiedSessionId, setCopiedSessionId] = useState(false);
+  const [showTechnicalLogs, setShowTechnicalLogs] = useState(false);
 
   const handleReopenAttempt = async () => {
     if (!sessionId || reopening) return;
@@ -224,26 +447,6 @@ export default function DosenRaporReviewPage() {
   useEffect(() => {
     setActiveTab(initialTab);
   }, [initialTab]);
-
-  const handleRecalculateOral = async () => {
-    if (!sessionId || recalculating) return;
-    setRecalculating(true);
-    setSaveError(null);
-    setSaveSuccess(null);
-    try {
-      const updated = await recalculateSessionRaporApi(sessionId);
-      setBundle(updated);
-      hydrateFormFromBundle(updated);
-      void qc.invalidateQueries({ queryKey: ["dosen", "antrean"] });
-      void qc.invalidateQueries({ queryKey: ["dosen", "rekap"] });
-      void qc.invalidateQueries({ queryKey: ["dosen", "dashboard"] });
-      setSaveSuccess("Rapor konseling lisan berhasil dievaluasi ulang.");
-    } catch (err) {
-      setSaveError(err instanceof Error ? err.message : "Gagal mengevaluasi ulang rapor.");
-    } finally {
-      setRecalculating(false);
-    }
-  };
 
   const hydrateFormFromBundle = useCallback((res: RaporBundleResponse) => {
     const r = res.rapor;
@@ -332,15 +535,6 @@ export default function DosenRaporReviewPage() {
       setFinalInput(String(calc));
     }
   }, [autoCalcFinal, komInput, konInput, bundle, weights, timePenalties]);
-
-  const handleFocusReviewForm = () => {
-    reviewFormRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
-    setFormHighlight(true);
-    window.setTimeout(() => {
-      finalScoreInputRef.current?.focus();
-    }, 280);
-    window.setTimeout(() => setFormHighlight(false), 1600);
-  };
 
   const handleResetToSystem = () => {
     if (!bundle) return;
@@ -495,7 +689,6 @@ export default function DosenRaporReviewPage() {
 
   const { rapor, session, scenario, student, reviewer, transcript } = bundle;
   const statusMeta = STATUS_BADGE[rapor.status_rapor] || STATUS_BADGE.otomatis;
-  const StatusIcon = statusMeta.icon;
 
   const isUnratable =
     rapor.status_rapor === "tidak_dapat_dinilai" &&
@@ -566,8 +759,8 @@ export default function DosenRaporReviewPage() {
     { key: "pact", label: "Komunikasi" },
     { key: "umpanBalik", label: "Umpan Balik" },
     { key: "vokal", label: "Vokal" },
-    { key: "dokumentasi", label: "Dokumentasi" },
-    { key: "audit", label: "Log Audit", count: auditLogs.length || undefined },
+    { key: "audit", label: "Riwayat Nilai" },
+    { key: "transkrip", label: "Transkrip" },
   ];
 
   return (
@@ -575,7 +768,7 @@ export default function DosenRaporReviewPage() {
       {/* ================================================================
           BAGIAN A: HEADER & RINGKASAN STATUS RAPOR
          ================================================================ */}
-      <header className="space-y-4 border-b border-line pb-5">
+      <header className="space-y-4 border-b border-line pb-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2 text-xs font-medium text-muted">
             <button
@@ -585,119 +778,74 @@ export default function DosenRaporReviewPage() {
             >
               <ArrowLeft size={15} /> Kembali
             </button>
-            <span>/</span>
-            <span className="font-semibold text-olive-600">Detail Rapor &amp; Tinjauan</span>
           </div>
 
           <div data-tour="review-header" className="flex flex-wrap items-center gap-2 print:hidden">
             <button
               type="button"
-              onClick={() => setDrawerOpen(true)}
-              className="inline-flex items-center gap-2 rounded-xl border border-line bg-white px-4 py-2.5 text-xs font-semibold text-navy-900 transition hover:bg-slate-50"
-            >
-              <FileText size={14} /> Lihat Transkrip Lengkap ({transcript.length})
-            </button>
-            <button
-              type="button"
               onClick={() => window.print()}
               className="inline-flex items-center gap-2 rounded-xl border border-line bg-white px-3.5 py-2.5 text-xs font-semibold text-ink transition hover:bg-slate-50"
             >
-              <Printer size={14} /> Cetak / Unduh PDF
-            </button>
-            <button
-              type="button"
-              disabled={recalculating}
-              onClick={() => void handleRecalculateOral()}
-              className="inline-flex items-center gap-2 rounded-xl border border-line bg-white px-3.5 py-2.5 text-xs font-semibold text-muted transition hover:bg-slate-50 hover:text-ink disabled:opacity-50"
-            >
-              {recalculating ? (
-                <Loader2 size={14} className="animate-spin text-navy-900" />
-              ) : (
-                <RefreshCw size={14} />
-              )}
-              {recalculating ? "Mengevaluasi..." : "Evaluasi Ulang"}
+              <Printer size={14} /> Unduh PDF
             </button>
             {String(session.mode || "praktikum").toLowerCase() === "praktikum" && (
-              <>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setReopenError(null);
-                    setReopenReason("");
-                    setReopenModalOpen(true);
-                  }}
-                  className={cn(
-                    "inline-flex items-center gap-2 rounded-xl px-3.5 py-2.5 text-xs font-semibold transition",
-                    isInsufficientData || isUnratable
-                      ? "border border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100"
-                      : "border border-line bg-white text-muted hover:bg-slate-50 hover:text-ink",
-                  )}
-                >
-                  <RotateCcw size={14} /> Buka Percobaan Ulang
-                </button>
-                <button
-                  type="button"
-                  disabled={isUnratable}
-                  onClick={handleFocusReviewForm}
-                  className="inline-flex items-center gap-2 rounded-xl bg-navy-900 px-4 py-2.5 text-xs font-semibold text-white transition hover:bg-navy-800 disabled:cursor-not-allowed disabled:opacity-45"
-                >
-                  <PencilLine size={14} /> Ubah / Tinjau Nilai
-                </button>
-              </>
-            )}
-          </div>
-        </div>
-
-        {/* Identitas Mahasiswa, Sesi & Badge Status */}
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div className="space-y-1.5">
-            <div className="flex flex-wrap items-center gap-2.5">
-              <h1 className="text-2xl font-bold text-navy-900 sm:text-3xl">
-                {student?.nama_lengkap || "Praktikan"}
-              </h1>
-              <span
+              <button
+                type="button"
+                onClick={() => {
+                  setReopenError(null);
+                  setReopenReason("");
+                  setReopenModalOpen(true);
+                }}
                 className={cn(
-                  "inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold",
-                  statusMeta.cls,
+                  "inline-flex items-center gap-2 rounded-xl px-3.5 py-2.5 text-xs font-semibold transition",
+                  isInsufficientData || isUnratable
+                    ? "border border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100"
+                    : "border border-line bg-white text-muted hover:bg-slate-50 hover:text-ink",
                 )}
               >
-                <StatusIcon size={13} /> {statusMeta.label}
-              </span>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
-              <span className="font-mono font-semibold text-ink">{student?.nomor_induk || "—"}</span>
-              {student?.nama_kelas && (
-                <>
-                  <span>·</span>
-                  <span className="font-medium text-ink">{student.nama_kelas}</span>
-                </>
-              )}
-              <span>·</span>
-              <span className="font-semibold text-navy-900">
-                {scenario.kode_skenario || "—"} v{scenario.versi || "0.1"}
-              </span>
-              <span>{scenario.judul || "Skenario Praktikum"}</span>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted">
-              <span className="inline-flex items-center gap-1">
-                <Calendar size={13} /> Selesai{" "}
-                {formatDateTimeWib(session.waktu_selesai || session.waktu_mulai)}
-              </span>
-              <span className="inline-flex items-center gap-1 tabular-nums">
-                <Clock size={13} /> Durasi {formatMmSs(durationSec)}
-              </span>
-              <span className="inline-flex items-center gap-1 tabular-nums">
-                <MessageSquare size={13} />{" "}
-                {session.jumlah_giliran_valid ?? session.jumlah_giliran_mahasiswa ?? 0} giliran valid
-              </span>
-              <span className="font-mono text-[11px]">{sessionCode}</span>
-            </div>
+                <RotateCcw size={14} /> Buka Percobaan Ulang
+              </button>
+            )}
+            <Link
+              to={`/dosen/dokumentasi/penilaian?sesi=${encodeURIComponent(sessionId)}`}
+              className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl bg-navy-900 px-4 py-2.5 text-xs font-semibold text-white shadow-sm transition hover:bg-navy-800 print:hidden"
+            >
+              <ClipboardCheck size={14} /> Penilaian Dokumentasi
+            </Link>
           </div>
         </div>
 
-        {/* Kartu Perbandingan Nilai Sistem vs. Nilai Resmi (bisa diklik untuk lihat asal perhitungan) */}
+        {/* Identitas Mahasiswa & Skenario (2 baris ringkas) */}
+        <div className="space-y-1.5">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <h1 className="text-2xl font-bold text-navy-900 sm:text-3xl">
+              {student?.nama_lengkap || "Praktikan"}
+            </h1>
+            <span
+              className={cn(
+                "inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold",
+                statusMeta.cls,
+              )}
+            >
+              {statusMeta.label}
+            </span>
+            <span className="text-xs text-muted">
+              <b className="font-mono font-bold text-navy-900">{student?.nomor_induk || "—"}</b>
+              {student?.nama_kelas ? ` · ${student.nama_kelas}` : ""}
+            </span>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <p className="text-base font-bold text-navy-900 sm:text-lg">
+              {scenario.judul || "Skenario Praktikum"}
+            </p>
+            <span className="rounded-md bg-sky-50 px-2 py-0.5 font-mono text-xs font-semibold text-navy-900">
+              {scenario.kode_skenario || "—"} v{scenario.versi || "0.1"}
+            </span>
+          </div>
+        </div>
+
+        {/* Kartu Perbandingan Nilai Sistem vs. Nilai Resmi */}
         <div className="grid gap-4 md:grid-cols-2">
           <div
             role="button"
@@ -709,69 +857,66 @@ export default function DosenRaporReviewPage() {
                 setScoreModalTarget("gabungan");
               }
             }}
-            className="flex h-full cursor-pointer flex-col justify-between rounded-2xl border border-line bg-white p-5 transition hover:border-navy-900/35 hover:shadow-sm"
+            className="flex h-full cursor-pointer flex-col justify-between rounded-2xl border border-line border-t-[3px] border-t-slate-400 bg-white p-5 transition hover:border-navy-900/35 hover:shadow-sm focus:outline-none focus:ring-2 focus:ring-navy-900/20"
           >
             <div>
               <div className="flex items-start justify-between gap-2">
-                <div>
-                  <p className="flex min-h-5 items-center text-xs font-semibold text-muted">
-                    Nilai Gabungan Sistem
-                  </p>
-                  <div className="mt-1.5 flex min-h-9 items-baseline gap-2">
-                    <span className="text-3xl font-bold tabular-nums text-navy-900">
-                      {sysFinal ?? "—"}
-                    </span>
-                    <span className="text-xs text-muted">/ 100</span>
-                    {sysFinalRaw != null && (
-                      <span className="text-xs tabular-nums text-muted">
-                        ({Number(sysFinalRaw).toFixed(2)})
-                      </span>
-                    )}
-                  </div>
-                </div>
-                <span className="inline-flex min-h-5 items-center gap-1 text-[11px] font-medium text-muted">
-                  <Info size={13} /> Rincian
+                <p className="text-xs font-semibold text-muted">Nilai Gabungan Sistem</p>
+                <span className="text-xs font-medium text-muted underline underline-offset-2">
+                  Rincian
                 </span>
               </div>
+              <div className="mt-3 flex items-baseline gap-2">
+                <span className="text-3xl font-bold tabular-nums text-navy-900">
+                  {sysFinal ?? "—"}
+                </span>
+                <span className="text-xs text-muted">/ 100</span>
+                {sysFinalRaw != null && (
+                  <span className="text-xs tabular-nums text-muted">
+                    (dibulatkan dari {Number(sysFinalRaw).toFixed(2).replace(".", ",")})
+                  </span>
+                )}
+              </div>
               {(timePenalties.overtime > 0 || timePenalties.late > 0) && (
-                <div className="mt-2.5 flex flex-wrap gap-1.5">
+                <div className="mt-3 flex flex-wrap gap-1.5">
                   {timePenalties.overtime > 0 && (
-                    <span className="rounded-md bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-900">
+                    <span className="rounded-full border border-amber-300 bg-amber-100/80 px-2.5 py-0.5 text-[11px] font-semibold text-amber-900">
                       Lebih waktu simulasi: −{Math.round(timePenalties.overtime)} poin
                     </span>
                   )}
                   {timePenalties.late > 0 && (
-                    <span className="rounded-md bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-900">
+                    <span className="rounded-full border border-amber-300 bg-amber-100/80 px-2.5 py-0.5 text-[11px] font-semibold text-amber-900">
                       Terlambat tenggat: −{Math.round(timePenalties.late)} poin
                     </span>
                   )}
                 </div>
               )}
             </div>
-            <div className="mt-auto pt-3">
-              <div className="flex min-h-8 flex-wrap items-center gap-3 border-t border-line pt-3 text-xs text-muted tabular-nums">
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setScoreModalTarget("komunikasi");
-                }}
-                className="-ml-2 rounded-lg px-2 py-1 transition hover:bg-slate-100 hover:text-navy-900"
-              >
-                Komunikasi ({weights.komPct}%):{" "}
-                <b className="text-ink">{rapor.skor_komunikasi_tampil ?? "—"}</b>
-              </button>
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setScoreModalTarget("konten");
-                }}
-                className="rounded-lg px-2 py-1 transition hover:bg-slate-100 hover:text-navy-900"
-              >
-                Konten Klinis ({weights.konPct}%):{" "}
-                <b className="text-ink">{rapor.skor_konten_tampil ?? "—"}</b>
-              </button>
+            <div className="mt-4 border-t border-line pt-3 text-xs text-muted tabular-nums">
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setScoreModalTarget("komunikasi");
+                  }}
+                  className="rounded-md px-1 py-0.5 transition hover:bg-slate-100 hover:text-navy-900"
+                >
+                  Komunikasi ({weights.komPct}%):{" "}
+                  <b className="text-navy-900">{rapor.skor_komunikasi_tampil ?? "—"}</b>
+                </button>
+                <span className="text-slate-300">·</span>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setScoreModalTarget("konten");
+                  }}
+                  className="rounded-md px-1 py-0.5 transition hover:bg-slate-100 hover:text-navy-900"
+                >
+                  Konten Klinis ({weights.konPct}%):{" "}
+                  <b className="text-navy-900">{rapor.skor_konten_tampil ?? "—"}</b>
+                </button>
               </div>
             </div>
           </div>
@@ -786,52 +931,73 @@ export default function DosenRaporReviewPage() {
                 setScoreModalTarget("akhir");
               }
             }}
-            className="flex h-full cursor-pointer flex-col justify-between rounded-2xl border border-navy-900/20 bg-navy-900 p-5 text-white transition hover:bg-navy-800"
+            className="flex h-full cursor-pointer flex-col justify-between rounded-2xl border border-line border-t-[3px] border-t-navy-900 bg-sky-50/70 p-5 text-ink transition hover:border-navy-900/35 hover:shadow-sm focus:outline-none focus:ring-2 focus:ring-navy-900/20"
           >
             <div>
               <div className="flex items-start justify-between gap-2">
-                <div>
-                  <p className="flex min-h-5 items-center text-xs font-medium text-sky-200">
-                    Nilai Resmi Akhir
-                  </p>
-                  <div className="mt-1.5 flex min-h-9 items-baseline gap-2">
-                    <span className="text-3xl font-bold tabular-nums">
-                      {officialFinal ?? "—"}
-                    </span>
-                    <span className="text-xs text-sky-200">/ 100</span>
-                    {rapor.is_overridden &&
-                      sysFinal != null &&
-                      officialFinal != null &&
-                      officialFinal !== sysFinal && (
-                        <span className="rounded-md bg-gold-400 px-2 py-0.5 text-[11px] font-bold text-navy-900 tabular-nums">
-                          {officialFinal - sysFinal > 0
-                            ? `+${officialFinal - sysFinal}`
-                            : officialFinal - sysFinal}{" "}
-                          vs sistem
-                        </span>
-                      )}
-                  </div>
-                </div>
-                <span className="inline-flex min-h-5 items-center gap-1 text-[11px] font-medium text-sky-200">
-                  <Info size={13} /> Rincian
+                <p className="text-xs font-bold text-navy-900">Nilai Resmi Akhir</p>
+                <span className="text-xs font-medium text-muted underline underline-offset-2">
+                  Rincian
                 </span>
+              </div>
+              <div className="mt-3 flex items-baseline gap-2">
+                <span className="text-5xl font-bold leading-none tabular-nums text-navy-900">
+                  {officialFinal ?? "—"}
+                </span>
+                <span className="text-xs text-muted">/ 100</span>
+                {rapor.is_overridden &&
+                  sysFinal != null &&
+                  officialFinal != null &&
+                  officialFinal !== sysFinal && (
+                    <span className="rounded-md bg-gold-400 px-2 py-0.5 text-[11px] font-bold text-navy-900 tabular-nums">
+                      {officialFinal - sysFinal > 0
+                        ? `+${officialFinal - sysFinal}`
+                        : officialFinal - sysFinal}{" "}
+                      vs sistem
+                    </span>
+                  )}
               </div>
             </div>
 
-            <div className="mt-auto pt-3">
-              <div className="flex min-h-8 flex-wrap items-center justify-between gap-2 border-t border-white/15 pt-3 text-xs text-sky-100">
+            <div className="mt-4 border-t border-line/80 pt-3 text-xs text-muted">
               {rapor.is_overridden || rapor.waktu_ditinjau ? (
                 <span className="inline-flex items-center gap-1.5">
-                  <UserCheck size={13} className="text-gold-400" />
+                  <UserCheck size={13} className="text-navy-900" />
                   Ditinjau oleh{" "}
-                  <b className="text-white">{reviewer?.nama_lengkap || "Dosen Penguji"}</b> ·{" "}
+                  <b className="text-ink">{reviewer?.nama_lengkap || "Dosen Penguji"}</b> ·{" "}
                   {formatDateTimeWib(rapor.waktu_ditinjau)}
                 </span>
               ) : (
-                <span>Belum ada penyesuaian dosen. Klik kartu untuk lihat asal nilai.</span>
+                <span>Belum disesuaikan dosen</span>
               )}
-              </div>
             </div>
+          </div>
+        </div>
+
+        {/* Bar Metadata Sesi di bawah kartu nilai */}
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3 text-xs text-muted">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 tabular-nums">
+            <span>Selesai {formatDateTimeWib(session.waktu_selesai || session.waktu_mulai)}</span>
+            <span>·</span>
+            <span>Durasi {formatMmSs(durationSec)}</span>
+            <span>·</span>
+            <span>
+              {session.jumlah_giliran_valid ?? session.jumlah_giliran_mahasiswa ?? 0} giliran valid
+            </span>
+          </div>
+          <div className="flex items-center gap-2 font-mono text-[11px]">
+            <span>ID sesi: {sessionCode}</span>
+            <button
+              type="button"
+              onClick={() => {
+                void navigator.clipboard?.writeText(sessionCode);
+                setCopiedSessionId(true);
+                window.setTimeout(() => setCopiedSessionId(false), 1800);
+              }}
+              className="font-sans font-semibold text-navy-900 underline underline-offset-2 transition hover:text-navy-800 print:hidden"
+            >
+              {copiedSessionId ? "Tersalin" : "Salin ID"}
+            </button>
           </div>
         </div>
       </header>
@@ -840,9 +1006,9 @@ export default function DosenRaporReviewPage() {
           GRID UTAMA: BAGIAN B (BUKTI EVALUASI) + BAGIAN C (FORM OVERRIDE)
          ================================================================ */}
       <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_390px] print:block">
-        {/* BAGIAN B: PANEL BUKTI EVALUASI (TANPA TAB TRANSKRIP) */}
+        {/* BAGIAN B: PANEL BUKTI EVALUASI */}
         <section data-tour="review-evidence" className="min-w-0 space-y-4">
-          <div className="flex flex-wrap gap-1.5 rounded-2xl border border-line bg-white p-1.5">
+          <div className="flex flex-wrap items-center justify-between gap-1 rounded-2xl border border-line bg-white p-1.5 print:hidden">
             {tabs.map((tab) => {
               const active = activeTab === tab.key;
               return (
@@ -851,7 +1017,7 @@ export default function DosenRaporReviewPage() {
                   type="button"
                   onClick={() => setActiveTab(tab.key)}
                   className={cn(
-                    "inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold transition",
+                    "inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs font-semibold whitespace-nowrap transition",
                     active
                       ? "bg-navy-900 text-white"
                       : "text-muted hover:bg-slate-100 hover:text-ink",
@@ -1450,47 +1616,160 @@ export default function DosenRaporReviewPage() {
             />
           )}
 
-          {/* TAB 6: LOG AUDIT SISTEM */}
-          {activeTab === "audit" && (
-            <div className="rounded-2xl border border-line bg-white p-5">
-              <div className="flex items-center gap-2 border-b border-line pb-3">
-                <History size={16} className="text-navy-900" />
-                <div>
-                  <h2 className="text-sm font-bold text-navy-900">
-                    Log Audit Sistem &amp; Riwayat Perubahan Nilai
-                  </h2>
-                  <p className="text-xs text-muted">
-                    Setiap evaluasi otomatis dan perubahan nilai oleh dosen terekam kronologis.
-                  </p>
-                </div>
-              </div>
+          {/* TAB 6: RIWAYAT NILAI (RAMAH DOSEN + DETAIL TEKNIS COLLAPSIBLE) */}
+          {activeTab === "audit" && (() => {
+            const dosenLogs = auditLogs.filter((entry) =>
+              entry.trim().toUpperCase().startsWith("[TINJAUAN DOSEN]"),
+            );
+            const systemSummaries = auditLogs
+              .map((entry) => formatSystemAuditEntry(entry))
+              .filter((x): x is NonNullable<typeof x> => x !== null);
 
-              {auditLogs.length === 0 ? (
-                <p className="py-10 text-center text-xs text-muted">
-                  Belum ada catatan audit tersimpan.
-                </p>
-              ) : (
-                <ul className="mt-4 space-y-2">
-                  {auditLogs.map((entry, idx) => {
-                    const isDosenLog = entry.startsWith("[TINJAUAN DOSEN]");
-                    return (
-                      <li
-                        key={`${idx}-${entry.slice(0, 24)}`}
-                        className={cn(
-                          "rounded-xl border px-3.5 py-2.5 text-xs leading-relaxed",
-                          isDosenLog
-                            ? "border-navy-900/20 bg-sky-50/70 font-medium text-navy-900"
-                            : "border-line bg-cream/60 font-mono text-[11px] text-muted",
-                        )}
-                      >
-                        {entry}
-                      </li>
-                    );
-                  })}
-                </ul>
-              )}
-            </div>
-          )}
+            return (
+              <div className="space-y-4">
+                {/* Bagian 1: Riwayat Perubahan Nilai Dosen */}
+                <div className="rounded-2xl border border-line bg-white p-5">
+                  <div className="flex items-center gap-2 border-b border-line pb-3">
+                    <UserCheck size={16} className="text-navy-900" />
+                    <div>
+                      <h2 className="text-sm font-bold text-navy-900">
+                        Riwayat Perubahan Nilai Dosen
+                      </h2>
+                      <p className="text-xs text-muted">
+                        Catatan penetapan nilai awal sistem dan penyesuaian manual oleh dosen.
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="mt-4 space-y-2.5">
+                    <div className="rounded-xl border border-line bg-slate-50/70 px-3.5 py-2.5 text-xs">
+                      <p className="font-semibold text-navy-900">
+                        Nilai Awal Sistem: {sysFinal ?? "—"} / 100
+                        {sysFinalRaw != null
+                          ? ` (dibulatkan dari ${Number(sysFinalRaw).toFixed(2).replace(".", ",")})`
+                          : ""}
+                      </p>
+                      <p className="mt-0.5 text-muted">
+                        Komunikasi ({weights.komPct}%): {rapor.skor_komunikasi_tampil ?? "—"} ·
+                        Konten Klinis ({weights.konPct}%): {rapor.skor_konten_tampil ?? "—"}
+                      </p>
+                    </div>
+
+                    {dosenLogs.length > 0 ? (
+                      <ul className="space-y-2">
+                        {dosenLogs.map((entry, idx) => (
+                          <li
+                            key={`dosen-${idx}`}
+                            className="rounded-xl border border-navy-900/20 bg-sky-50/70 px-3.5 py-2.5 text-xs leading-relaxed text-navy-900"
+                          >
+                            {entry.replace(/^\[TINJAUAN DOSEN\]\s*/i, "")}
+                          </li>
+                        ))}
+                      </ul>
+                    ) : rapor.is_overridden || rapor.waktu_ditinjau ? (
+                      <div className="rounded-xl border border-navy-900/20 bg-sky-50/70 px-3.5 py-2.5 text-xs text-navy-900">
+                        Ditinjau oleh <b>{reviewer?.nama_lengkap || "Dosen Penguji"}</b> pada{" "}
+                        {formatDateTimeWib(rapor.waktu_ditinjau)} — Nilai Resmi Akhir:{" "}
+                        <b>{officialFinal ?? "—"} / 100</b>.
+                      </div>
+                    ) : (
+                      <p className="rounded-xl border border-dashed border-line bg-cream/50 px-3.5 py-2.5 text-xs text-muted">
+                        Belum ada revisi manual dari dosen. Rapor saat ini masih menggunakan nilai
+                        draf dari sistem.
+                      </p>
+                    )}
+                  </div>
+                </div>
+
+                {/* Bagian 2: Rincian Perhitungan Sistem (Bahasa Umum) */}
+                <div className="rounded-2xl border border-line bg-white p-5">
+                  <div className="flex items-center gap-2 border-b border-line pb-3">
+                    <History size={16} className="text-navy-900" />
+                    <div>
+                      <h2 className="text-sm font-bold text-navy-900">
+                        Rincian Perhitungan Sistem
+                      </h2>
+                      <p className="text-xs text-muted">
+                        Ringkasan proses perhitungan nilai dalam bahasa yang mudah dipahami.
+                      </p>
+                    </div>
+                  </div>
+
+                  {systemSummaries.length === 0 ? (
+                    <p className="py-8 text-center text-xs text-muted">
+                      Belum ada rincian perhitungan sistem yang tercatat.
+                    </p>
+                  ) : (
+                    <ul className="mt-4 space-y-2">
+                      {systemSummaries.map((item, idx) => (
+                        <li
+                          key={`sys-${idx}`}
+                          className={cn(
+                            "rounded-xl border px-3.5 py-2.5 text-xs leading-relaxed",
+                            item.tone === "danger"
+                              ? "border-red-200 bg-red-50/60 text-red-900"
+                              : item.tone === "warn"
+                                ? "border-amber-200 bg-amber-50/60 text-amber-950"
+                                : "border-line bg-cream/50 text-ink",
+                          )}
+                        >
+                          <span className="font-semibold text-navy-900">{item.title}:</span>{" "}
+                          <span>{item.detail}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+
+                {/* Bagian 3: Detail Teknis Evaluasi (Collapsible, tertutup secara default) */}
+                {auditLogs.length > 0 && (
+                  <div className="rounded-2xl border border-line bg-white p-4">
+                    <button
+                      type="button"
+                      onClick={() => setShowTechnicalLogs((v) => !v)}
+                      className="flex w-full items-center justify-between gap-2 text-left text-xs font-semibold text-muted transition hover:text-navy-900"
+                    >
+                      <span>
+                        {showTechnicalLogs
+                          ? `Sembunyikan Log Teknis Evaluasi (${auditLogs.length} baris)`
+                          : `Lihat Log Teknis Evaluasi (${auditLogs.length} baris)`}
+                      </span>
+                      {showTechnicalLogs ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
+                    </button>
+
+                    {showTechnicalLogs && (
+                      <ul className="mt-3 space-y-1.5 border-t border-line pt-3">
+                        {auditLogs.map((entry, idx) => (
+                          <li
+                            key={`raw-${idx}-${entry.slice(0, 20)}`}
+                            className="rounded-lg border border-line/80 bg-slate-50 px-3 py-2 font-mono text-[11px] leading-relaxed text-muted"
+                          >
+                            {entry}
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                )}
+              </div>
+            );
+          })()}
+
+          {/* TAB 7: TRANSKRIP PERCAKAPAN (INLINE, SAMA SEPERTI RAPOR EVALUASI) */}
+          <div className={cn(activeTab !== "transkrip" && "hidden print:block")}>
+            <TranscriptDrawer
+              open={activeTab === "transkrip"}
+              inline
+              onClose={() => {}}
+              sessionCode={sessionCode}
+              durationSec={durationSec}
+              transcript={transcript}
+              clinicalItems={clinicalItems}
+              pactCriteria={pactCriteria}
+              criticalErrors={kkItems}
+              studentSpeakerLabel="Mahasiswa"
+            />
+          </div>
         </section>
 
         {/* ================================================================

@@ -6,21 +6,26 @@ import {
   AlertTriangle,
   ArrowRight,
   Award,
+  BarChart2,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
   ClipboardCheck,
   Clock,
   Download,
+  Eye,
   Flag,
   Loader2,
   RotateCcw,
   Search,
   ShieldAlert,
+  Users,
+  X,
 } from "lucide-react";
 import { useAuthStore } from "@/store/authStore";
 import {
   fetchDosenRecapApi,
+  type ClinicalRadarItem,
   type RecapStatusFilter,
   type RecapStudentRow,
   type RecapTaskScoreCell,
@@ -28,6 +33,14 @@ import {
 import { cn } from "@/lib/utils";
 
 const PAGE_SIZES = [10, 25, 50] as const;
+
+const PILLAR_CRITERIA_DESC: Record<string, string> = {
+  A: "Sapaan, perkenalan, konfirmasi identitas, dan penggalian keluhan awal pasien.",
+  B: "Menggali riwayat pengobatan, kebiasaan, pemahaman, dan kekhawatiran pasien.",
+  C: "Menanggapi isyarat emosi, kekhawatiran, dan keluhan pasien secara hangat dan suportif.",
+  D: "Penyampaian informasi obat terstruktur, diskusi aturan pakai, dan cek pemahaman (teach-back).",
+  E: "Penggunaan bahasa awam yang jelas tanpa jargon medis, alur logis, dan penutup profesional.",
+};
 
 const STATUS_META: Record<
   RecapStudentRow["status_ringkas"],
@@ -155,6 +168,20 @@ export default function RekapKelasPage() {
 
   const [pageSize, setPageSize] = useState<number>(10);
   const [page, setPage] = useState<number>(1);
+  const [radarTab, setRadarTab] = useState<
+    "semua" | "kesalahan_kritis" | "butir_terlewat"
+  >("semua");
+  const [radarModalOpen, setRadarModalOpen] = useState(false);
+
+  // Tutup modal Radar Kesalahan Klinis dengan tombol Escape
+  useEffect(() => {
+    if (!radarModalOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setRadarModalOpen(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [radarModalOpen]);
 
   // Debounce pencarian ringan agar tidak spam request saat mengetik
   useEffect(() => {
@@ -261,8 +288,136 @@ export default function RekapKelasPage() {
   };
 
   const pactAggregate = data?.pact_aggregate ?? [];
-  const weakestPillar = data?.weakest_pillar ?? null;
   const radarItems = data?.clinical_error_radar ?? [];
+
+  // Tangani nilai terlemah & terkuat (termasuk seri/tie) pada 5 Pilar Komunikasi
+  const {
+    weakestPillars,
+    weakestPillarLabel,
+    strongestPillarLabel,
+    overallPactAvg,
+  } = useMemo(() => {
+    const scored = pactAggregate.filter(
+      (p): p is typeof p & { rata_rata: number } => p.rata_rata !== null,
+    );
+    if (scored.length === 0) {
+      return {
+        weakestPillars: [] as string[],
+        weakestPillarLabel: "",
+        strongestPillarLabel: "",
+        overallPactAvg: null as number | null,
+      };
+    }
+    const formatPillarList = (codes: string[]) =>
+      codes.length === 1
+        ? `Pilar ${codes[0]}`
+        : codes.length === 2
+          ? `Pilar ${codes[0]} & ${codes[1]}`
+          : `Pilar ${codes.slice(0, -1).join(", ")} & ${codes[codes.length - 1]}`;
+
+    const minVal = Math.min(...scored.map((p) => p.rata_rata));
+    const maxVal = Math.max(...scored.map((p) => p.rata_rata));
+    const tiedWeakest = scored
+      .filter((p) => Math.abs(p.rata_rata - minVal) < 0.05)
+      .map((p) => p.kode);
+    const tiedStrongest = scored
+      .filter((p) => Math.abs(p.rata_rata - maxVal) < 0.05)
+      .map((p) => p.kode);
+    const avg =
+      scored.reduce((acc, p) => acc + p.rata_rata, 0) / scored.length;
+    return {
+      weakestPillars: tiedWeakest,
+      weakestPillarLabel: formatPillarList(tiedWeakest),
+      strongestPillarLabel: formatPillarList(tiedStrongest),
+      overallPactAvg: avg,
+    };
+  }, [pactAggregate]);
+
+  const radarCounts = useMemo(() => {
+    let kritis = 0;
+    let terlewat = 0;
+    for (const item of radarItems) {
+      if (item.tipe === "kesalahan_kritis") kritis += 1;
+      else terlewat += 1;
+    }
+    return {
+      semua: radarItems.length,
+      kesalahan_kritis: kritis,
+      butir_terlewat: terlewat,
+    };
+  }, [radarItems]);
+
+  const filteredRadarItems = useMemo(() => {
+    if (radarTab === "semua") return radarItems;
+    return radarItems.filter((item) => item.tipe === radarTab);
+  }, [radarItems, radarTab]);
+
+  const renderRadarItem = (item: ClinicalRadarItem) => {
+    const isCritical = item.tipe === "kesalahan_kritis";
+    const kodeSkenario = (
+      item as ClinicalRadarItem & { kode_skenario?: string }
+    ).kode_skenario;
+    const denom =
+      item.persentase > 0
+        ? Math.max(
+            item.jumlah_praktikan,
+            Math.round((item.jumlah_praktikan * 100) / item.persentase),
+          )
+        : summary.total_sesi_dinilai;
+
+    return (
+      <div
+        key={`${item.tipe}-${kodeSkenario ?? ""}-${item.kode}-${item.judul}`}
+        className="rounded-xl border border-line bg-cream/60 p-3"
+      >
+        <div className="flex items-start justify-between gap-2">
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span
+                className={cn(
+                  "inline-flex items-center gap-1 rounded px-1.5 py-0.5 font-mono text-[10px] font-bold",
+                  isCritical
+                    ? "bg-red-100 text-red-700"
+                    : "bg-gold-100 text-amber-900",
+                )}
+              >
+                {isCritical && <ShieldAlert size={10} />}
+                {item.kode}
+              </span>
+              {kodeSkenario && (
+                <span className="rounded bg-slate-200/80 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-navy-900">
+                  {kodeSkenario}
+                </span>
+              )}
+              <span className="text-[11px] text-muted">{item.kategori}</span>
+            </div>
+            <p className="mt-1 line-clamp-2 text-xs font-semibold text-ink">
+              {item.judul}
+            </p>
+          </div>
+
+          <div className="shrink-0 text-right tabular-nums">
+            <p className="text-xs font-bold text-navy-900">
+              {item.jumlah_praktikan}/{denom} praktikan
+            </p>
+            <p className="text-[11px] text-muted">
+              {item.persentase.toFixed(0)}%
+            </p>
+          </div>
+        </div>
+
+        <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-slate-200/80">
+          <div
+            className={cn(
+              "h-full rounded-full",
+              isCritical ? "bg-red-600" : "bg-gold-400",
+            )}
+            style={{ width: `${Math.min(100, item.persentase)}%` }}
+          />
+        </div>
+      </div>
+    );
+  };
 
   const handleExportCsv = () => {
     if (!students.length) return;
@@ -573,27 +728,34 @@ export default function RekapKelasPage() {
 
         {/* 2 Panel Analitik: Agregat 5 Pilar PaCT + Radar Kesalahan Klinis */}
         <div className="grid gap-5 lg:grid-cols-[1.1fr_1fr]">
-          {/* Skor Agregat PaCT */}
-          <div className="rounded-2xl border border-line bg-white p-5">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <h2 className="text-sm font-bold text-navy-900">
-                  Skor Agregat PaCT (5 Pilar Komunikasi)
-                </h2>
-                <p className="mt-0.5 text-xs text-muted">
-                  Rata-rata capaian komunikasi praktikan pada cakupan filter aktif.
-                </p>
-              </div>
-              {weakestPillar && (
-                <span className="rounded-full bg-gold-100 px-2.5 py-1 text-[11px] font-semibold text-amber-900">
-                  Pilar terlemah: Pilar {weakestPillar}
-                </span>
+          {/* Capaian 5 Pilar Komunikasi */}
+          <div className="flex flex-col rounded-2xl border border-line bg-white p-5">
+            <div>
+              <h2 className="text-sm font-bold text-navy-900">
+                Capaian 5 Pilar Komunikasi
+              </h2>
+              <p className="mt-0.5 text-xs text-muted">
+                Rata-rata capaian komunikasi praktikan berdasarkan 5 pilar KIE.
+              </p>
+
+              {weakestPillars.length > 0 && (
+                <div className="mt-3 flex flex-wrap items-center gap-2">
+                  <span className="rounded-full bg-gold-100 px-2.5 py-1 text-[11px] font-semibold text-amber-900">
+                    Pilar terlemah: {weakestPillarLabel}
+                  </span>
+                  {strongestPillarLabel && (
+                    <span className="rounded-full bg-olive-100 px-2.5 py-1 text-[11px] font-semibold text-olive-700">
+                      Pilar terkuat: {strongestPillarLabel}
+                    </span>
+                  )}
+                </div>
               )}
             </div>
 
-            <div className="mt-5 space-y-3.5">
+            <div className="my-5 flex flex-1 flex-col justify-between gap-4">
               {pactAggregate.map((p) => {
-                const isWeakest = weakestPillar === p.kode;
+                const isWeakest = weakestPillars.includes(p.kode);
+                const criteriaDesc = PILLAR_CRITERIA_DESC[p.kode];
                 return (
                   <div key={p.kode} className="space-y-1.5">
                     <div className="flex items-center justify-between gap-2 text-xs">
@@ -612,6 +774,11 @@ export default function RekapKelasPage() {
                         {p.rata_rata !== null ? `${p.rata_rata.toFixed(1)}` : "—"}
                       </span>
                     </div>
+                    {criteriaDesc && (
+                      <p className="text-[11px] leading-snug text-slate-500">
+                        {criteriaDesc}
+                      </p>
+                    )}
                     <div className="h-2 w-full overflow-hidden rounded-full bg-slate-100">
                       <div
                         className={cn(
@@ -625,77 +792,97 @@ export default function RekapKelasPage() {
                 );
               })}
             </div>
+
+            {/* Footer info statis (non-interaktif, tanpa border tombol) */}
+            <div className="mt-4 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 rounded-xl bg-slate-50/80 px-3 py-2.5 text-xs text-muted">
+              <span className="inline-flex items-center gap-1.5">
+                <BarChart2 size={13} className="text-navy-900/70" />
+                Rata-rata Nilai Komunikasi:{" "}
+                <strong className="font-bold tabular-nums text-navy-900">
+                  {overallPactAvg !== null ? `${overallPactAvg.toFixed(1)} / 100` : "—"}
+                </strong>
+              </span>
+              <span aria-hidden="true">·</span>
+              <span className="inline-flex items-center gap-1.5">
+                <Users size={13} className="text-navy-900/70" />
+                Sesi Dievaluasi:{" "}
+                <strong className="font-bold tabular-nums text-navy-900">
+                  {summary.total_sesi_dinilai} Sesi
+                </strong>
+              </span>
+            </div>
           </div>
 
           {/* Radar Kesalahan Klinis */}
-          <div className="rounded-2xl border border-line bg-white p-5">
-            <div className="flex items-center justify-between gap-2">
-              <div>
-                <h2 className="text-sm font-bold text-navy-900">Radar Kesalahan Klinis</h2>
-                <p className="mt-0.5 text-xs text-muted">
-                  Temuan kesalahan kritis &amp; butir klinis yang paling sering terlewat.
-                </p>
+          <div className="flex flex-col justify-between rounded-2xl border border-line bg-white p-5">
+            <div>
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-sm font-bold text-navy-900">Radar Kesalahan Klinis</h2>
+                  <p className="mt-0.5 text-xs text-muted">
+                    Temuan kesalahan kritis &amp; butir klinis yang paling sering terlewat.
+                  </p>
+                </div>
+                <span className="text-xs text-muted tabular-nums">
+                  {summary.total_sesi_dinilai} sesi dinilai
+                </span>
               </div>
-              <span className="text-xs text-muted tabular-nums">
-                {summary.total_sesi_dinilai} sesi dinilai
-              </span>
-            </div>
 
-            {radarItems.length === 0 ? (
-              <div className="mt-6 rounded-xl border border-dashed border-line bg-cream px-4 py-8 text-center text-xs text-muted">
-                Belum ada temuan kesalahan klinis tercatat pada cakupan filter ini.
-              </div>
-            ) : (
-              <div className="mt-4 space-y-3">
-                {radarItems.map((item) => {
-                  const isCritical = item.tipe === "kesalahan_kritis";
+              {/* Filter tab kecil */}
+              <div className="mt-3 flex flex-wrap gap-1.5">
+                {(
+                  [
+                    { key: "semua", label: `Semua (${radarCounts.semua})` },
+                    {
+                      key: "kesalahan_kritis",
+                      label: `Kesalahan Kritis (${radarCounts.kesalahan_kritis})`,
+                    },
+                    {
+                      key: "butir_terlewat",
+                      label: `Butir Terlewat (${radarCounts.butir_terlewat})`,
+                    },
+                  ] as const
+                ).map((tab) => {
+                  const active = radarTab === tab.key;
                   return (
-                    <div
-                      key={`${item.tipe}-${item.kode}-${item.judul}`}
-                      className="rounded-xl border border-line bg-cream/60 p-3"
+                    <button
+                      key={tab.key}
+                      type="button"
+                      onClick={() => setRadarTab(tab.key)}
+                      className={cn(
+                        "rounded-full px-2.5 py-1 text-[11px] font-semibold transition-colors",
+                        active
+                          ? "bg-navy-900 text-white"
+                          : "border border-line bg-cream/70 text-muted hover:bg-slate-100 hover:text-ink",
+                      )}
                     >
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="min-w-0 flex-1">
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <span
-                              className={cn(
-                                "inline-flex items-center gap-1 rounded px-1.5 py-0.5 font-mono text-[10px] font-bold",
-                                isCritical
-                                  ? "bg-red-100 text-red-700"
-                                  : "bg-gold-100 text-amber-900",
-                              )}
-                            >
-                              {isCritical && <ShieldAlert size={10} />}
-                              {item.kode}
-                            </span>
-                            <span className="text-[11px] text-muted">{item.kategori}</span>
-                          </div>
-                          <p className="mt-1 line-clamp-2 text-xs font-semibold text-ink">
-                            {item.judul}
-                          </p>
-                        </div>
-
-                        <div className="shrink-0 text-right tabular-nums">
-                          <p className="text-xs font-bold text-navy-900">
-                            {item.jumlah_praktikan} praktikan
-                          </p>
-                          <p className="text-[11px] text-muted">{item.persentase.toFixed(0)}%</p>
-                        </div>
-                      </div>
-
-                      <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-slate-200/80">
-                        <div
-                          className={cn(
-                            "h-full rounded-full",
-                            isCritical ? "bg-red-600" : "bg-gold-400",
-                          )}
-                          style={{ width: `${Math.min(100, item.persentase)}%` }}
-                        />
-                      </div>
-                    </div>
+                      {tab.label}
+                    </button>
                   );
                 })}
               </div>
+
+              {filteredRadarItems.length === 0 ? (
+                <div className="mt-5 rounded-xl border border-dashed border-line bg-cream px-4 py-8 text-center text-xs text-muted">
+                  Belum ada temuan pada kategori ini untuk cakupan filter aktif.
+                </div>
+              ) : (
+                <div className="mt-4 space-y-3">
+                  {filteredRadarItems.slice(0, 4).map(renderRadarItem)}
+                </div>
+              )}
+            </div>
+
+            {filteredRadarItems.length > 4 && (
+              <button
+                type="button"
+                onClick={() => setRadarModalOpen(true)}
+                className="mt-4 inline-flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl border border-sky-200 bg-sky-50 px-3 py-2.5 text-xs font-semibold text-navy-900 transition-colors hover:bg-sky-100"
+              >
+                <Eye size={14} />
+                Lihat Semua Temuan ({filteredRadarItems.length})
+                <ArrowRight size={13} />
+              </button>
             )}
           </div>
         </div>
@@ -947,6 +1134,91 @@ export default function RekapKelasPage() {
           </div>
         </div>
       </section>
+
+      {/* Modal Pop-up Scrollable: Semua Temuan Radar Kesalahan Klinis */}
+      {radarModalOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-[1px]"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="radar-modal-title"
+          onClick={() => setRadarModalOpen(false)}
+        >
+          <div
+            className="flex w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-line bg-white shadow-xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Header Modal */}
+            <div className="border-b border-line px-5 py-4">
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <h3
+                    id="radar-modal-title"
+                    className="text-base font-bold text-navy-900"
+                  >
+                    Semua Temuan Kesalahan Klinis &amp; Butir Terlewat
+                  </h3>
+                  <p className="mt-0.5 text-xs text-muted">
+                    {summary.total_sesi_dinilai} sesi dinilai pada cakupan filter aktif.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setRadarModalOpen(false)}
+                  className="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-muted transition-colors hover:bg-slate-100 hover:text-ink"
+                  aria-label="Tutup modal"
+                >
+                  <X size={16} />
+                </button>
+              </div>
+
+              <div className="mt-3 flex flex-wrap gap-1.5">
+                {(
+                  [
+                    { key: "semua", label: `Semua (${radarCounts.semua})` },
+                    {
+                      key: "kesalahan_kritis",
+                      label: `Kesalahan Kritis (${radarCounts.kesalahan_kritis})`,
+                    },
+                    {
+                      key: "butir_terlewat",
+                      label: `Butir Terlewat (${radarCounts.butir_terlewat})`,
+                    },
+                  ] as const
+                ).map((tab) => {
+                  const active = radarTab === tab.key;
+                  return (
+                    <button
+                      key={tab.key}
+                      type="button"
+                      onClick={() => setRadarTab(tab.key)}
+                      className={cn(
+                        "rounded-full px-2.5 py-1 text-[11px] font-semibold transition-colors",
+                        active
+                          ? "bg-navy-900 text-white"
+                          : "border border-line bg-cream/70 text-muted hover:bg-slate-100 hover:text-ink",
+                      )}
+                    >
+                      {tab.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Body Modal Scrollable */}
+            <div className="max-h-[70vh] space-y-3 overflow-y-auto p-5">
+              {filteredRadarItems.length === 0 ? (
+                <div className="rounded-xl border border-dashed border-line bg-cream px-4 py-8 text-center text-xs text-muted">
+                  Belum ada temuan pada kategori ini untuk cakupan filter aktif.
+                </div>
+              ) : (
+                filteredRadarItems.map(renderRadarItem)
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -4,7 +4,6 @@ import { useQueryClient } from "@tanstack/react-query";
 import {
   AlertCircle,
   AlertTriangle,
-  Award,
   CheckCircle2,
   ClipboardCheck,
   Clock,
@@ -14,6 +13,7 @@ import {
   Info,
   Loader2,
   RefreshCw,
+  RotateCcw,
   Save,
   ShieldAlert,
   Target,
@@ -85,7 +85,7 @@ function fmtNum(val: number | null | undefined): string {
   return String(Math.round(Number(val)));
 }
 
-type DocEvalTab = "audit" | "akurasi" | "umpanBalik" | "jawaban" | "tinjauan";
+type DocEvalTab = "audit" | "akurasi" | "umpanBalik" | "jawaban";
 
 interface Props {
   sessionId: string;
@@ -425,8 +425,9 @@ export function DocumentationEvaluationPanel({
                   <FileText size={13} /> Ubah Dokumentasi
                 </Link>
               )}
-            {(isDosenView ||
-              (String(bundle?.session?.mode || "").toLowerCase() !== "praktikum" && !isReviewed)) && (
+            {!isDosenView &&
+              String(bundle?.session?.mode || "").toLowerCase() !== "praktikum" &&
+              !isReviewed && (
               <button
                 type="button"
                 disabled={recalculating}
@@ -533,24 +534,23 @@ export function DocumentationEvaluationPanel({
               setScoreModal("resmi");
             }
           }}
-          className="flex h-full cursor-pointer flex-col justify-between rounded-2xl border border-line border-t-[3px] border-t-navy-900 bg-sky-50 p-5 text-ink transition hover:border-navy-900/35 hover:shadow-sm focus:outline-none focus:ring-2 focus:ring-navy-900/20"
+          className="flex h-full cursor-pointer flex-col justify-between rounded-2xl border border-line border-t-[3px] border-t-navy-900 bg-sky-50/70 p-5 text-ink transition hover:border-navy-900/35 hover:shadow-sm focus:outline-none focus:ring-2 focus:ring-navy-900/20"
         >
           <div>
             <div className="flex items-start justify-between gap-2">
               <div className="min-w-0 flex-1">
-                <p className="flex min-h-5 items-center gap-1.5 text-xs font-semibold text-muted">
-                  <Award size={14} className="shrink-0 text-navy-900" />
+                <p className="flex min-h-5 items-center text-xs font-bold text-navy-900">
                   Nilai Resmi Dokumentasi
                 </p>
-                <div className="mt-1.5 flex min-h-9 items-baseline gap-2">
-                  <span className="text-3xl font-bold tabular-nums text-navy-900">
+                <div className="mt-3 flex min-h-9 items-baseline gap-2">
+                  <span className="text-5xl font-bold leading-none tabular-nums text-navy-900">
                     {officialScore ?? "—"}
                   </span>
                   <span className="text-xs text-muted">/ 100</span>
                 </div>
               </div>
-              <span className="inline-flex min-h-5 shrink-0 items-center gap-1 text-[11px] font-medium text-muted print:hidden">
-                <Info size={13} /> Rincian
+              <span className="shrink-0 text-xs font-medium text-muted underline underline-offset-2 print:hidden">
+                Rincian
               </span>
             </div>
           </div>
@@ -637,8 +637,17 @@ export function DocumentationEvaluationPanel({
         </div>
       )}
 
+      {/* GRID UTAMA: KONTEN TAB (KIRI) + FORM TINJAUAN DOSEN (KANAN, KHUSUS DOSEN MODE PRAKTIKUM) */}
+      <div
+        className={cn(
+          isDosenView && String(bundle?.session?.mode || "praktikum").toLowerCase() === "praktikum"
+            ? "grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_390px] print:block"
+            : "space-y-4",
+        )}
+      >
+      <div className="min-w-0 space-y-4">
       {/* Navigasi Tab Sub-Bagian Penilaian Dokumentasi */}
-      <div className="grid grid-cols-2 gap-1.5 rounded-2xl border border-line bg-white p-1.5 sm:flex sm:items-center print:hidden">
+      <div className="flex items-center gap-1 overflow-x-auto rounded-2xl border border-line bg-white p-1.5 print:hidden">
         {(
           [
             {
@@ -674,17 +683,6 @@ export function DocumentationEvaluationPanel({
               badge: detailKelengkapan.length,
               badgeTone: "neutral",
             },
-            ...(isDosenView && String(bundle?.session?.mode || "praktikum").toLowerCase() === "praktikum"
-              ? [
-                  {
-                    key: "tinjauan" as const,
-                    label: "Tinjauan Dosen",
-                    icon: UserCheck,
-                    badge: null,
-                    badgeTone: "neutral" as const,
-                  },
-                ]
-              : []),
           ] as const
         ).map((tab) => {
           const active = activeTab === tab.key;
@@ -694,7 +692,7 @@ export function DocumentationEvaluationPanel({
               type="button"
               onClick={() => setActiveTab(tab.key)}
               className={cn(
-                "inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs font-semibold transition",
+                "inline-flex flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl px-3 py-2 text-xs font-semibold transition",
                 active
                   ? "bg-navy-900 text-white"
                   : "text-muted hover:bg-slate-100 hover:text-ink",
@@ -1340,32 +1338,56 @@ export function DocumentationEvaluationPanel({
           </section>
         )}
       </div>
+      </div>
 
-      {/* TAB 4: Form Override Nilai Dokumentasi Khusus Dosen (Hanya untuk Mode Praktikum) */}
+      {/* PANEL KANAN: Form Tinjauan & Override Nilai Dokumentasi Khusus Dosen (Hanya untuk Mode Praktikum) */}
       {isDosenView &&
-        String(bundle?.session?.mode || "praktikum").toLowerCase() === "praktikum" &&
-        activeTab === "tinjauan" && (
-        <section className="rounded-2xl border border-navy-900/20 bg-white p-5 print:hidden">
-          <div className="border-b border-line pb-3">
-            <p className="text-[11px] font-semibold uppercase tracking-wider text-olive-600">
-              Override Bebas Status · Penilaian Dokumentasi
-            </p>
-            <h3 className="mt-0.5 text-sm font-bold text-navy-900">
-              {statusKey === "selesai_ditinjau"
-                ? "Perbarui Nilai Resmi Dokumentasi"
-                : "Tinjau & Tetapkan Nilai Resmi Dokumentasi"}
-            </h3>
-            <p className="mt-0.5 text-xs text-muted">
-              Dosen dapat mengubah nilai resmi dokumentasi kapan saja tanpa mengubah skor asli
-              sistem.
-            </p>
+        String(bundle?.session?.mode || "praktikum").toLowerCase() === "praktikum" && (
+        <aside className="rounded-2xl border border-line bg-white p-5 lg:sticky lg:top-20 print:hidden">
+          <div className="flex items-start justify-between gap-2 border-b border-line pb-3.5">
+            <div>
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-olive-600">
+                Form Tinjauan Dosen
+              </p>
+              <h2 className="mt-0.5 text-base font-bold text-navy-900">
+                {statusKey === "selesai_ditinjau"
+                  ? "Ubah Nilai & Catatan"
+                  : statusKey === "otomatis"
+                    ? "Ubah Nilai Sistem"
+                    : "Tetapkan Nilai Resmi"}
+              </h2>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setSkorKelengkapanInput(
+                  ev?.skor_kelengkapan != null ? String(Math.round(Number(ev.skor_kelengkapan))) : "",
+                );
+                setSkorAkurasiInput(
+                  ev?.skor_akurasi_klinis != null ? String(Math.round(Number(ev.skor_akurasi_klinis))) : "",
+                );
+                setSkorKonsistensiInput(
+                  ev?.skor_konsistensi_transkrip != null
+                    ? String(Math.round(Number(ev.skor_konsistensi_transkrip)))
+                    : "",
+                );
+                setNilaiInput(sysScore != null ? String(sysScore) : "");
+                setAlasanInput("");
+                setSaveErr(null);
+                setSaveMsg(null);
+              }}
+              title="Kembalikan input ke nilai awal sistem"
+              className="inline-flex items-center gap-1 rounded-lg border border-line px-2.5 py-1.5 text-[11px] font-medium text-muted hover:bg-slate-50 hover:text-ink"
+            >
+              <RotateCcw size={11} /> Sistem
+            </button>
           </div>
 
-          <form onSubmit={handleSubmitDosenOverride} className="mt-4 space-y-3.5">
-            <div className="grid gap-3 sm:grid-cols-3">
+          <form onSubmit={handleSubmitDosenOverride} className="mt-4 space-y-4">
+            <div className="grid grid-cols-3 gap-2.5">
               <div>
-                <label className="block text-[11px] font-semibold text-muted">
-                  Skor Kelengkapan Dosen (35%)
+                <label className="block text-xs font-semibold text-ink">
+                  Kelengkapan
                 </label>
                 <input
                   type="number"
@@ -1373,12 +1395,12 @@ export function DocumentationEvaluationPanel({
                   max={100}
                   value={skorKelengkapanInput}
                   onChange={(e) => handlePillarChange("k", e.target.value)}
-                  className="mt-1 w-full rounded-xl border border-line bg-cream px-3 py-2 text-sm font-semibold tabular-nums text-navy-900 outline-none focus:border-navy-900 focus:bg-white"
+                  className="mt-1.5 w-full rounded-xl border border-line bg-cream px-2.5 py-2 text-sm font-semibold tabular-nums text-ink outline-none transition focus:border-navy-900 focus:bg-white"
                 />
               </div>
               <div>
-                <label className="block text-[11px] font-semibold text-muted">
-                  Skor Akurasi Klinis Dosen (35%)
+                <label className="block text-xs font-semibold text-ink">
+                  Akurasi
                 </label>
                 <input
                   type="number"
@@ -1386,12 +1408,12 @@ export function DocumentationEvaluationPanel({
                   max={100}
                   value={skorAkurasiInput}
                   onChange={(e) => handlePillarChange("a", e.target.value)}
-                  className="mt-1 w-full rounded-xl border border-line bg-cream px-3 py-2 text-sm font-semibold tabular-nums text-navy-900 outline-none focus:border-navy-900 focus:bg-white"
+                  className="mt-1.5 w-full rounded-xl border border-line bg-cream px-2.5 py-2 text-sm font-semibold tabular-nums text-ink outline-none transition focus:border-navy-900 focus:bg-white"
                 />
               </div>
               <div>
-                <label className="block text-[11px] font-semibold text-muted">
-                  Skor Konsistensi Dosen (30%)
+                <label className="block text-xs font-semibold text-ink">
+                  Konsistensi
                 </label>
                 <input
                   type="number"
@@ -1399,15 +1421,15 @@ export function DocumentationEvaluationPanel({
                   max={100}
                   value={skorKonsistensiInput}
                   onChange={(e) => handlePillarChange("c", e.target.value)}
-                  className="mt-1 w-full rounded-xl border border-line bg-cream px-3 py-2 text-sm font-semibold tabular-nums text-navy-900 outline-none focus:border-navy-900 focus:bg-white"
+                  className="mt-1.5 w-full rounded-xl border border-line bg-cream px-2.5 py-2 text-sm font-semibold tabular-nums text-ink outline-none transition focus:border-navy-900 focus:bg-white"
                 />
               </div>
             </div>
 
-            <div className="grid gap-3 sm:grid-cols-[180px_minmax(0,1fr)]">
+            <div className="space-y-3">
               <div>
                 <label className="block text-xs font-semibold text-ink">
-                  Nilai Resmi (0–100) *
+                  Nilai Resmi Akhir (0–100) <span className="text-red-600">*</span>
                 </label>
                 <input
                   type="number"
@@ -1416,37 +1438,36 @@ export function DocumentationEvaluationPanel({
                   required
                   value={nilaiInput}
                   onChange={(e) => setNilaiInput(e.target.value)}
-                  className="mt-1.5 w-full rounded-xl border border-navy-900/30 bg-cream px-3 py-2 text-base font-bold tabular-nums text-navy-900 outline-none focus:border-navy-900 focus:bg-white"
+                  className="mt-1.5 w-full rounded-xl border border-navy-900/30 bg-cream px-3 py-2 text-base font-bold tabular-nums text-navy-900 outline-none transition focus:border-navy-900 focus:bg-white"
                 />
                 <p className="mt-1 text-[11px] leading-snug text-muted">
-                  Terisi otomatis dari bobot 3 pilar (35%/35%/30%) dikurangi penalti lewat waktu
-                  bila ada; Anda tetap bebas menyesuaikan langsung dengan alasan.
+                  Otomatis dari 35% Kelengkapan + 35% Akurasi + 30% Konsistensi dikurangi penalti bila ada; dapat diubah langsung.
                 </p>
               </div>
               <div>
                 <label className="block text-xs font-semibold text-ink">
-                  Alasan Perubahan (Log Audit · Opsional)
+                  Alasan Perubahan <span className="font-normal text-muted">(Opsional)</span>
                 </label>
                 <input
                   type="text"
                   value={alasanInput}
                   onChange={(e) => setAlasanInput(e.target.value)}
                   placeholder="Contoh: Dosis sebenarnya sudah sesuai dengan transkrip MHS-05"
-                  className="mt-1.5 w-full rounded-xl border border-line bg-cream px-3 py-2.5 text-xs text-ink outline-none focus:border-navy-900 focus:bg-white"
+                  className="mt-1.5 w-full rounded-xl border border-line bg-cream px-3 py-2 text-xs text-ink outline-none transition focus:border-navy-900 focus:bg-white"
                 />
               </div>
             </div>
 
             <div>
               <label className="block text-xs font-semibold text-ink">
-                Catatan Dosen Dokumentasi (untuk Mahasiswa)
+                Komentar Dosen untuk Mahasiswa
               </label>
               <textarea
-                rows={2}
+                rows={3}
                 value={catatanInput}
                 onChange={(e) => setCatatanInput(e.target.value)}
                 placeholder="Tulis catatan atau umpan balik khusus terkait dokumentasi..."
-                className="mt-1.5 w-full rounded-xl border border-line bg-cream px-3 py-2 text-xs text-ink outline-none focus:border-navy-900 focus:bg-white"
+                className="mt-1.5 w-full rounded-xl border border-line bg-cream px-3 py-2 text-xs text-ink outline-none transition focus:border-navy-900 focus:bg-white"
               />
             </div>
 
@@ -1464,16 +1485,17 @@ export function DocumentationEvaluationPanel({
             <button
               type="submit"
               disabled={savingReview}
-              className="inline-flex items-center gap-2 rounded-xl bg-navy-900 px-4 py-2.5 text-xs font-semibold text-white transition hover:bg-navy-800 disabled:opacity-60"
+              className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-navy-900 px-4 py-2.5 text-xs font-semibold text-white transition hover:bg-navy-800 disabled:opacity-60"
             >
               {savingReview ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />}
               {statusKey === "selesai_ditinjau"
                 ? "Perbarui Nilai Resmi Dokumentasi"
-                : "Simpan & Tetapkan Nilai Resmi Dokumentasi"}
+                : "Simpan & Tetapkan Nilai Resmi"}
             </button>
           </form>
-        </section>
+        </aside>
       )}
+      </div>
     </div>
   );
 }
