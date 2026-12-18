@@ -44,7 +44,7 @@ function getTargetElement(selector?: string | null): HTMLElement | null {
 
 function computeAvailableSteps(rawSteps: TourStep[]): TourStep[] {
   const available = rawSteps.filter((step) => {
-    if (!step.target) return true;
+    if (!step.target || step.onEnter) return true;
     return getTargetElement(step.target) !== null;
   });
   if (available.length > 0) return available;
@@ -162,15 +162,17 @@ export function InteractiveTour() {
     setIsOpen(false);
     setTargetRect(null);
     markTourSeen();
-  }, [markTourSeen]);
+    config.onExit?.();
+  }, [markTourSeen, config]);
 
   const startTour = useCallback(() => {
-    const resolved = computeAvailableSteps(config.steps);
+    const freshConfig = resolvePageTour(pathname, role);
+    const resolved = computeAvailableSteps(freshConfig.steps);
     if (resolved.length === 0) return;
     setActiveSteps(resolved);
     setStepIndex(0);
     setIsOpen(true);
-  }, [config.steps]);
+  }, [pathname, role]);
 
   // Tutup panduan saat pengguna berpindah halaman
   useEffect(() => {
@@ -245,25 +247,32 @@ export function InteractiveTour() {
 
   useEffect(() => {
     if (!isOpen || !currentStep) return;
-    const el = getTargetElement(currentStep.target);
-    if (el) {
-      const rect = el.getBoundingClientRect();
-      const outOfView =
-        rect.top < 76 || rect.bottom > window.innerHeight - 60 || rect.left < 0 || rect.right > window.innerWidth;
-      if (outOfView) {
-        el.scrollIntoView({ behavior: "smooth", block: "center", inline: "nearest" });
-      }
-    }
 
-    updateTargetMeasurement();
-    const raf = window.requestAnimationFrame(updateTargetMeasurement);
-    const settleTimer = window.setTimeout(updateTargetMeasurement, 320);
+    currentStep.onEnter?.();
+
+    const scrollAndMeasure = () => {
+      const el = getTargetElement(currentStep.target);
+      if (el) {
+        const rect = el.getBoundingClientRect();
+        const outOfView =
+          rect.top < 76 || rect.bottom > window.innerHeight - 60 || rect.left < 0 || rect.right > window.innerWidth;
+        if (outOfView) {
+          el.scrollIntoView({ behavior: "smooth", block: "center", inline: "nearest" });
+        }
+      }
+      updateTargetMeasurement();
+    };
+
+    const enterTimer = window.setTimeout(() => {
+      window.requestAnimationFrame(scrollAndMeasure);
+    }, currentStep.onEnter ? 80 : 0);
+    const settleTimer = window.setTimeout(updateTargetMeasurement, 360);
 
     window.addEventListener("resize", updateTargetMeasurement);
     window.addEventListener("scroll", updateTargetMeasurement, true);
 
     return () => {
-      window.cancelAnimationFrame(raf);
+      window.clearTimeout(enterTimer);
       window.clearTimeout(settleTimer);
       window.removeEventListener("resize", updateTargetMeasurement);
       window.removeEventListener("scroll", updateTargetMeasurement, true);

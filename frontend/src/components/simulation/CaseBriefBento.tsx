@@ -248,7 +248,10 @@ export function CaseBriefBento({
 
             {/* Kanan: Resep Dokter (Akut/Kronis) atau Konteks Swamedikasi */}
             {variant !== "swamedikasi" ? (
-              <section className="flex flex-col justify-between rounded-2xl border border-line border-t-[3px] border-t-navy-900 bg-white p-5 shadow-sm">
+              <section
+                data-tour="brief-context"
+                className="flex flex-col justify-between rounded-2xl border border-line border-t-[3px] border-t-navy-900 bg-white p-5 shadow-sm"
+              >
                 <div>
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-2.5">
@@ -336,7 +339,10 @@ export function CaseBriefBento({
                 )}
               </section>
             ) : (
-              <section className="flex flex-col justify-between rounded-2xl border border-line border-t-[3px] border-t-navy-900 bg-white p-5 shadow-sm">
+              <section
+                data-tour="brief-context"
+                className="flex flex-col justify-between rounded-2xl border border-line border-t-[3px] border-t-navy-900 bg-white p-5 shadow-sm"
+              >
                 <div>
                   <div className="flex items-center gap-2.5">
                     <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-navy-900 text-white">
@@ -365,7 +371,7 @@ export function CaseBriefBento({
                 <div className="mt-4 flex items-start gap-2 border-t border-line pt-3 text-xs text-muted">
                   <Info size={14} className="mt-0.5 shrink-0 text-navy-900" />
                   <span>
-                    Tombol <b>Selesaikan Sesi</b> aktif setelah Anda melakukan minimal 1 giliran
+                    Tombol <b>Akhiri lebih awal</b> aktif setelah Anda melakukan minimal 1 giliran
                     percakapan.
                   </span>
                 </div>
@@ -387,23 +393,25 @@ export function CaseBriefBento({
             <MicCheckCard />
           </div>
 
-          {mode === "mandiri" ? (
-            <MandiriTimerOptionsCard skenarioId={c.id} />
-          ) : (
-            <section className="rounded-2xl border border-line border-t-[3px] border-t-olive-600 bg-white p-5 shadow-sm">
-              <div className="flex items-center gap-2.5">
-                <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-olive-600 text-white">
-                  <Info size={17} />
-                </span>
-                <h3 className="text-sm font-bold text-navy-900">Ketentuan Praktikum</h3>
-              </div>
-              <ul className="mt-3 space-y-1.5 text-xs leading-relaxed text-muted">
-                <li>• Batas simulasi: {c.maksDurasiSimulasiMenit ?? 10} menit</li>
-                <li>• Batas dokumentasi: {c.maksDurasiDokumentasiMenit ?? 3} menit</li>
-                <li>• Sesi dinilai resmi dan dapat ditinjau dosen pengampu.</li>
-              </ul>
-            </section>
-          )}
+          <div data-tour="brief-timer">
+            {mode === "mandiri" ? (
+              <MandiriTimerOptionsCard skenarioId={c.id} />
+            ) : (
+              <section className="rounded-2xl border border-line border-t-[3px] border-t-olive-600 bg-white p-5 shadow-sm">
+                <div className="flex items-center gap-2.5">
+                  <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-olive-600 text-white">
+                    <Info size={17} />
+                  </span>
+                  <h3 className="text-sm font-bold text-navy-900">Ketentuan Praktikum</h3>
+                </div>
+                <ul className="mt-3 space-y-1.5 text-xs leading-relaxed text-muted">
+                  <li>• Batas simulasi: {c.maksDurasiSimulasiMenit ?? 10} menit</li>
+                  <li>• Batas dokumentasi: {c.maksDurasiDokumentasiMenit ?? 3} menit</li>
+                  <li>• Sesi dinilai resmi dan dapat ditinjau dosen pengampu.</li>
+                </ul>
+              </section>
+            )}
+          </div>
         </aside>
       </div>
 
@@ -454,6 +462,7 @@ export function CaseBriefBento({
         {/* Kanan: Tata Tertib + Mulai */}
         <div className="flex w-full items-center gap-3 lg:w-auto">
         <Link
+          data-tour="brief-rules"
           to="/tata-tertib"
           state={{ from: `${location.pathname}${location.search}` }}
           className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-line bg-white px-4 py-2.5 text-xs font-semibold text-navy-900 transition hover:bg-slate-50"

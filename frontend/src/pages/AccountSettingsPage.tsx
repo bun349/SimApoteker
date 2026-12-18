@@ -210,14 +210,17 @@ export default function AccountSettingsPage() {
           </p>
         </section>
 
-        {/* KARTU 2: TAMPILAN & UKURAN WEB */}
-        <section className="rounded-2xl border border-line bg-white p-6 shadow-sm">
+        {/* KARTU 2: TAMPILAN & UKURAN HURUF */}
+        <section
+          data-tour="settings-display"
+          className="rounded-2xl border border-line bg-white p-6 shadow-sm"
+        >
           <div className="flex items-center gap-3 border-b border-line pb-4">
             <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-cream text-navy-900">
               <SlidersHorizontal size={17} />
             </span>
             <div>
-              <h2 className="text-base font-bold text-navy-900">Tampilan &amp; Ukuran Web</h2>
+              <h2 className="text-base font-bold text-navy-900">Tampilan &amp; Ukuran Huruf</h2>
               <p className="text-xs text-muted">
                 Sesuaikan mode warna terang/gelap dan skala ukuran tampilan sesuai kenyamanan layar Anda.
               </p>

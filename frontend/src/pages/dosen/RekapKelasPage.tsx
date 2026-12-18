@@ -504,12 +504,13 @@ export default function RekapKelasPage() {
             Rekap Kelas &amp; Analitik
           </h1>
           <p className="mt-1 text-sm text-muted">
-            Lihat nilai praktikum mahasiswa, rata-rata 5 pilar PaCT, dan kesalahan klinis per kelas.
+            Lihat nilai praktikum mahasiswa, rata-rata 5 pilar komunikasi, dan kesalahan klinis per kelas.
           </p>
         </div>
 
         <button
           type="button"
+          data-tour="rekap-export"
           onClick={handleExportCsv}
           disabled={students.length === 0}
           className="inline-flex items-center gap-2 rounded-xl border border-line bg-white px-4 py-2.5 text-xs font-semibold text-navy-900 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
@@ -634,7 +635,7 @@ export default function RekapKelasPage() {
          ================================================================ */}
       <section data-tour="rekap-summary" className="space-y-4">
         {/* 4 Kartu Ringkasan */}
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <div data-tour="rekap-kpi" className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <div className="flex flex-col justify-between rounded-2xl border border-line border-t-[3px] border-t-[#1D5EA8] bg-white p-5 shadow-sm">
             <div>
               <div className="flex items-start justify-between gap-2">
@@ -729,7 +730,7 @@ export default function RekapKelasPage() {
         {/* 2 Panel Analitik: Agregat 5 Pilar PaCT + Radar Kesalahan Klinis */}
         <div className="grid gap-5 lg:grid-cols-[1.1fr_1fr]">
           {/* Capaian 5 Pilar Komunikasi */}
-          <div className="flex flex-col rounded-2xl border border-line bg-white p-5">
+          <div data-tour="rekap-komunikasi" className="flex flex-col rounded-2xl border border-line bg-white p-5">
             <div>
               <h2 className="text-sm font-bold text-navy-900">
                 Capaian 5 Pilar Komunikasi
@@ -814,7 +815,7 @@ export default function RekapKelasPage() {
           </div>
 
           {/* Radar Kesalahan Klinis */}
-          <div className="flex flex-col justify-between rounded-2xl border border-line bg-white p-5">
+          <div data-tour="rekap-radar" className="flex flex-col justify-between rounded-2xl border border-line bg-white p-5">
             <div>
               <div className="flex items-center justify-between gap-2">
                 <div>

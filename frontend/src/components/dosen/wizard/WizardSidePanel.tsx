@@ -23,7 +23,7 @@ export function WizardSidePanel(p: Props) {
 
   return (
     <div className="space-y-4 xl:sticky xl:top-24">
-      <section className="rounded-2xl border border-line bg-white p-5 shadow-sm">
+      <section data-tour="wizard-checklist" className="rounded-2xl border border-line bg-white p-5 shadow-sm">
         <div className="flex items-center justify-between">
           <h2 className="flex items-center gap-2 font-serif text-base font-bold">
             <ListChecks size={17} /> Kelengkapan
@@ -55,7 +55,7 @@ export function WizardSidePanel(p: Props) {
         </p>
       </section>
 
-      <section className="space-y-2 rounded-2xl border border-line bg-white p-4 shadow-sm">
+      <section data-tour="wizard-actions" className="space-y-2 rounded-2xl border border-line bg-white p-4 shadow-sm">
        {!p.hideNext && (
         <button
           onClick={p.onNext}

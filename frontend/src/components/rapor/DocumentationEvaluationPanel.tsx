@@ -414,7 +414,7 @@ export function DocumentationEvaluationPanel({
             </span>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 print:hidden">
+          <div data-tour="doc-eval-actions" className="flex flex-wrap items-center gap-2 print:hidden">
             {!isDosenView &&
               String(bundle?.session?.mode || "").toLowerCase() === "mandiri" &&
               !isReviewed && (
@@ -472,7 +472,7 @@ export function DocumentationEvaluationPanel({
       </header>
 
       {/* Kartu Perbandingan Nilai Sistem vs Nilai Resmi + 3 Pilar */}
-      <div className="grid gap-4 md:grid-cols-2">
+      <div data-tour="doc-eval-summary" className="grid gap-4 md:grid-cols-2">
         <div
           role="button"
           tabIndex={0}
@@ -565,7 +565,7 @@ export function DocumentationEvaluationPanel({
       </div>
 
       {/* 3 Pilar Penilaian */}
-      <div className="grid gap-3 sm:grid-cols-3">
+      <div data-tour="doc-eval-pillars" className="grid gap-3 sm:grid-cols-3">
         {[
           {
             key: "kelengkapan" as const,
@@ -645,7 +645,7 @@ export function DocumentationEvaluationPanel({
             : "space-y-4",
         )}
       >
-      <div className="min-w-0 space-y-4">
+      <div data-tour="doc-eval-tab-panel" className="min-w-0 space-y-4">
       {/* Navigasi Tab Sub-Bagian Penilaian Dokumentasi */}
       <div className="flex items-center gap-1 overflow-x-auto rounded-2xl border border-line bg-white p-1.5 print:hidden">
         {(
@@ -690,6 +690,7 @@ export function DocumentationEvaluationPanel({
             <button
               key={tab.key}
               type="button"
+              data-tour-doc-tab={tab.key}
               onClick={() => setActiveTab(tab.key)}
               className={cn(
                 "inline-flex flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl px-3 py-2 text-xs font-semibold transition",
@@ -1343,7 +1344,10 @@ export function DocumentationEvaluationPanel({
       {/* PANEL KANAN: Form Tinjauan & Override Nilai Dokumentasi Khusus Dosen (Hanya untuk Mode Praktikum) */}
       {isDosenView &&
         String(bundle?.session?.mode || "praktikum").toLowerCase() === "praktikum" && (
-        <aside className="rounded-2xl border border-line bg-white p-5 lg:sticky lg:top-20 print:hidden">
+        <aside
+          data-tour="doc-eval-dosen-form"
+          className="rounded-2xl border border-line bg-white p-5 lg:sticky lg:top-20 print:hidden"
+        >
           <div className="flex items-start justify-between gap-2 border-b border-line pb-3.5">
             <div>
               <p className="text-[11px] font-semibold uppercase tracking-wider text-olive-600">

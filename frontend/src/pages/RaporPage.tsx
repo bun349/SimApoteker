@@ -666,6 +666,7 @@ export default function RaporPage() {
             </div>
 
             <Link
+              data-tour="rapor-doc-btn"
               to={`/dokumentasi/penilaian?sesi=${encodeURIComponent(sessionId)}`}
               className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl bg-navy-900 px-4 py-2.5 text-xs font-semibold text-white shadow-sm transition hover:bg-navy-800 print:hidden"
             >
@@ -958,7 +959,10 @@ export default function RaporPage() {
           GRID UTAMA: KONTEN TAB (KIRI) + SIDEBAR STATUS & AKSI (KANAN)
          ================================================================ */}
       <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_300px] print:block">
-        <section className="min-w-0 space-y-4 print:space-y-6">
+        <section
+          data-tour="rapor-tab-panel"
+          className="min-w-0 space-y-4 print:space-y-6"
+        >
           <div
             data-tour="rapor-tabs"
             className="grid grid-cols-2 gap-1.5 rounded-2xl border border-line bg-white p-1.5 sm:grid-cols-5 print:hidden"
@@ -969,6 +973,7 @@ export default function RaporPage() {
                 <button
                   key={tab.key}
                   type="button"
+                  data-tour-tab={tab.key}
                   onClick={() => setActiveTab(tab.key)}
                   className={cn(
                     "inline-flex w-full items-center justify-center gap-1.5 rounded-xl px-2.5 py-2 text-xs font-semibold whitespace-nowrap transition",
@@ -1814,7 +1819,10 @@ export default function RaporPage() {
         </section>
 
         {/* KANAN: STICKY SIDEBAR STATUS SESI */}
-        <aside className="space-y-4 lg:sticky lg:top-20 print:hidden">
+        <aside
+          data-tour="rapor-status-actions"
+          className="space-y-4 lg:sticky lg:top-20 print:hidden"
+        >
           <div className="rounded-2xl border border-line bg-white p-4">
             <p className="text-[11px] font-semibold uppercase tracking-wider text-muted">
               Status Sesi

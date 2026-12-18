@@ -487,7 +487,7 @@ function WizardBody({ draft }: { draft: (Draft & { profil: any; kalimat: string 
           <WizardStepper current={step} maxStep={maxStep} completed={completed} busy={saving} onGo={goTo} allDone={isRevision} />
         </div>
 
-        <div data-tour="wizard-content" className="min-w-0 space-y-5">
+        <div data-tour="wizard-content" data-wizard-step={step} className="min-w-0 space-y-5">
           {step === 1 ? (
             <section className="rounded-2xl border border-line bg-white p-6 shadow-sm sm:p-8">
               {header}

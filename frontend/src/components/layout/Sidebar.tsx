@@ -312,6 +312,7 @@ export function Sidebar() {
 
         <div className="border-t border-line px-3 py-3">
           <NavLink
+            data-tour="nav-bantuan"
             to={activeSection !== "/bantuan" && lastSectionPaths["/bantuan"] ? lastSectionPaths["/bantuan"] : "/bantuan"}
             title={collapsed ? "Pusat Bantuan" : undefined}
             aria-label="Buka Pusat Bantuan dan FAQ"

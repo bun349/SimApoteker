@@ -137,6 +137,7 @@ export function Topbar({ user }: { user?: TopbarUser }) {
         {/* Toggle Mode Terang / Gelap */}
         <button
           type="button"
+          data-tour="topbar-theme"
           onClick={toggleTheme}
           title={theme === "dark" ? "Ganti ke Mode Terang" : "Ganti ke Mode Gelap"}
           aria-label={theme === "dark" ? "Ganti ke Mode Terang" : "Ganti ke Mode Gelap"}
@@ -146,7 +147,7 @@ export function Topbar({ user }: { user?: TopbarUser }) {
         </button>
 
         {/* Kontrol Ukuran Huruf (Popover Aa) */}
-        <div ref={fontMenuRef} className="relative">
+        <div ref={fontMenuRef} data-tour="topbar-font" className="relative">
           <button
             type="button"
             onClick={() => setFontMenuOpen((v) => !v)}

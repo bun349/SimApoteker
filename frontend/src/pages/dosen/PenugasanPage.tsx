@@ -524,7 +524,7 @@ export default function PenugasanPage() {
       </header>
 
       {/* 2. Tiga Kartu KPI Ringkas */}
-      <div className="grid gap-4 sm:grid-cols-3">
+      <div data-tour="penugasan-kpi" className="grid gap-4 sm:grid-cols-3">
         <div className="flex flex-col justify-between rounded-2xl border border-line border-t-[3px] border-t-[#1D5EA8] bg-white p-5 shadow-sm">
           <div>
             <div className="flex items-start justify-between gap-2">
@@ -575,7 +575,7 @@ export default function PenugasanPage() {
 
       {/* 3. Bar Filter & Pencarian */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-3">
+        <div data-tour="penugasan-tabs" className="flex flex-wrap items-center gap-3">
           {/* Tab Status Segmented Utama */}
           <div className="inline-flex rounded-xl bg-slate-200/70 p-1 text-xs font-medium">
             {(
@@ -637,7 +637,7 @@ export default function PenugasanPage() {
         </div>
 
         {/* Pencarian & Filter Kelas */}
-        <div className="flex flex-wrap items-center gap-2.5">
+        <div data-tour="penugasan-search" className="flex flex-wrap items-center gap-2.5">
           <div className="relative min-w-[230px] sm:w-64">
             <Search
               size={14}

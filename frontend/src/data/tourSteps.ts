@@ -6,6 +6,8 @@ export interface TourStep {
   target?: string | null;
   title: string;
   description: string;
+  /** Callback opsional sebelum langkah aktif (mis. pindah tab otomatis) */
+  onEnter?: () => void;
 }
 
 export interface PageTourConfig {
@@ -14,6 +16,8 @@ export interface PageTourConfig {
   /** Jalankan otomatis sekali pada kunjungan pertama ke halaman ini */
   autoStart?: boolean;
   steps: TourStep[];
+  /** Callback opsional saat panduan selesai, dilewati, atau ditutup */
+  onExit?: () => void;
 }
 
 function sidebarMenuSteps(role?: Role): TourStep[] {
@@ -24,7 +28,7 @@ function sidebarMenuSteps(role?: Role): TourStep[] {
         target: '[data-tour="nav-dosen-dashboard"]',
         title: "Menu Dashboard Dosen",
         description:
-          "Menuju ringkasan utama pengajaran yang berisi KPI kelas, cuplikan sesi mahasiswa terbaru, serta akses cepat untuk membuat skenario baru.",
+          "Menuju ringkasan utama pengajaran yang berisi KPI kelas, daftar sesi mahasiswa terbaru, serta akses cepat untuk membuat skenario baru.",
       },
       {
         id: "nav-dosen-antrean",
@@ -38,14 +42,14 @@ function sidebarMenuSteps(role?: Role): TourStep[] {
         target: '[data-tour="nav-dosen-rekap"]',
         title: "Menu Rekap Kelas",
         description:
-          "Membuka tabel rekap nilai mahasiswa per kelas (aktif maupun arsip) dan per tugas, rincian skor Komunikasi & Konten Klinis, analitik 5 pilar PaCT, radar kesalahan klinis, serta ekspor CSV.",
+          "Membuka tabel rekap nilai mahasiswa per kelas (aktif maupun arsip) dan per tugas, rincian skor Komunikasi & Konten Klinis, analitik 5 Pilar Komunikasi, radar kesalahan klinis, serta ekspor CSV.",
       },
       {
         id: "nav-dosen-kasus",
         target: '[data-tour="nav-dosen-kasus"]',
         title: "Menu Bank Kasus",
         description:
-          "Membuka daftar seluruh skenario KIE (draf, rilis resmi, dan arsip) sekaligus akses untuk membuat atau merevisi skenario baru lewat wizard 8 langkah.",
+          "Membuka daftar seluruh skenario KIE (draf, rilis resmi, dan arsip) sekaligus akses untuk membuat atau merevisi skenario baru melalui penyusunan 8 langkah.",
       },
       {
         id: "nav-dosen-penugasan",
@@ -59,7 +63,7 @@ function sidebarMenuSteps(role?: Role): TourStep[] {
         target: '[data-tour="nav-dosen-pengaturan"]',
         title: "Menu Pengaturan Akun",
         description:
-          "Membuka informasi profil dosen, daftar kelas yang diampu, serta formulir untuk mengganti kata sandi akun Anda.",
+          "Membuka informasi profil dosen, pengaturan tampilan & ukuran huruf, preferensi akun, serta formulir untuk mengganti kata sandi.",
       },
     ];
   }
@@ -131,7 +135,21 @@ function sidebarMenuSteps(role?: Role): TourStep[] {
       target: '[data-tour="nav-mhs-pengaturan"]',
       title: "Menu Pengaturan",
       description:
-        "Membuka halaman profil akun mahasiswa, informasi kelas aktif, serta formulir untuk mengubah kata sandi akun Anda.",
+        "Membuka halaman profil akun mahasiswa, pengaturan tampilan & ukuran huruf, serta formulir untuk mengubah kata sandi akun Anda.",
+    },
+    {
+      id: "nav-mhs-panduan",
+      target: '[data-tour="nav-mhs-panduan"]',
+      title: "Menu Panduan Evaluasi",
+      description:
+        "Membuka panduan lengkap rubrik penilaian Komunikasi, Konten Klinis, Dokumentasi, dan Tata Tertib praktikum.",
+    },
+    {
+      id: "nav-bantuan",
+      target: '[data-tour="nav-bantuan"]',
+      title: "Fitur Bantuan",
+      description:
+        "Akses Pusat Bantuan, FAQ, dan panduan penggunaan fitur VIKIE kapan saja jika Anda mengalami kendala.",
     },
   ];
 }
@@ -164,13 +182,29 @@ function shellNavSteps(homeLabel: string, role?: Role): TourStep[] {
     });
   }
 
-  steps.push({
-    id: "topbar-user",
-    target: '[data-tour="topbar-user"]',
-    title: "Identitas Akun & Keluar",
-    description:
-      "Menampilkan nama, nomor induk, serta peran aktif Anda. Gunakan tombol Keluar untuk mengakhiri sesi akun.",
-  });
+  steps.push(
+    {
+      id: "topbar-theme",
+      target: '[data-tour="topbar-theme"]',
+      title: "Mode Gelap / Terang",
+      description:
+        "Klik ikon bulan/matahari untuk beralih antara mode terang dan mode gelap (Dark Mode) sesuai kenyamanan mata Anda.",
+    },
+    {
+      id: "topbar-font",
+      target: '[data-tour="topbar-font"]',
+      title: "Perbesar / Perkecil Huruf",
+      description:
+        "Gunakan tombol Aa untuk memperbesar, memperkecil, atau mereset ukuran huruf di seluruh aplikasi.",
+    },
+    {
+      id: "topbar-user",
+      target: '[data-tour="topbar-user"]',
+      title: "Identitas Akun & Keluar",
+      description:
+        "Menampilkan nama serta peran aktif Anda. Gunakan tombol Keluar untuk mengakhiri sesi akun.",
+    },
+  );
 
   return steps;
 }
@@ -245,6 +279,13 @@ export function resolvePageTour(pathname: string, role?: Role): PageTourConfig {
             "Periksa identitas akun, email terdaftar, nomor induk, dan kelas aktif Anda di kartu ini.",
         },
         {
+          id: "settings-display",
+          target: '[data-tour="settings-display"]',
+          title: "Atur Tampilan & Ukuran Huruf",
+          description:
+            "Sesuaikan mode warna terang/gelap (Dark Mode) serta skala ukuran huruf agar nyaman dibaca.",
+        },
+        {
           id: "settings-password",
           target: '[data-tour="settings-password"]',
           title: "Ubah Kata Sandi",
@@ -268,7 +309,7 @@ export function resolvePageTour(pathname: string, role?: Role): PageTourConfig {
           target: '[data-tour="mhs-dashboard-stats"]',
           title: "Ringkasan Capaian Anda",
           description:
-            "Pantau total sesi simulasi yang sudah selesai beserta rata-rata skor Komunikasi, Konten Klinis, dan Dokumentasi.",
+            "Pantau jumlah sesi selesai, rata-rata skor KIE terbaru, serta progres tugas praktikum Anda.",
         },
         {
           id: "mhs-mode-cards",
@@ -282,7 +323,7 @@ export function resolvePageTour(pathname: string, role?: Role): PageTourConfig {
           target: '[data-tour="mhs-case-list"]',
           title: "Daftar Skenario Kasus",
           description:
-            "Pilih skenario yang ingin dikerjakan untuk membaca brief kasus, memeriksa mikrofon, dan memulai simulasi KIE.",
+            "Pilih skenario praktikum yang ingin Anda jalankan simulasinya, lalu klik untuk melihat brief kasus.",
         },
         {
           id: "mhs-history-table",
@@ -387,9 +428,16 @@ export function resolvePageTour(pathname: string, role?: Role): PageTourConfig {
         {
           id: "brief-patient",
           target: '[data-tour="brief-patient"]',
-          title: "Profil Pasien, Resep & Ketentuan Iter",
+          title: "Identitas Pasien",
           description:
-            "Pelajari identitas pasien, kalimat keluhan awal, lembar resep, serta Status Kunjungan, Ketentuan Pengulangan (Iter), dan Pengambilan Saat Ini pada kasus Resep Kronis.",
+            "Pelajari profil pasien serta catatan pembukaan sesi sebelum memulai percakapan konseling.",
+        },
+        {
+          id: "brief-context",
+          target: '[data-tour="brief-context"]',
+          title: "Resep / Situasi Layanan",
+          description:
+            "Periksa lembar resep dokter (beserta status kunjungan & iter pada Resep Kronis) atau konteks situasi layanan swamedikasi.",
         },
         {
           id: "brief-mic",
@@ -397,6 +445,20 @@ export function resolvePageTour(pathname: string, role?: Role): PageTourConfig {
           title: "Pemeriksaan Mikrofon",
           description:
             "Pastikan izin mikrofon aktif dan perangkat suara terdeteksi siap agar fitur rekam suara dan pengamatan vokal berjalan optimal.",
+        },
+        {
+          id: "brief-timer",
+          target: '[data-tour="brief-timer"]',
+          title: "Pengaturan Waktu Latihan / Ketentuan Praktikum",
+          description:
+            "Atur durasi latihan pada mode Mandiri atau periksa batas waktu resmi simulasi & dokumentasi pada mode Praktikum.",
+        },
+        {
+          id: "brief-rules",
+          target: '[data-tour="brief-rules"]',
+          title: "Shortcut Tata Tertib & Alur",
+          description:
+            "Buka ringkasan tata tertib praktikum dan alur simulasi KIE kapan saja sebelum memulai sesi.",
         },
         {
           id: "brief-start",
@@ -440,27 +502,151 @@ export function resolvePageTour(pathname: string, role?: Role): PageTourConfig {
     };
   }
 
-  if (path === "/dokumentasi/penilaian" || path === "/dosen/dokumentasi/penilaian") {
+  if (path === "/dosen/dokumentasi/penilaian") {
+    return {
+      key: "doc_evaluation_dosen",
+      badge: "Panduan Tinjauan Dokumentasi",
+      autoStart: false,
+      steps: [
+        {
+          id: "doc-eval-summary",
+          target: '[data-tour="doc-eval-summary"]',
+          title: "Ringkasan Nilai Dokumentasi",
+          description:
+            "Menampilkan perbandingan Nilai Dokumentasi Sistem dan Nilai Resmi Dokumentasi. Nilai dokumentasi dinilai terpisah dari nilai konseling lisan.",
+        },
+        {
+          id: "doc-eval-dosen-form",
+          target: '[data-tour="doc-eval-dosen-form"]',
+          title: "Form Tinjauan & Penetapan Nilai Dosen",
+          description:
+            "Sesuaikan skor Kelengkapan, Akurasi Klinis, Konsistensi Transkrip, serta Nilai Resmi Dokumentasi dan berikan catatan umpan balik untuk mahasiswa.",
+        },
+        {
+          id: "doc-eval-pillars",
+          target: '[data-tour="doc-eval-pillars"]',
+          title: "3 Pilar Penilaian Dokumentasi",
+          description:
+            "Menampilkan rincian skor pada 3 pilar penilaian dokumentasi: Kelengkapan (35%), Akurasi Klinis (35%), dan Konsistensi Transkrip (30%).",
+        },
+        {
+          id: "doc-eval-tab-kesesuaian",
+          target: '[data-tour="doc-eval-tab-panel"]',
+          title: "Tab Kesesuaian Catatan",
+          description:
+            "Memeriksa temuan ketidaksesuaian antara catatan formulir mahasiswa dan transkrip percakapan (kelalaian minor/mayor, bukti transkrip, serta pengurangan poin).",
+          onEnter: () => {
+            (document.querySelector('[data-tour-doc-tab="audit"]') as HTMLElement | null)?.click();
+          },
+        },
+        {
+          id: "doc-eval-tab-akurasi",
+          target: '[data-tour="doc-eval-tab-panel"]',
+          title: "Tab Akurasi Klinis",
+          description:
+            "Meninjau ketepatan terapi dan informasi obat yang ditulis mahasiswa terhadap kunci skenario.",
+          onEnter: () => {
+            (document.querySelector('[data-tour-doc-tab="akurasi"]') as HTMLElement | null)?.click();
+          },
+        },
+        {
+          id: "doc-eval-tab-umpan-balik",
+          target: '[data-tour="doc-eval-tab-panel"]',
+          title: "Tab Umpan Balik",
+          description:
+            "Berisi ringkasan evaluasi otomatis dan catatan perbaikan penulisan dokumentasi konseling.",
+          onEnter: () => {
+            (document.querySelector('[data-tour-doc-tab="umpanBalik"]') as HTMLElement | null)?.click();
+          },
+        },
+        {
+          id: "doc-eval-tab-jawaban",
+          target: '[data-tour="doc-eval-tab-panel"]',
+          title: "Tab Jawaban Dokumentasi",
+          description:
+            "Menampilkan seluruh teks formulir asli (Formulir 5 / Formulir 7 Permenkes 73/2016) yang dikumpulkan oleh mahasiswa.",
+          onEnter: () => {
+            (document.querySelector('[data-tour-doc-tab="jawaban"]') as HTMLElement | null)?.click();
+          },
+        },
+      ],
+      onExit: () => {
+        (document.querySelector('[data-tour-doc-tab="audit"]') as HTMLElement | null)?.click();
+      },
+    };
+  }
+
+  if (path === "/dokumentasi/penilaian") {
     return {
       key: "doc_evaluation",
       badge: "Panduan Rapor Dokumentasi",
       autoStart: false,
       steps: [
         {
-          id: "doc-eval-header",
-          target: '[data-tour="doc-eval-header"]',
-          title: "Navigasi & Lihat Jawaban Asli",
+          id: "doc-eval-actions",
+          target: '[data-tour="doc-eval-actions"]',
+          title: "Aksi Dokumentasi",
           description:
-            "Gunakan tombol Lihat Jawaban Dokumentasi untuk meninjau ulang teks formulir yang telah dikumpulkan mahasiswa.",
+            "Gunakan tombol Ubah Dokumentasi untuk memperbaiki isi formulir (mode Mandiri) atau Evaluasi Ulang untuk menghitung ulang nilai dokumentasi.",
         },
         {
-          id: "doc-eval-panel",
-          target: '[data-tour="doc-eval-panel"]',
-          title: "Rincian Penilaian 3 Pilar Dokumentasi",
+          id: "doc-eval-summary",
+          target: '[data-tour="doc-eval-summary"]',
+          title: "Ringkasan Nilai Dokumentasi",
           description:
-            "Tinjau skor Kelengkapan, Akurasi Klinis, Konsistensi Transkrip (anti-fabrikasi), serta penalti dan umpan balik perbaikan.",
+            "Menampilkan Nilai Dokumentasi Sistem dan Nilai Resmi Dokumentasi. Nilai dokumentasi dinilai terpisah dari nilai konseling lisan.",
+        },
+        {
+          id: "doc-eval-pillars",
+          target: '[data-tour="doc-eval-pillars"]',
+          title: "3 Pilar Penilaian Dokumentasi",
+          description:
+            "Menampilkan rincian 3 pilar penilaian dokumentasi: Kelengkapan (35%), Akurasi Klinis (35%), dan Konsistensi Transkrip (30%).",
+        },
+        {
+          id: "doc-eval-tab-kesesuaian",
+          target: '[data-tour="doc-eval-tab-panel"]',
+          title: "Tab Kesesuaian Catatan",
+          description:
+            "Menampilkan daftar temuan ketidaksesuaian antara formulir dan percakapan (kelalaian minor/mayor, bukti transkrip, serta pengurangan poin).",
+          onEnter: () => {
+            (document.querySelector('[data-tour-doc-tab="audit"]') as HTMLElement | null)?.click();
+          },
+        },
+        {
+          id: "doc-eval-tab-akurasi",
+          target: '[data-tour="doc-eval-tab-panel"]',
+          title: "Tab Akurasi Klinis",
+          description:
+            "Menampilkan penilaian ketepatan terapi serta informasi obat yang Anda tulis terhadap kunci skenario.",
+          onEnter: () => {
+            (document.querySelector('[data-tour-doc-tab="akurasi"]') as HTMLElement | null)?.click();
+          },
+        },
+        {
+          id: "doc-eval-tab-umpan-balik",
+          target: '[data-tour="doc-eval-tab-panel"]',
+          title: "Tab Umpan Balik",
+          description:
+            "Berisi catatan perbaikan konkret untuk meningkatkan kualitas penulisan dokumentasi konseling Anda.",
+          onEnter: () => {
+            (document.querySelector('[data-tour-doc-tab="umpanBalik"]') as HTMLElement | null)?.click();
+          },
+        },
+        {
+          id: "doc-eval-tab-jawaban",
+          target: '[data-tour="doc-eval-tab-panel"]',
+          title: "Tab Jawaban Dokumentasi",
+          description:
+            "Di bagian ini Anda dapat meninjau ulang seluruh teks formulir asli yang telah dikumpulkan.",
+          onEnter: () => {
+            (document.querySelector('[data-tour-doc-tab="jawaban"]') as HTMLElement | null)?.click();
+          },
         },
       ],
+      onExit: () => {
+        (document.querySelector('[data-tour-doc-tab="audit"]') as HTMLElement | null)?.click();
+      },
     };
   }
 
@@ -471,27 +657,80 @@ export function resolvePageTour(pathname: string, role?: Role): PageTourConfig {
       autoStart: false,
       steps: [
         {
-          id: "rapor-header",
-          target: '[data-tour="rapor-header"]',
-          title: "Aksi Cepat Rapor",
-          description:
-            "Buka Transkrip Lengkap untuk menelusuri bukti percakapan, lihat Rapor Dokumentasi, atau cetak rapor dari bar atas ini.",
-        },
-        {
           id: "rapor-summary",
           target: '[data-tour="rapor-summary"]',
           title: "Ringkasan Nilai Akhir",
           description:
-            "Menampilkan Nilai Resmi Akhir beserta rincian bobot skor Komunikasi PaCT dan Konten Klinis.",
+            "Menampilkan Nilai Gabungan Sistem dan Nilai Resmi Akhir. Klik tombol Rincian pada kartu untuk melihat detail perhitungannya.",
         },
         {
-          id: "rapor-tabs",
-          target: '[data-tour="rapor-tabs"]',
-          title: "Eksplorasi Detail Penilaian & Pengamatan Vokal",
+          id: "rapor-doc-btn",
+          target: '[data-tour="rapor-doc-btn"]',
+          title: "Penilaian Dokumentasi",
           description:
-            "Pindah antar tab untuk memeriksa butir Konten Klinis, 5 Pilar PaCT, Umpan Balik Kualitatif, serta grafik batang Pengamatan Vokal Mahasiswa per Giliran (toggle Kecepatan, Nada, Kekuatan; klik batang untuk melihat kutipan transkrip).",
+            "Klik tombol ini untuk membuka rapor penilaian dokumentasi konseling sesuai standar Permenkes 73/2016.",
+        },
+        {
+          id: "rapor-status-actions",
+          target: '[data-tour="rapor-status-actions"]',
+          title: "Status Sesi & Aksi Rapor",
+          description:
+            "Menampilkan status evaluasi otomatis, kualitas audio, dan status dokumentasi, serta tombol Unduh PDF dan Evaluasi Ulang.",
+        },
+        {
+          id: "rapor-tab-konten",
+          target: '[data-tour="rapor-tab-panel"]',
+          title: "Tab Konten Klinis",
+          description:
+            "Menampilkan 3 bagian utama: kotak peringatan Kesalahan Kritis (jika terdeteksi), 3 kartu pilar klinis (Prosedur Klinis, Interaksi Obat/DDI, Kelengkapan Konseling), serta daftar Rincian Poin Konten Klinis beserta filternya.",
+          onEnter: () => {
+            (document.querySelector('[data-tour-tab="klinis"]') as HTMLElement | null)?.click();
+          },
+        },
+        {
+          id: "rapor-tab-komunikasi",
+          target: '[data-tour="rapor-tab-panel"]',
+          title: "Tab Komunikasi",
+          description:
+            "Menampilkan capaian 5 Pilar Komunikasi beserta rincian kriteria yang sudah terpenuhi maupun yang terlewat.",
+          onEnter: () => {
+            (document.querySelector('[data-tour-tab="pact"]') as HTMLElement | null)?.click();
+          },
+        },
+        {
+          id: "rapor-tab-umpan-balik",
+          target: '[data-tour="rapor-tab-panel"]',
+          title: "Tab Umpan Balik",
+          description:
+            "Menampilkan ringkasan kekuatan komunikasi Anda serta saran perbaikan konkret untuk sesi berikutnya.",
+          onEnter: () => {
+            (document.querySelector('[data-tour-tab="umpanBalik"]') as HTMLElement | null)?.click();
+          },
+        },
+        {
+          id: "rapor-tab-vokal",
+          target: '[data-tour="rapor-tab-panel"]',
+          title: "Tab Pengamatan Vokal",
+          description:
+            "Menampilkan grafik batang pengamatan vokal per giliran, toggle metrik (Kecepatan, Nada, Kekuatan), serta fitur klik batang untuk melihat kutipan transkrip.",
+          onEnter: () => {
+            (document.querySelector('[data-tour-tab="vokal"]') as HTMLElement | null)?.click();
+          },
+        },
+        {
+          id: "rapor-tab-transkrip",
+          target: '[data-tour="rapor-tab-panel"]',
+          title: "Tab Transkrip",
+          description:
+            "Menampilkan daftar transkrip percakapan lengkap per giliran beserta timestamp untuk evaluasi mandiri.",
+          onEnter: () => {
+            (document.querySelector('[data-tour-tab="transkrip"]') as HTMLElement | null)?.click();
+          },
         },
       ],
+      onExit: () => {
+        (document.querySelector('[data-tour-tab="klinis"]') as HTMLElement | null)?.click();
+      },
     };
   }
 
@@ -504,23 +743,23 @@ export function resolvePageTour(pathname: string, role?: Role): PageTourConfig {
         {
           id: "riwayat-summary",
           target: '[data-tour="riwayat-summary"]',
-          title: "Statistik Riwayat Latihan",
+          title: "Statistik Riwayat Simulasi",
           description:
-            "Lihat rekap total sesi selesai (Latihan Mandiri dan Praktikum), rata-rata nilai resmi, serta status validasi dosen Anda.",
+            "Ringkasan jumlah total sesi, sesi selesai, rata-rata nilai, serta sesi yang masih berlangsung.",
         },
         {
           id: "riwayat-filter",
           target: '[data-tour="riwayat-filter"]',
-          title: "Cari & Filter Sesi",
+          title: "Cari dan Filter Sesi",
           description:
-            "Cari berdasarkan nama skenario atau saring riwayat berdasarkan mode Praktikum maupun Latihan Mandiri.",
+            "Cari berdasarkan nama skenario, lalu saring menggunakan filter jenis skenario (Swamedikasi, Resep Akut, Resep Kronis) dan filter status evaluasi.",
         },
         {
           id: "riwayat-list",
           target: '[data-tour="riwayat-list"]',
-          title: "Daftar Sesi & Akses Rapor",
+          title: "Tabel Riwayat & Akses Rapor",
           description:
-            "Klik Buka Rapor untuk meninjau hasil evaluasi KIE maupun membuka rincian penilaian dokumentasi konseling Anda.",
+            "Klik Lanjutkan untuk meneruskan sesi yang belum selesai, atau klik Buka Rapor / Detail untuk meninjau hasil evaluasi KIE dan dokumentasi.",
         },
       ],
     };
@@ -551,9 +790,16 @@ export function resolvePageTour(pathname: string, role?: Role): PageTourConfig {
         {
           id: "dosen-recent",
           target: '[data-tour="dosen-recent"]',
-          title: "Cuplikan Sesi Mahasiswa & Filter Cepat",
+          title: "Sesi Mahasiswa & Filter Cepat",
           description:
-            "Cari mahasiswa, saring berdasarkan status evaluasi atau kelas, lalu klik Tinjau / Lihat Rapor untuk memeriksa hasil praktikum terbaru.",
+            "Beralih antara tab Perlu Ditinjau dan Terbaru di header kanan, klik Lihat Semua Rekap untuk analitik lengkap, atau klik Tinjau untuk memeriksa hasil praktikum mahasiswa.",
+        },
+        {
+          id: "dosen-bank-kasus",
+          target: '[data-tour="dosen-bank-kasus"]',
+          title: "Bank Kasus & Studio Skenario",
+          description:
+            "Ringkasan jumlah skenario rilis maupun draf serta akses cepat menuju daftar lengkap Bank Kasus.",
         },
       ],
     };
@@ -577,7 +823,7 @@ export function resolvePageTour(pathname: string, role?: Role): PageTourConfig {
           target: '[data-tour="antrean-list"]',
           title: "Daftar Sesi Menunggu Tinjauan",
           description:
-            "Setiap sesi KIE atau penilaian dokumentasi yang memerlukan verifikasi dosen (kesalahan kritis, nilai di sekitar batas kelulusan, atau ketidaksesuaian dokumentasi) muncul di sini. Klik Tinjau Rapor untuk memeriksa dan menetapkan nilai resmi.",
+            "Setiap sesi KIE atau penilaian dokumentasi yang memerlukan verifikasi dosen (kesalahan kritis, nilai di sekitar batas kelulusan, ketidaksesuaian dokumentasi, data tidak cukup, maupun sesi yang tidak dapat dinilai) muncul di sini. Klik Tinjau Rapor untuk memeriksa dan menetapkan nilai resmi.",
         },
       ],
     };
@@ -590,27 +836,90 @@ export function resolvePageTour(pathname: string, role?: Role): PageTourConfig {
       autoStart: false,
       steps: [
         {
-          id: "review-header",
-          target: '[data-tour="review-header"]',
-          title: "Bukti Transkrip & Dokumentasi",
+          id: "review-summary",
+          target: '[data-tour="review-summary"]',
+          title: "Ringkasan Nilai Sistem vs Nilai Resmi",
           description:
-            "Buka panel transkrip percakapan lengkap atau pindah ke penilaian dokumentasi mahasiswa langsung dari bar atas ini.",
+            "Bandingkan Nilai Gabungan Sistem dan Nilai Resmi Akhir mahasiswa. Klik Rincian pada kartu untuk melihat detail perhitungannya.",
         },
         {
-          id: "review-evidence",
-          target: '[data-tour="review-evidence"]',
-          title: "Rincian Bukti Evaluasi AI",
+          id: "review-header",
+          target: '[data-tour="review-header"]',
+          title: "Aksi Rapor & Penilaian Dokumentasi",
           description:
-            "Periksa kutipan bukti di setiap butir Konten Klinis, Kesalahan Kritis, 5 Pilar PaCT, dan Pengamatan Vokal.",
+            "Gunakan bar aksi atas untuk mengunduh PDF rapor, membuka percobaan ulang bagi mahasiswa, atau berpindah ke penilaian dokumentasi konseling jika tersedia.",
         },
         {
           id: "review-form",
           target: '[data-tour="review-form"]',
-          title: "Penetapan & Override Nilai Dosen",
+          title: "Penetapan & Revisi Nilai Resmi Dosen",
           description:
-            "Konfirmasi nilai sistem atau sesuaikan skor Komunikasi, Konten, dan Nilai Resmi Akhir beserta catatan umpan balik untuk mahasiswa.",
+            "Konfirmasi nilai sistem atau sesuaikan skor Komunikasi, Konten Klinis, dan Nilai Resmi Akhir beserta komentar umpan balik untuk mahasiswa.",
+        },
+        {
+          id: "review-tab-klinis",
+          target: '[data-tour="review-evidence"]',
+          title: "Tab Konten Klinis",
+          description:
+            "Periksa temuan Kesalahan Kritis, 3 pilar klinis (Prosedur, Interaksi Obat/DDI, Kelengkapan), serta kutipan bukti di setiap butir rubrik konten klinis.",
+          onEnter: () => {
+            (document.querySelector('[data-tour-review-tab="klinis"]') as HTMLElement | null)?.click();
+          },
+        },
+        {
+          id: "review-tab-komunikasi",
+          target: '[data-tour="review-evidence"]',
+          title: "Tab Komunikasi (5 Pilar Komunikasi)",
+          description:
+            "Tinjau capaian 5 Pilar Komunikasi mahasiswa beserta kriteria yang terpenuhi atau terlewat di setiap pilar.",
+          onEnter: () => {
+            (document.querySelector('[data-tour-review-tab="pact"]') as HTMLElement | null)?.click();
+          },
+        },
+        {
+          id: "review-tab-umpan-balik",
+          target: '[data-tour="review-evidence"]',
+          title: "Tab Umpan Balik",
+          description:
+            "Lihat ringkasan kekuatan dan saran perbaikan konkret yang dihasilkan sistem untuk mahasiswa.",
+          onEnter: () => {
+            (document.querySelector('[data-tour-review-tab="umpanBalik"]') as HTMLElement | null)?.click();
+          },
+        },
+        {
+          id: "review-tab-vokal",
+          target: '[data-tour="review-evidence"]',
+          title: "Tab Vokal",
+          description:
+            "Amati grafik pengamatan vokal mahasiswa per giliran (kecepatan bicara, nada, kekuatan) beserta kutipan transkrip terkait.",
+          onEnter: () => {
+            (document.querySelector('[data-tour-review-tab="vokal"]') as HTMLElement | null)?.click();
+          },
+        },
+        {
+          id: "review-tab-audit",
+          target: '[data-tour="review-evidence"]',
+          title: "Tab Riwayat Nilai",
+          description:
+            "Pantau riwayat perubahan nilai oleh dosen serta rincian perhitungan sistem dalam bahasa yang mudah dipahami.",
+          onEnter: () => {
+            (document.querySelector('[data-tour-review-tab="audit"]') as HTMLElement | null)?.click();
+          },
+        },
+        {
+          id: "review-tab-transkrip",
+          target: '[data-tour="review-evidence"]',
+          title: "Tab Transkrip",
+          description:
+            "Telusuri transkrip dialog lengkap antara mahasiswa dan pasien virtual per giliran sebagai bukti verifikasi nilai.",
+          onEnter: () => {
+            (document.querySelector('[data-tour-review-tab="transkrip"]') as HTMLElement | null)?.click();
+          },
         },
       ],
+      onExit: () => {
+        (document.querySelector('[data-tour-review-tab="klinis"]') as HTMLElement | null)?.click();
+      },
     };
   }
 
@@ -623,23 +932,44 @@ export function resolvePageTour(pathname: string, role?: Role): PageTourConfig {
         {
           id: "rekap-filter",
           target: '[data-tour="rekap-filter"]',
-          title: "Filter Kelas (Aktif & Arsip), Tugas & Ekspor CSV",
+          title: "Filter & Pencarian Praktikan",
           description:
-            "Pilih kelas aktif maupun arsip, cari tugas/skenario langsung dengan mengetik di dalam dropdown, saring status evaluasi, lalu gunakan tombol Ekspor CSV untuk mengunduh rekap nilai.",
+            "Pilih kelas aktif maupun arsip, saring tugas/skenario tertentu, filter status evaluasi, dan cari nama atau NPM mahasiswa.",
         },
         {
-          id: "rekap-summary",
-          target: '[data-tour="rekap-summary"]',
-          title: "Ringkasan Analitik & Radar Kesalahan",
+          id: "rekap-export",
+          target: '[data-tour="rekap-export"]',
+          title: "Ekspor CSV",
           description:
-            "Lihat rata-rata kelas, tingkat ketuntasan, serta radar kesalahan klinis yang paling sering terjadi pada mahasiswa.",
+            "Klik tombol ini untuk mengunduh rekap nilai mahasiswa ke file CSV sesuai cakupan filter yang sedang aktif.",
+        },
+        {
+          id: "rekap-kpi",
+          target: '[data-tour="rekap-kpi"]',
+          title: "Ringkasan Progres Kelas",
+          description:
+            "Pantau Rata-rata Nilai, Tingkat Penyelesaian, Perlu Ditinjau, dan Belum Tuntas / Data Kurang. Kartu Perlu Ditinjau dapat langsung diklik untuk menyaring antrean tinjauan.",
+        },
+        {
+          id: "rekap-komunikasi",
+          target: '[data-tour="rekap-komunikasi"]',
+          title: "Capaian 5 Pilar Komunikasi",
+          description:
+            "Lihat rata-rata skor komunikasi kelas per pilar, penanda Pilar terlemah dan Pilar terkuat, serta jumlah sesi yang dievaluasi.",
+        },
+        {
+          id: "rekap-radar",
+          target: '[data-tour="rekap-radar"]',
+          title: "Radar Kesalahan Klinis",
+          description:
+            "Amati daftar kesalahan kritis dan butir klinis yang paling sering terlewat, saring dengan tab Semua / Kesalahan Kritis / Butir Terlewat, serta klik Lihat Semua Temuan.",
         },
         {
           id: "rekap-table",
           target: '[data-tour="rekap-table"]',
-          title: "Tabel Nilai Mahasiswa",
+          title: "Daftar Nilai Praktikan per Tugas",
           description:
-            "Pantau progres tiap mahasiswa. Saat memilih 1 tugas spesifik, tabel menampilkan kolom Nilai Sistem, Nilai Resmi, Komunikasi, dan Konten Klinis secara terpisah.",
+            "Memilih 1 tugas spesifik akan memecah kolom nilai secara rinci (Nilai Sistem, Nilai Resmi, Komunikasi, dan Konten Klinis). Klik Lihat Rapor → untuk membuka dan meninjau rapor individu mahasiswa.",
         },
       ],
     };
@@ -656,27 +986,85 @@ export function resolvePageTour(pathname: string, role?: Role): PageTourConfig {
           target: '[data-tour="bank-header"]',
           title: "Buat Skenario Baru",
           description:
-            "Klik tombol Buat Skenario Baru untuk menyusun kasus KIE melalui wizard 8 langkah terstruktur.",
+            "Klik tombol Buat Skenario Baru untuk menyusun kasus KIE melalui 8 langkah terstruktur.",
         },
         {
           id: "bank-filter",
           target: '[data-tour="bank-filter"]',
-          title: "Filter Status & Pencarian Kasus",
+          title: "Pencarian, Filter Kategori & Pengurutan",
           description:
-            "Kelompokkan skenario berdasarkan status Draf, Rilis Resmi, atau Arsip serta cari berdasarkan judul atau kode.",
+            "Cari skenario berdasarkan kode, judul, atau kata kunci. Anda juga dapat menyaring daftar berdasarkan kategori kasus (Swamedikasi, Resep Akut, Resep Kronis) dan mengurutkannya sesuai pembaruan terakhir.",
+        },
+        {
+          id: "bank-status-tabs",
+          target: '[data-tour="bank-status-tabs"]',
+          title: "Filter Status Skenario & Muat Ulang",
+          description:
+            "Pindah antar tab untuk melihat skenario yang sudah Rilis Resmi (siap dipakai praktikum), masih berstatus Draf & Revisi, atau sudah masuk Arsip. Gunakan tombol Muat Ulang Daftar di sisi kanan untuk menyegarkan data terbaru.",
         },
         {
           id: "bank-grid",
           target: '[data-tour="bank-grid"]',
           title: "Kartu Skenario Praktikum",
           description:
-            "Kelola draf, tinjau detail rubrik, buat versi revisi baru, atau arsipkan skenario langsung dari kartu ini.",
+            "Setiap kartu menampilkan kategori kasus, status versi, ringkasan fokus KIE, serta jumlah langkah dan butir rubrik. Klik Lihat Detail Kasus untuk meninjau skenario secara lengkap, atau gunakan menu titik tiga (⋮) untuk aksi lanjutan seperti membuat revisi baru maupun mengarsipkan kasus.",
         },
       ],
     };
   }
 
   if (/^\/dosen\/kasus\/(baru|[^/]+\/susun)$/.test(path)) {
+    const stepAttr =
+      typeof document !== "undefined"
+        ? document.querySelector('[data-tour="wizard-content"]')?.getAttribute("data-wizard-step")
+        : null;
+    const activeStep = Math.min(8, Math.max(1, Number(stepAttr) || 1));
+
+    const stepContentMeta: Record<number, { title: string; description: string }> = {
+      1: {
+        title: "Langkah 1: Identitas Kasus & Instruksi Tugas",
+        description:
+          "Isi Kode Skenario, pilih Jenis Skenario, dan tulis Judul Kasus. Klik bar panduan di bawah kolom jika butuh contoh format. Pada bagian Instruksi Tugas, gunakan tombol Muat Default Kategori untuk mengisi draf awal lalu sesuaikan poin yang perlu dicakup mahasiswa. Label Versi Skenario menandakan kasus masih berupa draf (belum beku).",
+      },
+      2: {
+        title: "Langkah 2: Profil Pasien",
+        description:
+          "Lengkapi identitas dan karakter pasien virtual mulai dari kategori usia, jenis kelamin, riwayat alergi, kondisi penyerta, tingkat literasi kesehatan, gaya bicara, serta kalimat pembuka percakapan.",
+      },
+      3: {
+        title: "Langkah 3: Data Klinis",
+        description:
+          "Isi data klinis skenario, keluhan dan riwayat pengobatan, informasi resep atau situasi layanan, obat lain/interaksi obat (jika ada), serta Status Kunjungan + Ketentuan Iter dan Arti Kode Resep pada kasus Resep Kronis.",
+      },
+      4: {
+        title: "Langkah 4: Pemicu & Ucapan",
+        description:
+          "Atur informasi kunci yang harus digali mahasiswa, isyarat emosi pasien, pertanyaan pemicu saat pasien bingung, serta syarat pamit pasien virtual.",
+      },
+      5: {
+        title: "Langkah 5: Kamus Istilah",
+        description:
+          "Tambahkan padanan istilah medis ke bahasa awam/jargon yang relevan dengan kasus agar sistem evaluasi dan pasien virtual mengenali variasi istilah yang diucapkan mahasiswa.",
+      },
+      6: {
+        title: "Langkah 6: Kunci Konten",
+        description:
+          "Susun daftar butir penilaian konten klinis (Prosedur, Interaksi Obat/DDI, dan Kelengkapan Konseling) beserta kata kunci yang menjadi acuan evaluasi percakapan maupun dokumentasi.",
+      },
+      7: {
+        title: "Langkah 7: Kesalahan Kritis",
+        description:
+          "Tetapkan daftar kesalahan penting (red flags) beserta besar pengurangan poin jika mahasiswa melakukan atau melewatkan poin keselamatan pasien tersebut.",
+      },
+      8: {
+        title: "Langkah 8: Bobot & Terbitkan",
+        description:
+          "Tinjau ringkasan bobot penilaian (Komunikasi dan Konten Klinis), periksa kelengkapan akhir seluruh 8 langkah, pilih kelas penugasan jika ingin langsung dijadwalkan, lalu terbitkan skenario agar siap dipakai praktikum.",
+      },
+    };
+
+    const activeMeta = stepContentMeta[activeStep] ?? stepContentMeta[1];
+
     return {
       key: "dosen_wizard",
       badge: "Panduan Studio Skenario",
@@ -685,16 +1073,31 @@ export function resolvePageTour(pathname: string, role?: Role): PageTourConfig {
         {
           id: "wizard-stepper",
           target: '[data-tour="wizard-stepper"]',
-          title: "Navigasi 8 Langkah Skenario",
+          title: "Alur Perancangan & Kunci Langkah",
           description:
-            "Ikuti langkah 1 hingga 8 mulai dari Identitas, Profil Pasien, Data Klinis, Pemicu, Kamus, Rubrik, Penalti, hingga Finalisasi & Rilis.",
+            "Pantau urutan 8 tahap penyusunan kasus dari Identitas Kasus hingga Bobot & Terbitkan. Langkah berikutnya masih terkunci dan akan terbuka berurutan setelah semua syarat wajib pada langkah aktif terpenuhi. Bagian bawah menampilkan persentase progres keseluruhan.",
         },
         {
           id: "wizard-content",
           target: '[data-tour="wizard-content"]',
-          title: "Form Penyusunan, Template & Pengaturan Dokumentasi",
+          title: activeMeta.title,
+          description: activeMeta.description,
+        },
+        {
+          id: "wizard-checklist",
+          target: '[data-tour="wizard-checklist"]',
+          title: "Daftar Kelengkapan Langkah",
           description:
-            "Lengkapi isian pada langkah aktif: gunakan tombol Template Default untuk Instruksi Tugas & Fokus KIE, atur Formulir Dokumentasi (Formulir 5 & 7 sesuai Permenkes 73/2016), pisahkan Status Kunjungan + Iter pada Resep Kronis, dan isi Arti Kode Resep sebagai acuan akurat AI Gemini.",
+            "Daftar ini memantau syarat wajib yang harus dipenuhi pada langkah aktif. Periksa indikator status di bagian bawah kartu untuk melihat berapa butir yang masih perlu dilengkapi sebelum lanjut ke tahap berikutnya.",
+        },
+        {
+          id: "wizard-actions",
+          target: '[data-tour="wizard-actions"]',
+          title: activeStep === 8 ? "Terbitkan & Simpan Draf" : "Lanjut & Simpan Draf",
+          description:
+            activeStep === 8
+              ? "Gunakan tombol Finalisasi & Terbitkan di bagian akhir form untuk memublikasikan skenario ke Bank Kasus, atau tekan Simpan Draf (Ctrl+S) jika Anda masih ingin menyuntingnya nanti."
+              : "Tombol Selanjutnya akan aktif otomatis begitu semua butir kelengkapan di atas terpenuhi. Anda juga dapat menekan Simpan Draf (Ctrl+S) kapan saja untuk menyimpan progres sementara tanpa harus menyelesaikan seluruh 8 langkah sekaligus.",
         },
       ],
     };
@@ -709,18 +1112,61 @@ export function resolvePageTour(pathname: string, role?: Role): PageTourConfig {
         {
           id: "detail-kasus-header",
           target: '[data-tour="detail-kasus-header"]',
-          title: "Status & Aksi Skenario",
+          title: "Identitas, Status & Fokus KIE",
           description:
-            "Lihat versi rilis skenario dan gunakan tombol aksi untuk merevisi versi baru, menyunting draf, atau mengarsipkan.",
+            "Menampilkan kode, kategori kasus, status rilis, ketersediaan kasus (Katalog Mandiri / Tugas Praktikum), instruksi tugas yang dilihat mahasiswa, serta ringkasan Fokus KIE sebagai kompetensi klinis inti.",
         },
         {
-          id: "detail-kasus-tabs",
-          target: '[data-tour="detail-kasus-tabs"]',
-          title: "Rincian Lengkap Skenario",
+          id: "detail-kasus-actions",
+          target: '[data-tour="detail-kasus-actions"]',
+          title: "Aksi Pengelolaan Kasus",
           description:
-            "Telusuri profil pasien, data klinis, pemicu dialog, kamus jargon, kunci rubrik, dan aturan kesalahan kritis pada tab ini.",
+            "Skenario yang sudah dirilis resmi bersifat beku agar riwayat nilai mahasiswa tetap konsisten. Klik Buat Versi Baru jika ingin menyunting atau memperbarui isi kasus, atau Arsipkan Kasus untuk menonaktifkannya dari daftar aktif.",
+        },
+        {
+          id: "detail-kasus-tab-profil",
+          target: '[data-tour="detail-kasus-tabpanel"]',
+          title: "Tab Profil & Persona Pasien",
+          description:
+            "Memuat identitas dan karakter pasien virtual, mulai dari kategori usia, jenis kelamin, riwayat alergi, kondisi penyerta, tingkat literasi kesehatan, hingga gaya bicara serta perilaku pasien saat simulasi.",
+          onEnter: () => {
+            (document.querySelector('[data-tour-kasus-tab="profil"]') as HTMLElement | null)?.click();
+          },
+        },
+        {
+          id: "detail-kasus-tab-klinis",
+          target: '[data-tour="detail-kasus-tabpanel"]',
+          title: "Tab Data Klinis Khusus",
+          description:
+            "Berisi rincian data klinis skenario, keluhan dan riwayat pengobatan pasien, informasi resep atau situasi layanan, serta pemicu dialog yang menjadi acuan respons pasien virtual.",
+          onEnter: () => {
+            (document.querySelector('[data-tour-kasus-tab="klinis"]') as HTMLElement | null)?.click();
+          },
+        },
+        {
+          id: "detail-kasus-tab-instrumen",
+          target: '[data-tour="detail-kasus-tabpanel"]',
+          title: "Tab Instrumen Penilaian",
+          description:
+            "Menampilkan daftar butir rubrik konten klinis, kriteria kesalahan kritis (red flags), dan ketentuan dokumentasi yang menjadi dasar penilaian otomatis sistem.",
+          onEnter: () => {
+            (document.querySelector('[data-tour-kasus-tab="instrumen"]') as HTMLElement | null)?.click();
+          },
+        },
+        {
+          id: "detail-kasus-tab-nilai",
+          target: '[data-tour="detail-kasus-tabpanel"]',
+          title: "Tab Konfigurasi Nilai",
+          description:
+            "Menampilkan pengaturan bobot penilaian, pengurangan poin kesalahan kritis, ambang batas kelulusan, serta parameter evaluasi yang berlaku pada skenario ini.",
+          onEnter: () => {
+            (document.querySelector('[data-tour-kasus-tab="nilai"]') as HTMLElement | null)?.click();
+          },
         },
       ],
+      onExit: () => {
+        (document.querySelector('[data-tour-kasus-tab="profil"]') as HTMLElement | null)?.click();
+      },
     };
   }
 
@@ -733,16 +1179,37 @@ export function resolvePageTour(pathname: string, role?: Role): PageTourConfig {
         {
           id: "penugasan-header",
           target: '[data-tour="penugasan-header"]',
-          title: "Buat Penugasan Praktikum",
+          title: "Buat Tugas Baru",
           description:
-            "Tugaskan skenario yang sudah dirilis ke kelas aktif lengkap dengan tenggat waktu, kebijakan keterlambatan, batas durasi simulasi & dokumentasi, serta pengurangan poin.",
+            "Klik tombol ini untuk menjadwalkan skenario praktikum ke kelas tertentu, lengkap dengan pengaturan batas waktu dan kebijakan keterlambatan.",
+        },
+        {
+          id: "penugasan-kpi",
+          target: '[data-tour="penugasan-kpi"]',
+          title: "Ringkasan Status Penugasan",
+          description:
+            "Pantau secara cepat jumlah penugasan yang sedang berjalan, jumlah sesi mahasiswa yang menunggu validasi dosen, serta penugasan yang telah berakhir.",
+        },
+        {
+          id: "penugasan-tabs",
+          target: '[data-tour="penugasan-tabs"]',
+          title: "Filter Status & Arsip",
+          description:
+            "Saring daftar penugasan berdasarkan status pengerjaannya. Gunakan tombol Arsip di sebelahnya untuk melihat penugasan lama yang sudah diarsipkan di luar daftar utama.",
+        },
+        {
+          id: "penugasan-search",
+          target: '[data-tour="penugasan-search"]',
+          title: "Pencarian & Filter Kelas",
+          description:
+            "Temukan penugasan tertentu dengan mengetik judul atau kode skenario, atau batasi tampilan hanya untuk satu kelas spesifik.",
         },
         {
           id: "penugasan-list",
           target: '[data-tour="penugasan-list"]',
-          title: "Daftar Penugasan Kelas",
+          title: "Daftar Penugasan & Aksi",
           description:
-            "Pantau penugasan yang sedang aktif, ubah tenggat waktu, atau nonaktifkan penugasan bila praktikum telah berakhir.",
+            "Setiap baris menampilkan judul, kode, kelas, dan kategori kasus, beserta batas waktu, kebijakan keterlambatan, dan progres penyelesaian mahasiswa. Klik Rekap untuk membuka rekap nilai tugas tersebut, atau gunakan menu titik tiga (⋮) untuk aksi lanjutan seperti mengubah pengaturan maupun mengarsipkan tugas.",
         },
       ],
     };

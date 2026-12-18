@@ -846,7 +846,7 @@ export default function DosenRaporReviewPage() {
         </div>
 
         {/* Kartu Perbandingan Nilai Sistem vs. Nilai Resmi */}
-        <div className="grid gap-4 md:grid-cols-2">
+        <div data-tour="review-summary" className="grid gap-4 md:grid-cols-2">
           <div
             role="button"
             tabIndex={0}
@@ -1015,6 +1015,7 @@ export default function DosenRaporReviewPage() {
                 <button
                   key={tab.key}
                   type="button"
+                  data-tour-review-tab={tab.key}
                   onClick={() => setActiveTab(tab.key)}
                   className={cn(
                     "inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs font-semibold whitespace-nowrap transition",

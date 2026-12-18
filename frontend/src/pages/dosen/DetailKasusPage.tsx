@@ -244,7 +244,7 @@ export default function DetailKasusPage() {
             })()}
           </div>
 
-          <div className="flex flex-wrap gap-2">
+          <div data-tour="detail-kasus-actions" className="flex flex-wrap gap-2">
             {canRevise && (
               <button
                 type="button"
@@ -294,6 +294,7 @@ export default function DetailKasusPage() {
             key={t.key}
             type="button"
             role="tab"
+            data-tour-kasus-tab={t.key}
             aria-selected={tab === t.key}
             onClick={() => setSp({ tab: t.key }, { replace: true })}
             className={cn(
@@ -306,7 +307,7 @@ export default function DetailKasusPage() {
         ))}
       </div>
 
-      <div role="tabpanel">
+      <div data-tour="detail-kasus-tabpanel" role="tabpanel">
         {tab === "profil" && <TabProfil d={d} />}
         {tab === "klinis" && <TabKlinis d={d} />}
         {tab === "instrumen" && <TabInstrumen d={d} />}

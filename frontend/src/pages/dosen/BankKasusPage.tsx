@@ -133,7 +133,7 @@ export default function BankKasusPage() {
       </section>
 
       {/* Tab + sinkronisasi */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div data-tour="bank-status-tabs" className="flex flex-wrap items-center justify-between gap-3">
         <div role="tablist" className="inline-flex rounded-xl border border-line bg-white p-1 shadow-sm">
           {TABS.map((t) => (
             <button

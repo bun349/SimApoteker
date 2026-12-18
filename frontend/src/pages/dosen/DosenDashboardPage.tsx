@@ -254,7 +254,7 @@ export default function DosenDashboardPage() {
         <div data-tour="dosen-recent" className="overflow-hidden rounded-2xl border border-line bg-white">
           <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-4">
             <div>
-              <h2 className="text-sm font-bold text-navy-900">Cuplikan Sesi Mahasiswa</h2>
+              <h2 className="text-sm font-bold text-navy-900">Sesi Mahasiswa</h2>
               <p className="mt-0.5 text-xs text-muted">
                 Daftar sesi praktikum terbaru dari semua kelas.
               </p>
@@ -404,7 +404,7 @@ export default function DosenDashboardPage() {
       {/* ================================================================
           5. AKSES CEPAT BANK KASUS & STUDIO SKENARIO
          ================================================================ */}
-      <section className="rounded-2xl border border-line bg-white p-5">
+      <section data-tour="dosen-bank-kasus" className="rounded-2xl border border-line bg-white p-5">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-4">
           <div>
             <h2 className="text-sm font-bold text-navy-900">
