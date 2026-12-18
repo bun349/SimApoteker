@@ -661,9 +661,8 @@ async def get_simulation_documentation(
             if f in ("Formulir 5", "Formulir 7")
         ]
         wajib_dok = bool(
-            scenario_cfg.get("wajib_dokumentasi")
-            if isinstance(scenario_cfg, dict)
-            else False
+            (scenario_cfg.get("wajib_dokumentasi") if isinstance(scenario_cfg, dict) else False)
+            or len(valid_forms) > 0
         )
         return {
             "session_id": session_id,

@@ -241,6 +241,8 @@ class SimulationFinishResponse(BaseModel):
     farewell_message: str | None = None
     finished_at: datetime | None = None
     discarded: bool = False
+    wajib_dokumentasi: bool = False
+    formulir_dokumentasi: list[JenisFormulirDokumentasi] = Field(default_factory=list)
 
 
 class SaveDocumentationRequest(BaseModel):

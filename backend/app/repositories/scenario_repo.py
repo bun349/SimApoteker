@@ -618,7 +618,8 @@ class SupabaseSimulationRepository:
                 self.db.table("skenario_praktikum")
                 .select(
                     "id, profil_pasien, kalimat_pembuka, konfigurasi_pemicu, "
-                    "butir_tidak_berlaku, konfigurasi_evaluasi, data_klinis_khusus, kunci_konten"
+                    "butir_tidak_berlaku, data_klinis_khusus, kunci_konten, "
+                    "wajib_dokumentasi, formulir_dokumentasi"
                 )
                 .eq("id", skenario_id)
                 .limit(1)
@@ -766,7 +767,10 @@ class SupabaseSimulationRepository:
         try:
             res = (
                 self.db.table("skenario_praktikum")
-                .select("id, konfigurasi_evaluasi, wajib_dokumentasi, formulir_dokumentasi")
+                .select(
+                    "id, wajib_dokumentasi, formulir_dokumentasi, "
+                    "data_klinis_khusus, kunci_konten"
+                )
                 .eq("id", skenario_id)
                 .limit(1)
                 .execute()
@@ -774,7 +778,18 @@ class SupabaseSimulationRepository:
             rows = res.data or []
             return rows[0] if rows else None
         except Exception:
-            return None
+            try:
+                res = (
+                    self.db.table("skenario_praktikum")
+                    .select("id, wajib_dokumentasi, formulir_dokumentasi")
+                    .eq("id", skenario_id)
+                    .limit(1)
+                    .execute()
+                )
+                rows = res.data or []
+                return rows[0] if rows else None
+            except Exception:
+                return None
 
     async def get_scenario_eval_config(self, skenario_id: str) -> dict[str, Any] | None:
         return await asyncio.to_thread(self._get_scenario_eval_config_sync, skenario_id)

@@ -313,6 +313,17 @@ class SimulationFinishService:
             follow_up_delivered=follow_up_delivered,
         )
 
+        raw_forms = scenario.get("formulir_dokumentasi") if isinstance(scenario, dict) else []
+        formulir_dok = [
+            f
+            for f in (raw_forms if isinstance(raw_forms, list) else [])
+            if f in ("Formulir 5", "Formulir 7")
+        ]
+        wajib_dok = bool(
+            (scenario.get("wajib_dokumentasi") if isinstance(scenario, dict) else False)
+            or len(formulir_dok) > 0
+        )
+
         # Idempoten: jika sesi sudah selesai sebelumnya, langsung kembalikan status tersimpan
         current_status = str(session.get("status_evaluasi") or "berjalan")
         if current_status != "berjalan":
@@ -334,6 +345,8 @@ class SimulationFinishService:
                 farewell_message=None,
                 finished_at=existing_finished_at,
                 discarded=False,
+                wajib_dokumentasi=wajib_dok,
+                formulir_dokumentasi=formulir_dok,
             )
 
         discard_on_force_finish = bool(getattr(req, "discard_on_force_finish", False))
@@ -459,6 +472,8 @@ class SimulationFinishService:
             farewell_message=farewell_message,
             finished_at=finished_at,
             discarded=False,
+            wajib_dokumentasi=wajib_dok,
+            formulir_dokumentasi=formulir_dok,
         )
 
 
