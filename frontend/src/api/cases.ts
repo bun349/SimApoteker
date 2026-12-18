@@ -278,7 +278,7 @@ export async function fetchCaseCatalog(mode: CaseMode): Promise<PatientCase[]> {
     }
 
     if (studentId) {
-      const [activeRes, completedRes] = await Promise.all([
+      const [activeRes, completedRes, histRes] = await Promise.all([
         supabase
           .from("sesi_simulasi")
           .select("id_skenario, waktu_mulai")
@@ -294,6 +294,10 @@ export async function fetchCaseCatalog(mode: CaseMode): Promise<PatientCase[]> {
               .eq("mode", "praktikum")
               .in("status_evaluasi", [...PRACTICUM_COMPLETED_STATUSES])
           : Promise.resolve({ data: null, error: null }),
+        fetchStudentHistoryApi(studentId).catch((err) => {
+          console.warn("Gagal menyinkronkan status sesi katalog dari backend:", err);
+          return null;
+        }),
       ]);
 
       for (const row of (activeRes.data as Array<{
@@ -317,31 +321,26 @@ export async function fetchCaseCatalog(mode: CaseMode): Promise<PatientCase[]> {
         }
       }
 
-      // Hanya panggil backend history jika query Supabase sesi_simulasi gagal (mis. kendala RLS)
-      if (activeRes.error || completedRes.error) {
-        try {
-          const histRes = await fetchStudentHistoryApi(studentId);
-          for (const it of histRes.items) {
-            if (!it.id_skenario) continue;
-            if (it.status_evaluasi === "berjalan" && it.mode === mode) {
-              const ts = it.waktu_mulai ? new Date(it.waktu_mulai).getTime() : 0;
-              const safeTs = Number.isFinite(ts) ? ts : 0;
-              if (
-                !activeSessionStartedAt.has(it.id_skenario) ||
-                safeTs > activeSessionStartedAt.get(it.id_skenario)!
-              ) {
-                activeSessionStartedAt.set(it.id_skenario, safeTs);
-              }
-            } else if (
-              mode === "praktikum" &&
-              it.mode === "praktikum" &&
-              (PRACTICUM_COMPLETED_STATUSES as readonly string[]).includes(it.status_evaluasi)
+      // Gabungkan status sesi berjalan & selesai praktikum dari backend history agar kebal RLS
+      if (histRes?.items) {
+        for (const it of histRes.items) {
+          if (!it.id_skenario) continue;
+          if (it.status_evaluasi === "berjalan" && it.mode === mode) {
+            const ts = it.waktu_mulai ? new Date(it.waktu_mulai).getTime() : 0;
+            const safeTs = Number.isFinite(ts) ? ts : 0;
+            if (
+              !activeSessionStartedAt.has(it.id_skenario) ||
+              safeTs > activeSessionStartedAt.get(it.id_skenario)!
             ) {
-              completedPracticumSet.add(it.id_skenario);
+              activeSessionStartedAt.set(it.id_skenario, safeTs);
             }
+          } else if (
+            mode === "praktikum" &&
+            it.mode === "praktikum" &&
+            (PRACTICUM_COMPLETED_STATUSES as readonly string[]).includes(it.status_evaluasi)
+          ) {
+            completedPracticumSet.add(it.id_skenario);
           }
-        } catch (err) {
-          console.warn("Gagal menyinkronkan status sesi katalog dari backend:", err);
         }
       }
     }

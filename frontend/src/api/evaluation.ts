@@ -678,24 +678,6 @@ export async function fetchSessionRaporApi(
   sessionId: string,
   options?: { force?: boolean; autoEvaluate?: boolean },
 ): Promise<RaporBundleResponse> {
-  // Fast-path: bila rapor sudah jadi di Supabase dan tidak dipaksa evaluasi ulang, muat langsung dari Supabase (tanpa menunggu Hugging Face Space)
-  if (!options?.force) {
-    try {
-      const direct = await fetchSessionRaporFromSupabase(sessionId);
-      const st = String(direct.rapor?.status_rapor || "").toLowerCase();
-      if (
-        direct.rapor &&
-        st &&
-        st !== "belum_dinilai" &&
-        st !== "berjalan"
-      ) {
-        return direct;
-      }
-    } catch {
-      // Lanjut ke backend jika akses langsung Supabase gagal/terkendala RLS
-    }
-  }
-
   const params = new URLSearchParams();
   params.set("auto_evaluate", String(options?.autoEvaluate ?? true));
   if (options?.force) params.set("force", "true");
@@ -975,16 +957,7 @@ async function fetchStudentHistoryFromSupabase(
 export async function fetchStudentHistoryApi(
   idMahasiswa: string,
 ): Promise<StudentHistoryResponse> {
-  // Fast-path: baca langsung dari Supabase terlebih dahulu agar tidak menunggu round-trip Hugging Face Space
-  try {
-    const direct = await fetchStudentHistoryFromSupabase(idMahasiswa);
-    if (direct && Array.isArray(direct.items)) {
-      return direct;
-    }
-  } catch {
-    // Fallback ke backend bila Supabase terkendala RLS/jaringan
-  }
-
+  // Utamakan backend (service role) agar tidak mengembalikan array kosong palsu akibat RLS pada sesi_simulasi
   try {
     const headers = await getAuthHeaders();
     const res = await fetch(
@@ -997,6 +970,7 @@ export async function fetchStudentHistoryApi(
     await throwIfClientHttpError(res, "Anda tidak memiliki akses ke riwayat simulasi ini.");
   } catch (err) {
     if (isClientAuthOrStateError(err)) throw err;
+    // Fallback ke Supabase hanya jika backend sedang tidak terjangkau
   }
   return fetchStudentHistoryFromSupabase(idMahasiswa);
 }
