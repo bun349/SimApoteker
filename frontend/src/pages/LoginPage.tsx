@@ -56,15 +56,28 @@ export default function LoginPage() {
     ? `${fromLoc.pathname}${fromLoc.search || ""}${fromLoc.hash || ""}`
     : "/";
 
+  const fromPathname = fromLoc?.pathname || "/";
+  const canRestoreFrom =
+    profile != null &&
+    fromPathname !== "/" &&
+    fromPathname !== "/ganti-password" &&
+    fromPathname !== "/panduan" &&
+    fromPathname !== "/bantuan" &&
+    (profile.peran === "dosen"
+      ? fromPathname.startsWith("/dosen")
+      : profile.peran === "admin"
+        ? fromPathname.startsWith("/admin")
+        : !fromPathname.startsWith("/dosen") && !fromPathname.startsWith("/admin"));
+
   // Jangan redirect selama onSubmit/signIn sedang memvalidasi kebijakan domain & status aktif akun
   if (session && !loading) {
     const target = !profile
       ? "/"
       : profile.must_change_password
         ? "/ganti-password"
-        : from === "/" || from === "/ganti-password"
-          ? homeFor(profile.peran)
-          : from;
+        : canRestoreFrom
+          ? from
+          : homeFor(profile.peran);
     return <Navigate to={target} replace />;
   }
 
