@@ -120,12 +120,14 @@ export function CaseBriefBento({
   const chronicItems = c.chronicRx?.items ?? [];
   const hasRxSheet = Boolean(c.prescription || c.chronicRx);
 
+  const trimmedOpening = c.openingLine?.trim() ?? "";
   const openingText =
     variant === "swamedikasi"
-      ? c.openingLine || "Pasien akan menyampaikan keluhan utamanya saat sesi dimulai."
+      ? trimmedOpening || "Pasien akan menyampaikan keluhan utamanya saat sesi dimulai."
       : variant === "akut"
         ? "Anda (apoteker) yang membuka percakapan terlebih dahulu — awali dengan sapaan, verifikasi nama lengkap pasien, akui resep baru, lalu gali pemahaman awal lewat Three Prime Questions."
-        : "Anda (apoteker) yang membuka percakapan terlebih dahulu — sapa pasien, akui terapi rutin/tebus ulang, lalu evaluasi cara minum obat, hasil kontrol, dan kendala kepatuhan.";
+        : trimmedOpening ||
+          "Anda (apoteker) yang membuka percakapan terlebih dahulu — sapa pasien, akui terapi rutin/tebus ulang, lalu evaluasi cara minum obat, hasil kontrol, dan kendala kepatuhan.";
 
   return (
     <div ref={pageRef} className="animate-page-enter mx-auto w-full max-w-[1320px] space-y-5">
