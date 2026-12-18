@@ -461,16 +461,16 @@ class TestGeminiPatientService:
         )
         service, _ = _make_service(monkeypatch, [_make_response(valid_json)])
 
-        reply, emotion, segments, intensity = await service.generate_reply_with_segments(
+        res = await service.generate_reply_with_segments(
             persona_context=ctx,
             history=[],
             student_message="Obatnya diminum pagi sesudah makan ya Pak.",
         )
-        assert "pagi sesudah makan" in reply
-        assert emotion == "relieved"
-        assert len(segments) == 1
-        assert intensity == pytest.approx(0.7, abs=0.05)
-        assert service.last_triggered_codes == ["IK-01"]
+        assert "pagi sesudah makan" in res.reply
+        assert res.emotion == "relieved"
+        assert len(res.segments) == 1
+        assert res.intensity == pytest.approx(0.7, abs=0.05)
+        assert res.triggered_codes == ["IK-01"]
 
     @pytest.mark.asyncio
     async def test_generate_reply_truncated_retry_and_empty_error(
@@ -486,27 +486,27 @@ class TestGeminiPatientService:
             '"segments":[{"text":"Oh begitu, jadi diminumnya pagi hari ya.","emotion":"neutral","intensity":0.5}]}'
         )
         service, mock_gen = _make_service(monkeypatch, [truncated, repaired])
-        reply, emotion, segs, _ = await service.generate_reply_with_segments(
+        res = await service.generate_reply_with_segments(
             persona_context=ctx,
             history=[],
             student_message="Diminum pagi hari ya.",
         )
         assert mock_gen.await_count == 2
-        assert reply.endswith(".")
-        assert emotion == "neutral"
-        assert len(segs) == 1
+        assert res.reply.endswith(".")
+        assert res.emotion == "neutral"
+        assert len(res.segments) == 1
 
         # Retry failure still falls back to previous non-empty reply
         service_retry_err, _ = _make_service(
             monkeypatch,
             [truncated, RuntimeError("retry boom")],
         )
-        reply2, _, _, _ = await service_retry_err.generate_reply_with_segments(
+        res2 = await service_retry_err.generate_reply_with_segments(
             persona_context=ctx,
             history=[],
             student_message="Diminum pagi hari ya.",
         )
-        assert "diminumnya" in reply2
+        assert "diminumnya" in res2.reply
 
         # Completely empty initial + retry raises RuntimeError
         service_empty, _ = _make_service(
@@ -539,26 +539,26 @@ class TestGeminiPatientService:
 
         # Case 1: Guardrail correction succeeds cleanly
         service_corr, mock_corr = _make_service(monkeypatch, [leaked, corrected])
-        reply, emotion, _, _ = await service_corr.generate_reply_with_segments(
+        res_corr = await service_corr.generate_reply_with_segments(
             persona_context=ctx,
             history=[],
             student_message="Obatnya diminum pagi sesudah makan.",
         )
         assert mock_corr.await_count == 2
-        assert "pisang goreng" not in reply.lower()
-        assert emotion == "relieved"
+        assert "pisang goreng" not in res_corr.reply.lower()
+        assert res_corr.emotion == "relieved"
 
         # Case 2: Guardrail correction fails -> falls back to filtering out violating segment
         service_filter, _ = _make_service(
             monkeypatch,
             [leaked, RuntimeError("correction error")],
         )
-        reply_f, _, segs_f, _ = await service_filter.generate_reply_with_segments(
+        res_f = await service_filter.generate_reply_with_segments(
             persona_context=ctx,
             history=[],
             student_message="Obatnya diminum pagi sesudah makan.",
         )
-        assert "sesudah makan" in reply_f.lower()
-        assert "pisang goreng" not in reply_f.lower()
-        assert len(segs_f) == 1
-        assert service_filter.last_triggered_codes == []
+        assert "sesudah makan" in res_f.reply.lower()
+        assert "pisang goreng" not in res_f.reply.lower()
+        assert len(res_f.segments) == 1
+        assert res_f.triggered_codes == []

@@ -38,7 +38,7 @@ DEFAULT_MAX_OUTPUT_TOKENS: int = 540
 RETRY_MAX_OUTPUT_TOKENS: int = 640
 DEFAULT_TEMPERATURE: float = 0.45
 CORRECTION_TEMPERATURE: float = 0.25
-MAX_HISTORY_MESSAGES: int = 24
+MAX_HISTORY_MESSAGES: int = 16
 
 _FALLBACK_STATUS_CODES: frozenset[int] = frozenset({404, 429, 503, 504})
 _FALLBACK_ERROR_MARKERS: tuple[str, ...] = (
@@ -374,11 +374,21 @@ def _format_glossary(ctx: PatientPersonaContext) -> str:
     )
 
 
-PATIENT_FAREWELL_PHRASES: tuple[str, ...] = (
-    "Oke baik, terima kasih banyak ya, saya pamit dulu.",
+PATIENT_FAREWELL_NEUTRAL_PHRASES: tuple[str, ...] = (
+    "Baik, terima kasih, saya permisi dulu.",
+    "Oke baik, terima kasih ya, saya pamit dulu.",
+    "Baik, kalau begitu saya permisi pulang dulu ya.",
+)
+
+PATIENT_FAREWELL_EDUCATED_PHRASES: tuple[str, ...] = (
     "Baik, sudah sangat jelas, terima kasih, saya permisi pulang dulu.",
     "Sudah paham semua, terima kasih banyak, saya pamit pulang ya.",
     "Terima kasih atas penjelasannya, kalau begitu saya pamit dulu.",
+)
+
+PATIENT_FAREWELL_PHRASES: tuple[str, ...] = (
+    *PATIENT_FAREWELL_NEUTRAL_PHRASES,
+    *PATIENT_FAREWELL_EDUCATED_PHRASES,
 )
 
 
@@ -405,6 +415,23 @@ _DEPARTURE_FOLLOW_UP_PATTERNS: tuple[re.Pattern[str], ...] = (
         re.IGNORECASE,
     ),
 )
+
+
+def _has_any_counseling_education(
+    history: Sequence[TurnHistoryItem] | None,
+    student_message: str,
+) -> bool:
+    student_texts = [
+        (item.text or "").strip()
+        for item in (history or [])
+        if item.role == "student" and (item.text or "").strip()
+    ]
+    if (student_message or "").strip():
+        student_texts.append(student_message.strip())
+    if not student_texts:
+        return False
+    combined_student = "\n".join(student_texts)
+    return any(pat.search(combined_student) for pat in _DEPARTURE_FOLLOW_UP_PATTERNS)
 
 
 def _is_required_counseling_complete(
@@ -522,6 +549,7 @@ def build_patient_system_prompt(
     history: Sequence[TurnHistoryItem] | None = None,
     *,
     all_required_covered: bool = False,
+    has_any_education: bool = False,
 ) -> str:
     p = ctx.patient
     b = ctx.brief_summary
@@ -539,11 +567,12 @@ def build_patient_system_prompt(
         ", ".join(p.obat_lain_suplemen) if p.obat_lain_suplemen else "Tidak ada"
     )
 
+    jenis_label = ctx.jenis.replace("_", " ")
     brief_lines = [
         f"- Jenis Kasus: {ctx.jenis}",
         (
-            "- Pembukaan Percakapan: Pada kasus resep akut ini, tidak ada kalimat pembuka otomatis dari pasien. "
-            "Apoteker (mahasiswa) yang membuka percakapan terlebih dahulu setelah kamu menyerahkan salinan resep dokter di loket."
+            f"- Pembukaan Percakapan: Pada kasus {jenis_label} ini, tidak ada kalimat pembuka otomatis dari pasien. "
+            "Apoteker (mahasiswa) yang membuka percakapan terlebih dahulu setelah kamu datang atau menyerahkan resep di loket."
             if ctx.jenis == "resep_akut" or not (ctx.opening_line or "").strip()
             else f'- Kalimat Pembuka Awal: "{ctx.opening_line}"'
         ),
@@ -565,21 +594,36 @@ def build_patient_system_prompt(
             f"- Arti / Terjemahan Kode & Singkatan Resep (acuan akurat dari dosen, JANGAN menebak-nebak arti kode sendiri): {b.arti_kode_resep}"
         )
 
-    farewell_options_str = "\n".join(f'   - "{p}"' for p in PATIENT_FAREWELL_PHRASES)
-    departure_status_note = (
-        "ATURAN PENUTUPAN & PAMIT PASIEN:\n"
-        "Jika apoteker sedang menutup sesi (misalnya menanyakan 'ada lagi yang ingin ditanyakan?', 'sudah jelas?', "
-        "atau mengucapkan salam penutup seperti 'terima kasih', 'semoga lekas sembuh', 'sampai jumpa', 'selamat tinggal') "
-        "ATAU percakapan konseling sudah selesai, WAJIB akhiri jawabanmu dengan memilih SALAH SATU dari 4 kalimat pamit persis berikut ini "
-        "(TETAP gunakan salah satu kalimat pamit ini meskipun penjelasan apoteker belum lengkap atau masih ada informasi yang terlewat — "
-        "jangan menahan sesi agar mahasiswa tetap bisa menyelesaikan simulasi dan dinilai apa adanya):\n"
-        f"{farewell_options_str}\n"
-        + (
-            "Status saat ini: informasi wajib utama sudah tersampaikan, kamu juga boleh berpamitan setelah mengonfirmasi penjelasan sudah jelas."
-            if all_required_covered
-            else "Status saat ini: jika apoteker BELUM menutup sesi, lanjutkan dialog seperti biasa dan jangan pamit duluan secara sepihak."
-        )
+    active_farewells = (
+        PATIENT_FAREWELL_PHRASES if all_required_covered else PATIENT_FAREWELL_NEUTRAL_PHRASES
     )
+    farewell_options_str = "\n".join(f'   - "{p}"' for p in active_farewells)
+    if not has_any_education:
+        departure_status_note = (
+            "ATURAN PENUTUPAN & PAMIT PASIEN:\n"
+            "Status saat ini: apoteker BELUM memberikan penjelasan obat/edukasi sama sekali. "
+            "DILARANG menjawab 'sudah cukup jelas' atau 'sudah paham semua', dan DILARANG berpamitan hanya karena apoteker bertanya 'ada yang ingin ditanyakan?' atau 'sudah jelas?' — "
+            "respons secara natural bahwa kamu masih menunggu penjelasan cara pakai/aturan obatnya (tanpa membocorkan fakta terkunci). "
+            "Kamu HANYA boleh berpamitan (memilih salah satu kalimat pamit netral berikut dan set `\"patient_departed\": true`) jika apoteker secara eksplisit menyerahkan obat atau menutup sesi dengan salam perpisahan:\n"
+            f"{farewell_options_str}"
+        )
+    elif not all_required_covered:
+        departure_status_note = (
+            "ATURAN PENUTUPAN & PAMIT PASIEN:\n"
+            "Status saat ini: sebagian edukasi sudah diberikan namun belum semua informasi wajib tersampaikan. "
+            "Jangan berpamitan duluan secara sepihak bila apoteker belum menutup sesi. "
+            "Namun jika apoteker menutup sesi (menanyakan 'ada lagi yang ingin ditanyakan?', 'sudah jelas?', atau mengucapkan salam penutup), "
+            "WAJIB akhiri jawabanmu dengan salah satu kalimat pamit netral berikut dan set `\"patient_departed\": true`:\n"
+            f"{farewell_options_str}"
+        )
+    else:
+        departure_status_note = (
+            "ATURAN PENUTUPAN & PAMIT PASIEN:\n"
+            "Status saat ini: informasi wajib utama sudah tersampaikan. "
+            "Jika apoteker menutup sesi (menanyakan 'ada lagi yang ingin ditanyakan?', 'sudah jelas?', atau mengucapkan salam penutup) "
+            "ATAU setelah kamu mengonfirmasi penjelasan sudah jelas, WAJIB akhiri jawabanmu dengan salah satu kalimat pamit berikut dan set `\"patient_departed\": true`:\n"
+            f"{farewell_options_str}"
+        )
 
     return f"""Kamu adalah pemeran pasien/pendamping dalam simulasi praktik KIE (Komunikasi, Informasi, dan Edukasi) kefarmasian.
 Mahasiswa farmasi sedang berperan sebagai apoteker/tenaga kefarmasian yang berdialog denganmu.
@@ -632,6 +676,7 @@ ATURAN KETAT PERAN:
    {{
      "inti_ucapan_mahasiswa": "ringkasan faktual 3-12 kata HANYA dari pesan terakhir mahasiswa",
      "pemicu_terpenuhi": null,
+     "patient_departed": false,
      "segments": [
        {{ "text": "Kalimat pertama yang natural...", "emotion": "relieved", "intensity": 0.65 }},
        {{ "text": "Kalimat kedua yang mengalir alami?", "emotion": "neutral", "intensity": 0.5 }}
@@ -1202,6 +1247,16 @@ def _extract_verified_trigger_codes(
     return list(dict.fromkeys(code for code in candidates if code in valid_codes))
 
 
+@dataclass(slots=True)
+class PatientReplyResult:
+    reply: str
+    emotion: PatientEmotion
+    segments: list[EmotionSegment]
+    intensity: float
+    triggered_codes: list[str]
+    patient_departed: bool
+
+
 class GeminiPatientService:
     def __init__(
         self,
@@ -1363,9 +1418,10 @@ class GeminiPatientService:
         persona_context: PatientPersonaContext,
         history: list[TurnHistoryItem],
         student_message: str,
-    ) -> tuple[str, PatientEmotion, list[EmotionSegment], float]:
+    ) -> PatientReplyResult:
         self.last_patient_departed = False
         prior_history = _normalize_history_without_current(history, student_message)
+        has_any_education = _has_any_counseling_education(prior_history, student_message)
         all_required_covered = _is_required_counseling_complete(
             persona_context,
             prior_history,
@@ -1375,6 +1431,7 @@ class GeminiPatientService:
             persona_context,
             history=prior_history,
             all_required_covered=all_required_covered,
+            has_any_education=has_any_education,
         )
         contents = _map_history_to_contents(
             prior_history,
@@ -1404,7 +1461,7 @@ class GeminiPatientService:
             retry_start = time.perf_counter()
             retry_prompt = (
                 f"{student_message}\n\n"
-                '(Catatan sistem: balas WAJIB dalam JSON valid {"inti_ucapan_mahasiswa":"...","pemicu_terpenuhi":null,"segments":[{"text":"...","emotion":"neutral|anxious|confused|pain|relieved|sad|angry|surprised|skeptical|disgust","intensity":0.7}]} berisi 1-3 kalimat tuntas dengan tanda baca akhir. Balas HANYA yang benar-benar diucapkan mahasiswa.)'
+                '(Catatan sistem: balas WAJIB dalam JSON valid {"inti_ucapan_mahasiswa":"...","pemicu_terpenuhi":null,"patient_departed":false,"segments":[{"text":"...","emotion":"neutral|anxious|confused|pain|relieved|sad|angry|surprised|skeptical|disgust","intensity":0.7}]} berisi 1-3 kalimat tuntas dengan tanda baca akhir. Balas HANYA yang benar-benar diucapkan mahasiswa.)'
             )
             retry_contents = _map_history_to_contents(
                 prior_history,
@@ -1458,6 +1515,7 @@ class GeminiPatientService:
         )
         corrected_clean = False
         filtered_by_guardrail = False
+        raw_corr: str | None = None
         if violation is not None:
             logger.warning(
                 "Guardrail pasien mendeteksi respons tak berdasar (%s, pemicu=%s, topik=%s). Menjalankan koreksi cepat.",
@@ -1485,7 +1543,7 @@ class GeminiPatientService:
                 f"{student_message}\n\n"
                 f"(KOREKSI KETAT SISTEM: {violation.correction_hint} "
                 'Balas HANYA ucapan terakhir mahasiswa dalam 1-2 kalimat singkat, alami, dan faktual tanpa menambah topik/keluhan yang belum dibahas mahasiswa. '
-                'Wajib format JSON valid {"inti_ucapan_mahasiswa":"...","pemicu_terpenuhi":null,"segments":[{"text":"...","emotion":"...","intensity":0.6}]}.)'
+                'Wajib format JSON valid {"inti_ucapan_mahasiswa":"...","pemicu_terpenuhi":null,"patient_departed":false,"segments":[{"text":"...","emotion":"...","intensity":0.6}]}.)'
             )
             correction_contents = _map_history_to_contents(
                 prior_history,
@@ -1567,24 +1625,35 @@ class GeminiPatientService:
         # Simpan kode pemicu terverifikasi untuk dicatat pada transkrip_dialog.pemicu_terkait
         final_raw = (
             raw_corr
-            if (violation is not None and corrected_clean and "raw_corr" in locals())
+            if (violation is not None and corrected_clean and raw_corr is not None)
             else raw_reply
         )
         if violation is not None and (filtered_by_guardrail or not corrected_clean):
-            self.last_triggered_codes = []
+            triggered_codes: list[str] = []
         else:
-            self.last_triggered_codes = _extract_verified_trigger_codes(
+            triggered_codes = _extract_verified_trigger_codes(
                 raw_reply=final_raw,
                 persona_context=persona_context,
             )
         student_turn_count = (
             sum(1 for item in prior_history if item.role == "student") + 1
         )
-        gemini_departed = _extract_patient_departed_flag(final_raw)
+        gemini_departed = (
+            False if filtered_by_guardrail else _extract_patient_departed_flag(final_raw)
+        )
         text_departed = _detect_patient_departure(reply)
-        self.last_patient_departed = (
+        patient_departed = (
             "?" not in reply
             and student_turn_count >= 2
             and (gemini_departed or text_departed)
         )
-        return reply, emotion, segments, intensity
+        self.last_triggered_codes = triggered_codes
+        self.last_patient_departed = patient_departed
+        return PatientReplyResult(
+            reply=reply,
+            emotion=emotion,
+            segments=segments,
+            intensity=intensity,
+            triggered_codes=triggered_codes,
+            patient_departed=patient_departed,
+        )

@@ -1,10 +1,15 @@
 import asyncio
 from datetime import datetime, timezone
 import logging
+import time
 from typing import Any
 import uuid
 
 logger = logging.getLogger(__name__)
+
+# Cache ringan di memori untuk skenario berstatus 'rilis' (TTL 5 menit) agar tidak di-query ulang tiap giliran
+_SCENARIO_CACHE_TTL_SEC = 300.0
+_SCENARIO_CACHE: dict[tuple[str, str], tuple[float, dict[str, Any]]] = {}
 
 
 class SupabaseSimulationRepository:
@@ -12,6 +17,12 @@ class SupabaseSimulationRepository:
         self.db = supabase_client
 
     def _fetch_scenario_sync(self, skenario_id: str, mode: str) -> dict[str, Any] | None:
+        cache_key = (str(skenario_id), str(mode or "mandiri").strip().lower())
+        cached = _SCENARIO_CACHE.get(cache_key)
+        now = time.monotonic()
+        if cached and (now - cached[0]) < _SCENARIO_CACHE_TTL_SEC:
+            return dict(cached[1])
+
         res = (
             self.db.table("skenario_praktikum")
             .select(
@@ -47,6 +58,7 @@ class SupabaseSimulationRepository:
                 if not (tugas_res.data or []):
                     return None
 
+        _SCENARIO_CACHE[cache_key] = (now, dict(row))
         return row
 
     def _fetch_transcript_sync(self, session_id: str) -> list[dict[str, Any]]:

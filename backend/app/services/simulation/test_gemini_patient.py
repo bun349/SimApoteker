@@ -350,18 +350,18 @@ class TestGeminiPatientGuardrails(unittest.TestCase):
             return_value=SimpleNamespace(text=clean_json, candidates=[])
         )
 
-        reply, emotion, segments, _ = _run_coro(
+        res = _run_coro(
             service.generate_reply_with_segments(
                 persona_context=ctx,
                 history=history,
                 student_message=student_msg,
             )
         )
-        self.assertNotIn("pisang goreng", reply.lower())
-        self.assertNotIn("kurangi gula", reply.lower())
-        self.assertIn("sesudah makan", reply.lower())
-        self.assertEqual(emotion, "relieved")
-        self.assertEqual(len(segments), 1)
+        self.assertNotIn("pisang goreng", res.reply.lower())
+        self.assertNotIn("kurangi gula", res.reply.lower())
+        self.assertIn("sesudah makan", res.reply.lower())
+        self.assertEqual(res.emotion, "relieved")
+        self.assertEqual(len(res.segments), 1)
 
     def test_service_falls_back_to_segment_filtering_if_retry_still_leaks(self) -> None:
         ctx = _build_tiana_context()
@@ -400,7 +400,7 @@ class TestGeminiPatientGuardrails(unittest.TestCase):
             return_value=SimpleNamespace(text=bad_json, candidates=[])
         )
 
-        reply, _, segments, _ = _run_coro(
+        res = _run_coro(
             service.generate_reply_with_segments(
                 persona_context=ctx,
                 history=history,
@@ -408,10 +408,10 @@ class TestGeminiPatientGuardrails(unittest.TestCase):
             )
         )
         self.assertEqual(
-            reply,
+            res.reply,
             "Oh begitu, jadi yang putih sesudah makan dan obat darah tingginya pagi hari ya.",
         )
-        self.assertEqual(len(segments), 1)
+        self.assertEqual(len(res.segments), 1)
 
 
 if __name__ == "__main__":

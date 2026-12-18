@@ -440,16 +440,17 @@ class SimulationTurnService:
         effective_mode = str(session_row.get("mode") or req.mode)
         effective_skenario_id = db_skenario_id or req.skenario_id
 
-        scenario_row = await self.repo.get_scenario_for_simulation(
-            skenario_id=effective_skenario_id,
-            mode=effective_mode,
+        scenario_row, db_rows = await asyncio.gather(
+            self.repo.get_scenario_for_simulation(
+                skenario_id=effective_skenario_id,
+                mode=effective_mode,
+            ),
+            self.repo.get_session_transcript(req.session_id),
         )
         if not scenario_row:
             raise LookupError("Skenario tidak ditemukan atau tidak tersedia untuk mode simulasi ini.")
 
         persona_context = build_patient_persona_context(scenario_row)
-
-        db_rows = await self.repo.get_session_transcript(req.session_id)
 
         if db_rows:
             history = [
@@ -476,16 +477,22 @@ class SimulationTurnService:
             last_psn_num = 0
 
         clean_student_text = req.student_message.strip()
-        (
-            reply_text,
-            patient_emotion,
-            emotion_segments,
-            dominant_intensity,
-        ) = await self.patient_service.generate_reply_with_segments(
+        reply_result = await self.patient_service.generate_reply_with_segments(
             persona_context=persona_context,
             history=history,
             student_message=clean_student_text,
         )
+        if isinstance(reply_result, tuple):
+            reply_text, patient_emotion, emotion_segments, dominant_intensity = reply_result
+            triggered_codes = getattr(self.patient_service, "last_triggered_codes", None) or []
+            patient_departed = bool(getattr(self.patient_service, "last_patient_departed", False))
+        else:
+            reply_text = reply_result.reply
+            patient_emotion = reply_result.emotion
+            emotion_segments = reply_result.segments
+            dominant_intensity = reply_result.intensity
+            triggered_codes = reply_result.triggered_codes
+            patient_departed = reply_result.patient_departed
 
         next_mhs_num = last_mhs_num + 1
         next_psn_num = last_psn_num + 1
@@ -558,7 +565,6 @@ class SimulationTurnService:
         }
         if fitur_vokal_payload is not None:
             student_payload["fitur_vokal"] = fitur_vokal_payload
-        triggered_codes = getattr(self.patient_service, "last_triggered_codes", None) or []
         pemicu_terkait_val = ", ".join(triggered_codes) if triggered_codes else None
         patient_payload = {
             "id_sesi": req.session_id,
@@ -601,8 +607,6 @@ class SimulationTurnService:
 
         saved_student, saved_patient = saved_pair
         created_at = _parse_dt(saved_patient.get("created_at"))
-
-        patient_departed = bool(getattr(self.patient_service, "last_patient_departed", False))
 
         return SimulationTurnResponse(
             session_id=req.session_id,
