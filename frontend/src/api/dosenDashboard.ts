@@ -1,7 +1,11 @@
 import { supabase } from "@/lib/supabase";
+import { getAuthHeaders } from "@/api/authHeaders";
 import { formatPlainReviewReason } from "@/lib/raporFormatters";
 import { fetchDosenRecapApi, type DosenRecapResponse } from "@/api/rekap";
 import { fetchDosenReviewQueueApi } from "@/api/antrean";
+
+const API_BASE =
+  (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/+$/, "") || "";
 
 export type DashboardSessionStatus =
   | "perlu_ditinjau"
@@ -77,10 +81,21 @@ export async function fetchDosenDashboardData(params: {
 }): Promise<DosenDashboardData> {
   const { idDosen, authUserId } = params;
 
-  // 1. Ambil rekap kelas aktif & antrean secara paralel (menggunakan endpoint backend + fallback Supabase)
-  const [recap, queueRes, skenarioRes, kamusRes] = await Promise.all([
+  // 1. Ambil rekap kelas aktif, antrean, sesi terbaru (via backend agar bebas RLS), skenario, dan kamus secara paralel
+  const [recap, queueRes, recentApiRes, skenarioRes, kamusRes] = await Promise.all([
     fetchDosenRecapApi({ idDosen, authUserId, onlyActiveClasses: true }),
     fetchDosenReviewQueueApi({ idDosen, authUserId }),
+    (async () => {
+      try {
+        const headers = await getAuthHeaders();
+        const url = `${API_BASE}/api/evaluation/dosen/sesi-terbaru?id_dosen=${encodeURIComponent(idDosen)}&limit=30`;
+        const resp = await fetch(url, { headers });
+        if (!resp.ok) return null;
+        return (await resp.json()) as { items?: Array<Record<string, any>> };
+      } catch {
+        return null;
+      }
+    })(),
     supabase
       .from("skenario_praktikum")
       .select("id, kode_skenario, versi, judul, jenis, status_rilis, updated_at, created_at")
@@ -178,7 +193,64 @@ export async function fetchDosenDashboardData(params: {
 
   let recentSessions: DashboardSessionSnippet[] = [];
 
-  if (studentIds.length > 0) {
+  if (recentApiRes && Array.isArray(recentApiRes.items)) {
+    recentSessions = recentApiRes.items.map((item) => {
+      const sid = String(item.id_sesi || "");
+      const qMatch = queueBySessionId.get(sid);
+      const rawStatusUi = String(item.status_ui || "selesai");
+      const statusUi: DashboardSessionStatus = qMatch
+        ? "perlu_ditinjau"
+        : rawStatusUi === "perlu_ditinjau" || rawStatusUi === "tidak_cukup_data"
+          ? rawStatusUi
+          : "selesai";
+
+      const stEval = String(item.status_evaluasi || "selesai_otomatis");
+      const activeKkCount = Number(item.active_kk_count || 0);
+      const alasanArr = Array.isArray(item.alasan_tinjau_dosen)
+        ? item.alasan_tinjau_dosen
+        : [];
+
+      let diagnostik = "Evaluasi otomatis";
+      if (qMatch?.pemicu_judul) {
+        diagnostik = qMatch.pemicu_judul;
+      } else if (statusUi === "perlu_ditinjau") {
+        diagnostik =
+          activeKkCount > 0
+            ? `${activeKkCount} kesalahan kritis terdeteksi`
+            : alasanArr[0]
+              ? formatPlainReviewReason(String(alasanArr[0]))
+              : "Perlu pemeriksaan dosen";
+      } else if (statusUi === "tidak_cukup_data") {
+        diagnostik = "Giliran valid belum mencukupi";
+      } else if (item.is_overridden || stEval === "selesai_ditinjau") {
+        diagnostik = "Diverifikasi dosen";
+      } else if (activeKkCount === 0) {
+        diagnostik = "Tanpa kesalahan kritis";
+      }
+
+      return {
+        id_sesi: sid,
+        kode_sesi: String(item.kode_sesi || ""),
+        id_mahasiswa: String(item.id_mahasiswa || ""),
+        nama_mahasiswa: String(item.nama_mahasiswa || "Mahasiswa"),
+        nomor_induk: String(item.nomor_induk || "-"),
+        id_kelas: String(item.id_kelas || ""),
+        nama_kelas: String(item.nama_kelas || "-"),
+        id_skenario: String(item.id_skenario || ""),
+        kode_skenario: String(item.kode_skenario || "-"),
+        versi_skenario: String(item.versi_skenario || "0.1"),
+        judul_skenario: String(item.judul_skenario || "Skenario Praktikum"),
+        waktu_selesai: item.waktu_selesai ? String(item.waktu_selesai) : null,
+        target_tab:
+          qMatch?.target_tab === "dokumentasi" ? ("dokumentasi" as const) : ("klinis" as const),
+        nilai_sistem: toInt(item.nilai_sistem),
+        nilai_resmi: toInt(item.nilai_resmi),
+        is_overridden: Boolean(item.is_overridden),
+        status_ui: statusUi,
+        diagnostik,
+      };
+    });
+  } else if (studentIds.length > 0) {
     const sessionsAcc: Array<Record<string, any>> = [];
     const CHUNK = 100;
     for (let i = 0; i < studentIds.length; i += CHUNK) {
@@ -324,11 +396,11 @@ export async function fetchDosenDashboardData(params: {
     });
   }
 
-  // Pastikan item dari antrean (jika Supabase RLS membatasi query langsung) tetap ikut tampil di tabel cuplikan
+  // Pastikan item dari antrean (jika belum masuk daftar) tetap ikut tampil, lalu urutkan terbaru di atas
   const seenSess = new Set(recentSessions.map((r) => r.id_sesi));
   for (const q of queueRes.items) {
     if (seenSess.has(q.id_sesi)) continue;
-    recentSessions.unshift({
+    recentSessions.push({
       id_sesi: q.id_sesi,
       kode_sesi: q.kode_sesi,
       id_mahasiswa: q.id_mahasiswa,
@@ -348,6 +420,9 @@ export async function fetchDosenDashboardData(params: {
       diagnostik: q.pemicu_judul,
     });
   }
+  recentSessions.sort((a, b) =>
+    String(b.waktu_selesai || "").localeCompare(String(a.waktu_selesai || "")),
+  );
 
   return {
     recap,

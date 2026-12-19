@@ -80,6 +80,8 @@ export default function DosenDashboardPage() {
         authUserId: profile?.auth_user_id,
       }),
     enabled: !!dosenId,
+    staleTime: 0,
+    refetchOnMount: "always",
   });
 
   const data = qDashboard.data;
