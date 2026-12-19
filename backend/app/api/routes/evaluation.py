@@ -595,6 +595,34 @@ async def get_dosen_antrean_endpoint(
         ) from exc
 
 
+@router.get("/dosen/sesi-terbaru", status_code=status.HTTP_200_OK)
+async def get_dosen_sesi_terbaru_endpoint(
+    id_dosen: str = Query(..., min_length=1),
+    limit: int = Query(default=30, ge=1, le=100),
+    user: AuthenticatedUser = Depends(require_dosen),
+    repo: SupabaseEvaluationRepository = Depends(get_evaluation_repo),
+) -> dict[str, Any]:
+    if not user.is_admin and not user.matches_user_id(id_dosen):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Anda tidak memiliki izin melihat sesi terbaru dosen lain.",
+        )
+    target_dosen_id = user.user_id if not user.is_admin else id_dosen
+    try:
+        return await repo.get_dosen_recent_sessions(
+            id_dosen=target_dosen_id,
+            limit=limit,
+        )
+    except HTTPException:
+        raise
+    except Exception as exc:
+        logger.exception("Gagal memuat sesi terbaru dosen %s", target_dosen_id)
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Terjadi kendala saat memuat daftar sesi terbaru mahasiswa. Silakan coba lagi.",
+        ) from exc
+
+
 class DosenReviewSubmitBody(BaseModel):
     id_dosen: str = Field(..., min_length=1)
     is_overridden: bool = True

@@ -1996,6 +1996,313 @@ class SupabaseEvaluationRepository:
             search=search,
         )
 
+    def _get_dosen_recent_sessions_sync(
+        self,
+        *,
+        id_dosen: str,
+        limit: int = 30,
+    ) -> dict[str, Any]:
+        def _to_float(val: Any) -> float | None:
+            if val is None or isinstance(val, bool):
+                return None
+            try:
+                return float(val)
+            except (TypeError, ValueError):
+                return None
+
+        def _to_int(val: Any) -> int | None:
+            f = _to_float(val)
+            return int(round(f)) if f is not None else None
+
+        safe_limit = max(1, min(int(limit or 30), 100))
+
+        # 0. Resolusi pengguna dosen (pengguna.id & auth_user_id)
+        dosen_pengguna_id = id_dosen
+        dosen_auth_id: str | None = None
+        try:
+            u_res = (
+                self.db.table("pengguna")
+                .select("id, auth_user_id")
+                .eq("id", id_dosen)
+                .limit(1)
+                .execute()
+            )
+            u_row = (u_res.data or [None])[0]
+            if not u_row:
+                u_res2 = (
+                    self.db.table("pengguna")
+                    .select("id, auth_user_id")
+                    .eq("auth_user_id", id_dosen)
+                    .limit(1)
+                    .execute()
+                )
+                u_row = (u_res2.data or [None])[0]
+            if u_row:
+                dosen_pengguna_id = str(u_row["id"])
+                dosen_auth_id = str(u_row["auth_user_id"]) if u_row.get("auth_user_id") else None
+        except Exception as exc:
+            logger.debug("Gagal resolusi pengguna dosen %s: %s", id_dosen, exc)
+
+        dosen_id_candidates = [x for x in dict.fromkeys([dosen_pengguna_id, dosen_auth_id, id_dosen]) if x]
+
+        # 1. Ambil SEMUA kelas milik dosen (aktif maupun arsip: kelas.id_dosen + dosen_kelas)
+        kelas_map: dict[str, dict[str, Any]] = {}
+        kelas_res = (
+            self.db.table("kelas")
+            .select("id, nama_kelas, kode_kelas, id_dosen")
+            .in_("id_dosen", dosen_id_candidates)
+            .execute()
+        )
+        for k in kelas_res.data or []:
+            if k.get("id"):
+                kelas_map[str(k["id"])] = k
+
+        try:
+            dk_res = (
+                self.db.table("dosen_kelas")
+                .select("id_kelas")
+                .in_("id_dosen", dosen_id_candidates)
+                .execute()
+            )
+            extra_kids = [
+                str(r["id_kelas"])
+                for r in (dk_res.data or [])
+                if r.get("id_kelas") and str(r["id_kelas"]) not in kelas_map
+            ]
+            if extra_kids:
+                ek_res = (
+                    self.db.table("kelas")
+                    .select("id, nama_kelas, kode_kelas, id_dosen")
+                    .in_("id", list(dict.fromkeys(extra_kids)))
+                    .execute()
+                )
+                for k in ek_res.data or []:
+                    if k.get("id"):
+                        kelas_map[str(k["id"])] = k
+        except Exception:
+            pass
+
+        # Tambahkan kelas yang punya tugas_praktikum milik dosen (jika ada)
+        try:
+            tp_res = (
+                self.db.table("tugas_praktikum")
+                .select("id_kelas")
+                .in_("id_dosen_penugasan", dosen_id_candidates)
+                .execute()
+            )
+            tp_kids = [
+                str(r["id_kelas"])
+                for r in (tp_res.data or [])
+                if r.get("id_kelas") and str(r["id_kelas"]) not in kelas_map
+            ]
+            if tp_kids:
+                tk_res = (
+                    self.db.table("kelas")
+                    .select("id, nama_kelas, kode_kelas, id_dosen")
+                    .in_("id", list(dict.fromkeys(tp_kids)))
+                    .execute()
+                )
+                for k in tk_res.data or []:
+                    if k.get("id"):
+                        kelas_map[str(k["id"])] = k
+        except Exception:
+            pass
+
+        all_kelas_ids = list(kelas_map.keys())
+        if not all_kelas_ids:
+            return {"items": []}
+
+        # 2. Mahasiswa pada semua kelas dosen (union pengguna.id_kelas & anggota_kelas)
+        student_by_id: dict[str, dict[str, Any]] = {}
+        mhs_res = (
+            self.db.table("pengguna")
+            .select("id, nama_lengkap, nomor_induk, id_kelas")
+            .eq("peran", "mahasiswa")
+            .in_("id_kelas", all_kelas_ids)
+            .execute()
+        )
+        for row in mhs_res.data or []:
+            if row.get("id"):
+                student_by_id[str(row["id"])] = dict(row)
+
+        try:
+            ak_res = (
+                self.db.table("anggota_kelas")
+                .select("id_mahasiswa, id_kelas")
+                .in_("id_kelas", all_kelas_ids)
+                .execute()
+            )
+            extra_ak_map: dict[str, str] = {}
+            for ar in ak_res.data or []:
+                mid = str(ar.get("id_mahasiswa") or "").strip()
+                kid = str(ar.get("id_kelas") or "").strip()
+                if mid and mid not in student_by_id:
+                    extra_ak_map[mid] = kid
+            extra_ids = list(extra_ak_map.keys())
+            for i in range(0, len(extra_ids), 100):
+                chunk = extra_ids[i : i + 100]
+                ex_mhs = (
+                    self.db.table("pengguna")
+                    .select("id, nama_lengkap, nomor_induk, id_kelas")
+                    .eq("peran", "mahasiswa")
+                    .in_("id", chunk)
+                    .execute()
+                )
+                for row in ex_mhs.data or []:
+                    mid = str(row.get("id") or "")
+                    if mid and mid not in student_by_id:
+                        merged = dict(row)
+                        if not merged.get("id_kelas") or str(merged.get("id_kelas")) not in all_kelas_ids:
+                            merged["id_kelas"] = extra_ak_map.get(mid)
+                        student_by_id[mid] = merged
+        except Exception:
+            pass
+
+        student_ids = list(student_by_id.keys())
+        if not student_ids:
+            return {"items": []}
+
+        # 3. Ambil sesi praktikum terbaru yang sudah selesai (tanpa INNER JOIN rapor/dokumentasi)
+        sessions_raw: list[dict[str, Any]] = []
+        for i in range(0, len(student_ids), 100):
+            chunk = student_ids[i : i + 100]
+            sess_res = (
+                self.db.table("sesi_simulasi")
+                .select(
+                    "id, kode_sesi, id_mahasiswa, id_skenario, status_evaluasi, "
+                    "perlu_ditinjau_dosen, alasan_tinjau_dosen, waktu_mulai, waktu_selesai"
+                )
+                .eq("mode", "praktikum")
+                .neq("status_evaluasi", "berjalan")
+                .in_("id_mahasiswa", chunk)
+                .order("waktu_selesai", desc=True, nullsfirst=False)
+                .limit(safe_limit)
+                .execute()
+            )
+            sessions_raw.extend(list(sess_res.data or []))
+
+        sessions = sorted(
+            sessions_raw,
+            key=lambda s: str(s.get("waktu_selesai") or s.get("waktu_mulai") or ""),
+            reverse=True,
+        )[:safe_limit]
+
+        if not sessions:
+            return {"items": []}
+
+        sess_ids = [str(s["id"]) for s in sessions if s.get("id")]
+        sken_ids = list(dict.fromkeys(str(s["id_skenario"]) for s in sessions if s.get("id_skenario")))
+
+        # 4. Left-join manual ke rapor_penilaian & skenario_praktikum
+        rapor_map: dict[str, dict[str, Any]] = {}
+        if sess_ids:
+            rp_res = (
+                self.db.table("rapor_penilaian")
+                .select(
+                    "id_sesi, nilai_gabungan_sistem_tampil, nilai_gabungan_sistem_mentah, "
+                    "nilai_resmi_akhir, is_overridden, status_rapor, detail_kesalahan_kritis"
+                )
+                .in_("id_sesi", sess_ids)
+                .execute()
+            )
+            for rp in rp_res.data or []:
+                if rp.get("id_sesi"):
+                    rapor_map[str(rp["id_sesi"])] = rp
+
+        sken_map: dict[str, dict[str, Any]] = {}
+        if sken_ids:
+            sk_res = (
+                self.db.table("skenario_praktikum")
+                .select("id, kode_skenario, versi, judul")
+                .in_("id", sken_ids)
+                .execute()
+            )
+            for sc in sk_res.data or []:
+                if sc.get("id"):
+                    sken_map[str(sc["id"])] = sc
+
+        items: list[dict[str, Any]] = []
+        for s in sessions:
+            sid = str(s["id"])
+            mid = str(s.get("id_mahasiswa") or "")
+            sk_id = str(s.get("id_skenario") or "")
+            mhs = student_by_id.get(mid, {})
+            kid = str(mhs.get("id_kelas") or "")
+            kls = kelas_map.get(kid, {})
+            sc = sken_map.get(sk_id, {})
+            rp = rapor_map.get(sid, {})
+
+            st_eval = str(s.get("status_evaluasi") or "selesai_otomatis")
+            rp_st = str(rp.get("status_rapor") or "")
+
+            status_ui = "selesai"
+            if st_eval == "selesai_ditinjau" or rp_st == "selesai_ditinjau":
+                status_ui = "selesai"
+            elif (
+                st_eval == "perlu_ditinjau_dosen"
+                or rp_st == "perlu_ditinjau_dosen"
+                or (bool(s.get("perlu_ditinjau_dosen")) and rp_st != "otomatis")
+            ):
+                status_ui = "perlu_ditinjau"
+            elif st_eval in ("tidak_cukup_data", "tidak_dapat_dinilai") or rp_st in (
+                "tidak_cukup_data",
+                "tidak_dapat_dinilai",
+            ):
+                status_ui = "tidak_cukup_data"
+
+            kk_raw = rp.get("detail_kesalahan_kritis")
+            kk_list = (
+                kk_raw
+                if isinstance(kk_raw, list)
+                else (kk_raw.get("items") if isinstance(kk_raw, dict) and isinstance(kk_raw.get("items"), list) else [])
+            )
+            active_kk = sum(1 for k in kk_list if isinstance(k, dict) and not k.get("dikoreksi"))
+
+            nilai_sistem = _to_int(rp.get("nilai_gabungan_sistem_tampil"))
+            if nilai_sistem is None:
+                nilai_sistem = _to_int(rp.get("nilai_gabungan_sistem_mentah"))
+            nilai_resmi = _to_int(rp.get("nilai_resmi_akhir"))
+            if nilai_resmi is None:
+                nilai_resmi = nilai_sistem
+
+            items.append(
+                {
+                    "id_sesi": sid,
+                    "kode_sesi": str(s.get("kode_sesi") or ""),
+                    "id_mahasiswa": mid,
+                    "nama_mahasiswa": str(mhs.get("nama_lengkap") or "Mahasiswa"),
+                    "nomor_induk": str(mhs.get("nomor_induk") or "-"),
+                    "id_kelas": kid,
+                    "nama_kelas": str(kls.get("nama_kelas") or "-"),
+                    "id_skenario": sk_id,
+                    "kode_skenario": str(sc.get("kode_skenario") or "-"),
+                    "versi_skenario": str(sc.get("versi") or "0.1"),
+                    "judul_skenario": str(sc.get("judul") or "Skenario Praktikum"),
+                    "waktu_selesai": s.get("waktu_selesai") or s.get("waktu_mulai"),
+                    "nilai_sistem": nilai_sistem,
+                    "nilai_resmi": nilai_resmi,
+                    "is_overridden": bool(rp.get("is_overridden")),
+                    "status_ui": status_ui,
+                    "alasan_tinjau_dosen": list(s.get("alasan_tinjau_dosen") or []),
+                    "active_kk_count": active_kk,
+                    "status_evaluasi": st_eval,
+                }
+            )
+
+        return {"items": items}
+
+    async def get_dosen_recent_sessions(
+        self,
+        *,
+        id_dosen: str,
+        limit: int = 30,
+    ) -> dict[str, Any]:
+        return await asyncio.to_thread(
+            self._get_dosen_recent_sessions_sync,
+            id_dosen=id_dosen,
+            limit=limit,
+        )
+
     def _submit_dosen_review_sync(
         self,
         *,
