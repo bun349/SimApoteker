@@ -242,6 +242,42 @@ export default function DetailKasusPage() {
                 </div>
               );
             })()}
+            {/* Status Formulir Dokumentasi Konseling */}
+            <div className="mt-2.5 flex flex-wrap items-center gap-2 rounded-xl border border-line bg-cream/70 px-4 py-2.5 text-xs">
+              <span className="font-semibold text-navy-900">
+                Formulir Dokumentasi (Permenkes 73/2016):
+              </span>
+              {d.wajibDokumentasi ? (
+                <>
+                  <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-800">
+                    Aktif
+                  </span>
+                  {d.formulirDokumentasi.length > 0 ? (
+                    d.formulirDokumentasi.map((f) => (
+                      <span
+                        key={f}
+                        className="rounded-full border border-navy-900/20 bg-sky-50 px-2.5 py-0.5 text-[11px] font-semibold text-navy-900"
+                      >
+                        {f === "Formulir 5"
+                          ? "Formulir 5 (Catatan Pengobatan Pasien)"
+                          : "Formulir 7 (Dokumentasi Konseling)"}
+                      </span>
+                    ))
+                  ) : (
+                    <span className="text-muted">Belum ada formulir dipilih</span>
+                  )}
+                </>
+              ) : (
+                <>
+                  <span className="rounded-full bg-slate-200/80 px-2.5 py-0.5 text-[11px] font-semibold text-slate-700">
+                    Tidak Aktif
+                  </span>
+                  <span className="text-muted">
+                    Mahasiswa langsung ke Rapor Evaluasi setelah simulasi selesai.
+                  </span>
+                </>
+              )}
+            </div>
           </div>
 
           <div data-tour="detail-kasus-actions" className="flex flex-wrap gap-2">
