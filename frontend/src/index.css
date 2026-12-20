@@ -166,13 +166,14 @@
    DARK MODE (dikendalikan via class `dark` pada elemen <html>)
    ===================================================================== */
 html.dark {
+  color-scheme: dark;
   --color-cream: #0b1220;
   --color-ink: #f1f5f9;
-  --color-muted: #cbd5e1;
+  --color-muted: #9fb0c7;
   --color-line: #1e2d42;
-  --color-olive-100: #1f2b16;
-  --color-olive-50: #161f10;
-  --color-gold-100: #33260c;
+  --color-olive-100: #1d2b16;
+  --color-olive-50: #141f10;
+  --color-gold-100: #33250b;
 }
 
 html.dark body {
@@ -180,144 +181,426 @@ html.dark body {
   color: #e2e8f0;
 }
 
-/* Permukaan kartu & latar terang -> slate navy gelap */
-html.dark .bg-white {
+/* Permukaan kartu utama & overlay transparan */
+html.dark .bg-white,
+html.dark .sm\:bg-white,
+html.dark .md\:bg-white,
+html.dark .lg\:bg-white {
   background-color: #111c2e !important;
+}
+
+@media (min-width: 1024px) {
+  html.dark .lg\:bg-transparent {
+    background-color: transparent !important;
+  }
 }
 
 html.dark .bg-white\/95,
 html.dark .bg-white\/90 {
-  background-color: rgba(17, 28, 46, 0.94) !important;
+  background-color: rgba(17, 28, 46, 0.95) !important;
 }
 
-html.dark .bg-white\/80 {
-  background-color: rgba(17, 28, 46, 0.85) !important;
+html.dark .bg-white\/80,
+html.dark .bg-white\/75,
+html.dark .bg-white\/70 {
+  background-color: rgba(17, 28, 46, 0.86) !important;
 }
 
+/* Permukaan sekunder & neutral */
 html.dark .bg-\[\#FAFAF8\],
 html.dark .bg-\[\#F8F9FA\],
 html.dark .bg-slate-50,
-html.dark .bg-slate-50\/70 {
+html.dark .bg-slate-50\/80,
+html.dark .bg-slate-50\/70,
+html.dark .bg-slate-50\/60,
+html.dark .bg-slate-50\/50 {
   background-color: #162338 !important;
 }
 
 html.dark .bg-slate-100,
-html.dark .bg-slate-100\/80 {
-  background-color: #1c2c45 !important;
+html.dark .bg-slate-100\/80,
+html.dark .bg-gray-100 {
+  background-color: #1b2b44 !important;
 }
 
-html.dark .bg-slate-200\/80 {
-  background-color: #243652 !important;
+html.dark .bg-slate-200,
+html.dark .bg-slate-200\/80,
+html.dark .bg-slate-200\/75,
+html.dark .bg-slate-200\/70,
+html.dark .bg-slate-200\/60,
+html.dark .bg-gray-200,
+html.dark .disabled\:bg-gray-200:disabled,
+html.dark .disabled\:bg-slate-100:disabled {
+  background-color: #233550 !important;
 }
 
-/* Hover states di dark mode */
+html.dark .bg-slate-300,
+html.dark .bg-gray-300 {
+  background-color: #314666 !important;
+}
+
+/* Tombol & tab primer navy/gelap agar kontras jelas terhadap kartu #111c2e */
+html.dark .bg-navy-900 {
+  background-color: #1d4d7f !important;
+}
+
+html.dark aside.bg-navy-900 {
+  background-color: #071d36 !important;
+}
+
+html.dark .bg-navy-800 {
+  background-color: #255d96 !important;
+}
+
+html.dark .bg-\[\#0F172A\],
+html.dark .bg-slate-900 {
+  background-color: #1d4d7f !important;
+}
+
+html.dark .bg-navy-900\/10,
+html.dark .bg-navy-900\/5 {
+  background-color: rgba(56, 189, 248, 0.14) !important;
+}
+
+/* Gradien terang -> gelap agar tidak silau */
+html.dark .from-white,
+html.dark .from-slate-50 {
+  --tw-gradient-from: #111c2e !important;
+}
+
+html.dark .to-slate-100\/80 {
+  --tw-gradient-to: #162338 !important;
+}
+
+/* Surface semantik lembut (biru, indigo, hijau, kuning/amber, merah/rose) */
+html.dark .bg-sky-50,
+html.dark .bg-sky-50\/80,
+html.dark .bg-sky-50\/70,
+html.dark .bg-sky-50\/50,
+html.dark .bg-blue-50,
+html.dark .bg-\[\#EEF5FF\],
+html.dark .bg-\[\#DCE8F5\],
+html.dark .bg-\[\#EBF1F6\] {
+  background-color: rgba(56, 189, 248, 0.13) !important;
+}
+
+html.dark .bg-sky-100,
+html.dark .bg-sky-100\/80,
+html.dark .bg-sky-100\/75 {
+  background-color: rgba(56, 189, 248, 0.2) !important;
+}
+
+html.dark .bg-indigo-50,
+html.dark .bg-\[\#EEF2FF\] {
+  background-color: rgba(129, 140, 248, 0.16) !important;
+}
+
+html.dark .bg-emerald-50,
+html.dark .bg-emerald-50\/70,
+html.dark .bg-emerald-50\/60,
+html.dark .bg-emerald-50\/50,
+html.dark .bg-lime-50,
+html.dark .bg-lime-50\/70,
+html.dark .bg-\[\#ECFDF5\],
+html.dark .bg-\[\#E3F3EC\] {
+  background-color: rgba(16, 185, 129, 0.14) !important;
+}
+
+html.dark .bg-emerald-100,
+html.dark .bg-emerald-200,
+html.dark .bg-lime-100 {
+  background-color: rgba(16, 185, 129, 0.22) !important;
+}
+
+html.dark .bg-amber-50,
+html.dark .bg-amber-50\/90,
+html.dark .bg-amber-50\/80,
+html.dark .bg-amber-50\/70,
+html.dark .bg-amber-50\/60,
+html.dark .bg-\[\#FEF5D4\],
+html.dark .bg-\[\#FEF3C7\],
+html.dark .bg-\[\#F6EFE0\] {
+  background-color: rgba(245, 158, 11, 0.15) !important;
+}
+
+html.dark .bg-amber-100,
+html.dark .bg-amber-100\/80,
+html.dark .bg-amber-200\/80 {
+  background-color: rgba(245, 158, 11, 0.22) !important;
+}
+
+html.dark .bg-red-50,
+html.dark .bg-red-50\/90,
+html.dark .bg-red-50\/70,
+html.dark .bg-red-50\/60,
+html.dark .bg-red-50\/50,
+html.dark .bg-red-50\/45,
+html.dark .bg-rose-50,
+html.dark .bg-rose-50\/80 {
+  background-color: rgba(239, 68, 68, 0.14) !important;
+}
+
+html.dark .bg-red-100 {
+  background-color: rgba(239, 68, 68, 0.22) !important;
+}
+
+/* Hover & focus states */
 html.dark .hover\:bg-slate-50:hover,
+html.dark .hover\:bg-slate-50\/80:hover,
 html.dark .hover\:bg-slate-50\/70:hover,
+html.dark .hover\:bg-slate-50\/60:hover,
+html.dark .hover\:bg-slate-50\/50:hover,
 html.dark .hover\:bg-slate-100:hover,
 html.dark .hover\:bg-slate-100\/80:hover,
+html.dark .hover\:bg-slate-200\/50:hover,
 html.dark .hover\:bg-cream:hover {
   background-color: #1d2e47 !important;
 }
 
-html.dark .hover\:bg-white:hover {
+html.dark .hover\:bg-white:hover,
+html.dark .focus\:bg-white:focus {
   background-color: #16243a !important;
 }
 
-/* Teks navy di atas permukaan gelap -> terang */
-html.dark .text-navy-900 {
+html.dark .hover\:bg-navy-800:hover,
+html.dark .hover\:bg-slate-800:hover {
+  background-color: #26619e !important;
+}
+
+html.dark .hover\:bg-sky-50:hover,
+html.dark .hover\:bg-sky-100:hover,
+html.dark .hover\:bg-sky-100\/60:hover,
+html.dark .hover\:bg-sky-200\/60:hover,
+html.dark .hover\:bg-sky-200\/80:hover {
+  background-color: rgba(56, 189, 248, 0.24) !important;
+}
+
+html.dark .hover\:bg-amber-50:hover,
+html.dark .hover\:bg-amber-100:hover,
+html.dark .hover\:bg-amber-100\/60:hover,
+html.dark .hover\:bg-\[\#FDEFC0\]:hover,
+html.dark .hover\:bg-gold-100:hover {
+  background-color: rgba(245, 158, 11, 0.26) !important;
+}
+
+html.dark .hover\:bg-red-50:hover,
+html.dark .hover\:bg-red-100:hover,
+html.dark .hover\:bg-rose-100:hover {
+  background-color: rgba(239, 68, 68, 0.24) !important;
+}
+
+html.dark .hover\:bg-olive-100:hover {
+  background-color: rgba(132, 204, 22, 0.2) !important;
+}
+
+/* Teks netral & navy di atas permukaan gelap */
+html.dark .text-navy-900,
+html.dark .text-\[\#062a4d\],
+html.dark .text-slate-900,
+html.dark .text-slate-800 {
   color: #f1f5f9 !important;
 }
 
-html.dark .text-navy-800 {
+html.dark .text-navy-800,
+html.dark .text-slate-700,
+html.dark .text-gray-700 {
   color: #e2e8f0 !important;
 }
 
-html.dark .text-slate-700,
-html.dark .text-slate-600 {
+html.dark .text-navy-900\/70,
+html.dark .text-slate-600,
+html.dark .text-gray-600 {
   color: #cbd5e1 !important;
 }
 
-/* Pertahankan teks gelap di atas badge emas/kuning terang */
-html.dark .bg-gold-400,
-html.dark .bg-gold-400 *,
-html.dark .bg-amber-100 {
-  color: #062a4d !important;
+html.dark .text-slate-500,
+html.dark .text-gray-500,
+html.dark .text-navy-800\/50,
+html.dark .disabled\:text-gray-500:disabled {
+  color: #94a3b8 !important;
 }
 
-/* Badge & surface berwarna lembut agar tetap kontras di dark mode */
-html.dark .bg-sky-50,
-html.dark .bg-sky-100 {
-  background-color: rgba(56, 189, 248, 0.14) !important;
+html.dark .hover\:text-navy-900:hover,
+html.dark .hover\:text-navy-800:hover,
+html.dark .group:hover .group-hover\:text-navy-900 {
+  color: #ffffff !important;
 }
 
-html.dark .bg-emerald-50 {
-  background-color: rgba(16, 185, 129, 0.14) !important;
-}
-
-html.dark .bg-indigo-50 {
-  background-color: rgba(129, 140, 248, 0.15) !important;
-}
-
-html.dark .bg-amber-50,
-html.dark .bg-amber-50\/90 {
-  background-color: rgba(245, 158, 11, 0.14) !important;
-}
-
-html.dark .bg-red-50,
-html.dark .bg-red-50\/90 {
-  background-color: rgba(239, 68, 68, 0.14) !important;
-}
-
-html.dark .text-amber-900,
-html.dark .text-amber-800 {
-  color: #fcd34d !important;
-}
-
-html.dark .text-olive-700 {
-  color: #a3c44b !important;
-}
-
-html.dark .text-emerald-700 {
-  color: #34d399 !important;
-}
-
-html.dark .text-sky-800 {
+/* Teks semantik berwarna agar selalu tajam & serasi */
+html.dark .text-\[\#1D5EA8\],
+html.dark .text-blue-700,
+html.dark .text-sky-900,
+html.dark .text-sky-800,
+html.dark .text-sky-700,
+html.dark .hover\:text-sky-950:hover {
   color: #7dd3fc !important;
 }
 
+html.dark .text-\[\#3730A3\],
 html.dark .text-indigo-800 {
   color: #a5b4fc !important;
 }
 
+html.dark .text-olive-600,
+html.dark .text-olive-700,
+html.dark .text-olive-900,
+html.dark .text-lime-700,
+html.dark .text-lime-800,
+html.dark .text-lime-900,
+html.dark .hover\:text-olive-950:hover {
+  color: #b5d65c !important;
+}
+
+html.dark .text-\[\#047857\],
+html.dark .text-emerald-800,
+html.dark .text-emerald-700,
+html.dark .text-emerald-600 {
+  color: #34d399 !important;
+}
+
+html.dark .text-\[\#B45309\],
+html.dark .text-amber-950,
+html.dark .text-amber-900,
+html.dark .text-amber-900\/85,
+html.dark .text-amber-900\/80,
+html.dark .text-amber-800,
+html.dark .text-amber-700,
+html.dark .text-amber-600,
+html.dark .hover\:text-amber-950:hover {
+  color: #fcd34d !important;
+}
+
 html.dark .text-red-900,
-html.dark .text-red-700 {
+html.dark .text-red-800,
+html.dark .text-red-700,
+html.dark .text-red-600,
+html.dark .text-rose-900,
+html.dark .text-rose-700,
+html.dark .hover\:text-red-950:hover,
+html.dark .hover\:text-red-900:hover,
+html.dark .hover\:text-red-800:hover,
+html.dark .hover\:text-red-700:hover,
+html.dark .hover\:text-red-600:hover {
   color: #fca5a5 !important;
 }
 
+/* Pertahankan teks navy gelap di atas tombol/badge emas terang (bg-gold-400 / bg-gold-500) */
+html.dark .bg-gold-400,
+html.dark .bg-gold-400 *,
+html.dark .bg-gold-500,
+html.dark .bg-gold-500 * {
+  color: #041d36 !important;
+}
+
+/* Border & ring agar pemisah kartu/badge tetap terlihat rapi */
 html.dark .border-slate-300,
-html.dark .border-slate-200 {
-  border-color: #263852 !important;
+html.dark .border-slate-200,
+html.dark .border-slate-200\/90,
+html.dark .border-slate-100,
+html.dark .border-gray-300,
+html.dark .border-white {
+  border-color: #243652 !important;
 }
 
-html.dark .border-amber-200 {
-  border-color: rgba(245, 158, 11, 0.35) !important;
+html.dark .border-navy-900,
+html.dark .border-navy-800,
+html.dark .border-slate-900,
+html.dark .focus\:border-navy-900:focus,
+html.dark .focus\:border-navy-800:focus {
+  border-color: #3882c8 !important;
 }
 
-html.dark .border-red-200 {
-  border-color: rgba(239, 68, 68, 0.35) !important;
+html.dark .border-t-navy-900 {
+  border-top-color: #3882c8 !important;
 }
 
+html.dark .border-navy-900\/30,
+html.dark .border-navy-900\/25,
+html.dark .border-navy-900\/20,
+html.dark .border-navy-900\/15,
+html.dark .border-navy-900\/12,
+html.dark .border-navy-900\/10,
+html.dark .border-navy-800\/35,
+html.dark .border-navy-800\/30,
+html.dark .border-navy-800\/15,
+html.dark .hover\:border-navy-900\/40:hover,
+html.dark .hover\:border-navy-900\/35:hover,
+html.dark .hover\:border-navy-900\/30:hover,
+html.dark .hover\:border-navy-900\/25:hover,
+html.dark .hover\:border-navy-800\/30:hover,
+html.dark .hover\:border-slate-300:hover {
+  border-color: rgba(96, 165, 250, 0.32) !important;
+}
+
+html.dark .border-sky-200,
+html.dark .border-sky-200\/80,
+html.dark .border-sky-200\/70 {
+  border-color: rgba(56, 189, 248, 0.32) !important;
+}
+
+html.dark .ring-sky-200 {
+  --tw-ring-color: rgba(56, 189, 248, 0.35) !important;
+}
+
+html.dark .border-emerald-200,
+html.dark .border-lime-200,
+html.dark .border-lime-300,
+html.dark .border-olive-600\/30,
+html.dark .border-olive-600\/25,
+html.dark .border-olive-600\/20 {
+  border-color: rgba(52, 211, 153, 0.32) !important;
+}
+
+html.dark .border-amber-200,
+html.dark .border-amber-200\/80,
+html.dark .border-amber-200\/70,
+html.dark .border-amber-300,
+html.dark .border-\[\#FDE68A\],
+html.dark .hover\:border-amber-300:hover {
+  border-color: rgba(245, 158, 11, 0.38) !important;
+}
+
+html.dark .ring-amber-200 {
+  --tw-ring-color: rgba(245, 158, 11, 0.4) !important;
+}
+
+html.dark .border-red-200,
+html.dark .border-red-200\/80,
+html.dark .border-red-200\/70,
+html.dark .border-red-300,
+html.dark .border-rose-200,
+html.dark .hover\:border-red-200:hover {
+  border-color: rgba(239, 68, 68, 0.38) !important;
+}
+
+html.dark .ring-white {
+  --tw-ring-color: #111c2e !important;
+}
+
+/* Input, select, textarea & fokus di dark mode */
 html.dark input,
 html.dark select,
 html.dark textarea {
-  background-color: #0f1a2b;
-  color: #e2e8f0;
-  border-color: #263852;
+  background-color: #0e1829;
+  color: #f1f5f9;
+  border-color: #243652;
+}
+
+html.dark input::placeholder,
+html.dark textarea::placeholder {
+  color: #64748b;
+}
+
+html.dark input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):focus-visible,
+html.dark textarea:focus-visible,
+html.dark select:focus-visible {
+  border-color: #38bdf8;
+  box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.22);
 }
 
 html.dark option {
   background-color: #111c2e;
-  color: #e2e8f0;
+  color: #f1f5f9;
 }
 
 @media print {

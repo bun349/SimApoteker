@@ -10,10 +10,13 @@ import {
   Lock,
   Mail,
   MessageSquareText,
+  Moon,
+  Sun,
   TriangleAlert,
 } from "lucide-react";
 import { isUnpadEmail, isValidEmail, signIn } from "@/api/auth";
 import { useAuthStore } from "@/store/authStore";
+import { useUiStore } from "@/store/uiStore";
 import { cn } from "@/lib/utils";
 import { homeFor } from "@/lib/roles";
 
@@ -41,6 +44,7 @@ const HIGHLIGHTS = [
 
 export default function LoginPage() {
   const { session, profile } = useAuthStore();
+  const { theme, toggleTheme } = useUiStore();
   const location = useLocation();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -170,17 +174,37 @@ export default function LoginPage() {
 
       {/* Panel Kanan: Formulir Masuk */}
       <div className="flex flex-col justify-between bg-cream px-6 py-8 sm:px-10 lg:bg-white lg:px-14">
-        {/* Header Mobile */}
-        <div className="flex items-center gap-2.5 lg:hidden">
-          <img
-            src="/images/VIKIE_navy_kuning.png"
-            alt="Logo VIKIE"
-            className="h-8 w-8 shrink-0 rounded-lg object-contain"
-          />
-          <div className="leading-tight">
-            <p className="text-sm font-bold text-navy-900">VIKIE</p>
-            <p className="text-xs text-muted">Fakultas Farmasi Unpad</p>
+        {/* Header Atas: Brand Mobile + Toggle Tema */}
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 lg:hidden">
+            <img
+              src="/images/VIKIE_navy_kuning.png"
+              alt="Logo VIKIE"
+              className="h-8 w-8 shrink-0 rounded-lg object-contain"
+            />
+            <div className="leading-tight">
+              <p className="text-sm font-bold text-navy-900">VIKIE</p>
+              <p className="text-xs text-muted">Fakultas Farmasi Unpad</p>
+            </div>
           </div>
+
+          <button
+            type="button"
+            onClick={toggleTheme}
+            title={theme === "dark" ? "Ganti ke Mode Terang" : "Ganti ke Mode Gelap"}
+            aria-label={theme === "dark" ? "Ganti ke Mode Terang" : "Ganti ke Mode Gelap"}
+            className="ml-auto inline-flex items-center gap-2 rounded-xl border border-line bg-white px-3 py-2 text-xs font-semibold text-ink shadow-xs transition hover:bg-slate-50"
+          >
+            {theme === "dark" ? (
+              <>
+                <Sun size={15} className="text-gold-400" /> Mode Terang
+              </>
+            ) : (
+              <>
+                <Moon size={15} className="text-navy-900" /> Mode Gelap
+              </>
+            )}
+          </button>
         </div>
 
         <main className="mx-auto my-auto w-full max-w-md py-10">
