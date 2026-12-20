@@ -356,9 +356,11 @@ export default function AntreanTinjauanPage() {
                       {/* Aksi Tinjau */}
                       <td className="whitespace-nowrap px-6 py-4 text-right align-middle">
                         <Link
-                          to={`/dosen/rapor?sesi=${encodeURIComponent(item.id_sesi)}&from=antrean${
-                            item.target_tab === "dokumentasi" ? "&tab=dokumentasi" : ""
-                          }`}
+                          to={
+                            item.target_tab === "dokumentasi"
+                              ? `/dosen/dokumentasi/penilaian?sesi=${encodeURIComponent(item.id_sesi)}&from=antrean`
+                              : `/dosen/rapor?sesi=${encodeURIComponent(item.id_sesi)}&from=antrean`
+                          }
                           className={cn(
                             "inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold transition",
                             isTopPriorityRow

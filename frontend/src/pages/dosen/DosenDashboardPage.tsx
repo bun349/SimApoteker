@@ -379,9 +379,15 @@ export default function DosenDashboardPage() {
                         <td className="whitespace-nowrap px-4 py-3.5 text-center align-middle">
                           <div className="flex justify-center">
                             <Link
-                              to={`/dosen/rapor?sesi=${encodeURIComponent(row.id_sesi)}${
-                                isReview ? "&from=antrean" : ""
-                              }${row.target_tab === "dokumentasi" ? "&tab=dokumentasi" : ""}`}
+                              to={
+                                row.target_tab === "dokumentasi"
+                                  ? `/dosen/dokumentasi/penilaian?sesi=${encodeURIComponent(row.id_sesi)}${
+                                      isReview ? "&from=antrean" : ""
+                                    }`
+                                  : `/dosen/rapor?sesi=${encodeURIComponent(row.id_sesi)}${
+                                      isReview ? "&from=antrean" : ""
+                                    }`
+                              }
                               className={cn(
                                 "inline-flex h-9 min-w-[112px] items-center justify-center gap-1 rounded-md px-6 py-2.5 text-xs font-medium transition",
                                 isReview

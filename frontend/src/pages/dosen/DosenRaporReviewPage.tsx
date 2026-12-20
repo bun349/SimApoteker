@@ -1,6 +1,6 @@
 import { UiSelect } from "@/components/ui/UiSelect";
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { Link, useParams, useSearchParams } from "react-router";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   AlertTriangle,
@@ -368,6 +368,7 @@ function formatSystemAuditEntry(
 export default function DosenRaporReviewPage() {
   const { sessionId: paramSessionId } = useParams();
   const [sp] = useSearchParams();
+  const navigate = useNavigate();
   const qc = useQueryClient();
   const profile = useAuthStore((s) => s.profile);
 
@@ -377,8 +378,19 @@ export default function DosenRaporReviewPage() {
   const goBack = useGoBack(backPath);
 
   const requestedTab = sp.get("tab");
+
+  useEffect(() => {
+    if (requestedTab === "dokumentasi" && sessionId) {
+      navigate(
+        `/dosen/dokumentasi/penilaian?sesi=${encodeURIComponent(sessionId)}${
+          fromAntrean ? "&from=antrean" : ""
+        }`,
+        { replace: true },
+      );
+    }
+  }, [requestedTab, sessionId, fromAntrean, navigate]);
+
   const initialTab: EvidenceTab =
-    requestedTab === "dokumentasi" ||
     requestedTab === "pact" ||
     requestedTab === "umpanBalik" ||
     requestedTab === "vokal" ||
